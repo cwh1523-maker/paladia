@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'auth_screen.dart'; // We will create this next
+import 'auth_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,7 +22,7 @@ class NexusApp extends StatelessWidget {
     return MaterialApp(
       title: 'Nexus',
       theme: ThemeData(primarySwatch: Colors.blue),
-      home: const AuthScreen(),
+      home: const AuthGate(),
     );
   }
 }
