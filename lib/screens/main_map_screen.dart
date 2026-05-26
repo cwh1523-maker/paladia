@@ -2,6 +2,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'profile_screen.dart';
+import 'notes_directory_screen.dart';
 
 class MainMapScreen extends StatefulWidget {
   const MainMapScreen({super.key});
@@ -12,7 +14,7 @@ class MainMapScreen extends StatefulWidget {
 
 class _MainMapScreenState extends State<MainMapScreen> {
   // Toggle for the Glass Dashboard
-  bool _isDashboardOpen = true; // Set to true by default for testing
+  bool _isDashboardOpen = false; // Set to true by default for testing
 
   // Dummy Data for UI Presentation
   List<Map<String, dynamic>> _dummyMaps = [
@@ -74,8 +76,9 @@ class _MainMapScreenState extends State<MainMapScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Nexus Branding
                 const Padding(
-                  padding: EdgeInsets.all(24.0),
+                  padding: EdgeInsets.fromLTRB(24, 24, 24, 16),
                   child: Row(
                     children: [
                       Icon(Icons.account_tree_rounded, color: primaryPurple, size: 32),
@@ -84,14 +87,68 @@ class _MainMapScreenState extends State<MainMapScreen> {
                     ],
                   ),
                 ),
-                const Divider(color: Colors.white12),
+                // NEW: User Profile Header
+                InkWell(
+                  onTap: () {
+                    Navigator.pop(context); // Close drawer
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: primaryPurple.withValues(alpha: 0.2),
+                          child: const Text('N', style: TextStyle(color: primaryPurple, fontWeight: FontWeight.bold)),
+                        ),
+                        const SizedBox(width: 16),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('User', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                              Text('View Profile', style: TextStyle(color: textGrey, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(color: Colors.white12, endIndent: 24, indent: 24),
+
+                // Navigation Items
                 _buildDrawerItem(Icons.search, 'Search...', textGrey),
+                // ... inside your drawer column ...
                 _buildDrawerItem(Icons.home_outlined, 'Dashboard', textGrey),
-                _buildDrawerItem(Icons.view_module_outlined, 'Modules', textGrey),
+                // Updated Routing to Notes Directory with Delay
+                ListTile(
+                  leading: const Icon(Icons.edit_document, color: textGrey),
+                  title: const Text('Notes Workspace', style: TextStyle(color: textGrey)),
+                  onTap: () {
+                    Navigator.pop(context); // Starts closing the drawer
+
+                    // Waits 250ms for the drawer to finish closing before jumping screens
+                    Future.delayed(const Duration(milliseconds: 250), () {
+                      Navigator.push(
+                        context,
+                        PageRouteBuilder(
+                          pageBuilder: (context, animation, secondaryAnimation) => const NotesDirectoryScreen(),
+                          transitionDuration: Duration.zero,
+                          reverseTransitionDuration: Duration.zero,
+                        ),
+                      );
+                    });
+                  },
+                ),
                 _buildDrawerItem(Icons.notifications_none, 'Notifications', textGrey),
                 _buildDrawerItem(Icons.inventory_2_outlined, 'Junk Drawer', textGrey),
+
                 const Spacer(),
-                const Divider(color: Colors.white12),
+                const Divider(color: Colors.white12, endIndent: 24, indent: 24),
+
+                // NEW: Settings & Logout
+                _buildDrawerItem(Icons.settings_outlined, 'Settings', textGrey),
                 ListTile(
                   leading: const Icon(Icons.logout, color: textGrey),
                   title: const Text('Logout', style: TextStyle(color: textGrey)),
