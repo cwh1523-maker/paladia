@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/features/auth/data/auth_repository.dart';
+import 'package:nexus/features/auth/presentation/auth_screen.dart';
+import 'package:nexus/features/maps/presentation/main_map_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'screens/auth_screen.dart';
-import 'package:nexus/screens/main_map_screen.dart';
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final authRepository = const AuthRepository();
+
     // StreamBuilder listens to authentication state changes in real-time
     return StreamBuilder<AuthState>(
       stream: Supabase.instance.client.auth.onAuthStateChange,
@@ -23,8 +26,19 @@ class AuthGate extends StatelessWidget {
         final session = snapshot.hasData ? snapshot.data!.session : null;
 
         if (session != null) {
-          // User is authenticated! Route to the Main Map
-          return const MainMapScreen();
+          return FutureBuilder<Map<String, dynamic>?>(
+            future: authRepository.loadCurrentProfile(),
+            builder: (context, profileSnapshot) {
+              if (profileSnapshot.connectionState == ConnectionState.waiting) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                );
+              }
+
+              // User is authenticated and profile row exists.
+              return const MainMapScreen();
+            },
+          );
         } else {
           // User is NOT authenticated. Route to the Login Screen
           return const AuthScreen();

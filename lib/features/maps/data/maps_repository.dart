@@ -1,0 +1,200 @@
+import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/maps/data/map_edge_model.dart';
+import 'package:nexus/features/maps/data/map_model.dart';
+import 'package:nexus/features/maps/data/map_node_model.dart';
+
+class GeneratedMapNodeInput {
+  const GeneratedMapNodeInput({
+    required this.clientNodeId,
+    required this.label,
+    required this.body,
+    required this.nodeType,
+    required this.evidence,
+    required this.x,
+    required this.y,
+  });
+
+  final String clientNodeId;
+  final String label;
+  final String? body;
+  final String nodeType;
+  final String? evidence;
+  final double x;
+  final double y;
+}
+
+class GeneratedMapEdgeInput {
+  const GeneratedMapEdgeInput({
+    required this.sourceClientNodeId,
+    required this.targetClientNodeId,
+    required this.label,
+    required this.edgeType,
+    required this.evidence,
+  });
+
+  final String sourceClientNodeId;
+  final String targetClientNodeId;
+  final String? label;
+  final String edgeType;
+  final String? evidence;
+}
+
+class MapsRepository {
+  const MapsRepository();
+
+  Future<MapModel> createMapFromNote({
+    required String noteId,
+    required String title,
+  }) async {
+    final user = supabaseClient.auth.currentUser;
+    if (user == null) {
+      throw StateError('Not authenticated');
+    }
+
+    final row = await supabaseClient
+        .from('maps')
+        .insert({
+          'owner_id': user.id,
+          'source_note_id': noteId,
+          'title': title,
+        })
+        .select()
+        .single();
+
+    return MapModel.fromMap(row);
+  }
+
+  Future<MapModel> createGeneratedMapFromNote({
+    required String noteId,
+    required String title,
+    required List<GeneratedMapNodeInput> nodes,
+    required List<GeneratedMapEdgeInput> edges,
+  }) async {
+    final createdMap = await createMapFromNote(noteId: noteId, title: title);
+
+    if (nodes.isEmpty) {
+      return createdMap;
+    }
+
+    final nodeRows = await supabaseClient
+        .from('map_nodes')
+        .insert(
+          nodes
+              .map(
+                (node) => {
+                  'map_id': createdMap.id,
+                  'label': node.label,
+                  'body': node.body,
+                  'node_type': node.nodeType,
+                  'x': node.x,
+                  'y': node.y,
+                  'metadata': {
+                    'client_node_id': node.clientNodeId,
+                    if (node.evidence != null && node.evidence!.trim().isNotEmpty)
+                      'evidence': node.evidence,
+                  },
+                },
+              )
+              .toList(),
+        )
+        .select('id,metadata');
+
+    final nodeIdMap = <String, String>{};
+    for (final dynamic raw in (nodeRows as List<dynamic>)) {
+      final row = raw as Map<String, dynamic>;
+      final metadata = (row['metadata'] as Map<String, dynamic>?) ?? const {};
+      final clientNodeId = metadata['client_node_id'] as String?;
+      final dbNodeId = row['id'] as String?;
+      if (clientNodeId != null && dbNodeId != null) {
+        nodeIdMap[clientNodeId] = dbNodeId;
+      }
+    }
+
+    final edgeRows = <Map<String, dynamic>>[];
+    for (final edge in edges) {
+      final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
+      final targetNodeId = nodeIdMap[edge.targetClientNodeId];
+      if (sourceNodeId == null || targetNodeId == null) {
+        continue;
+      }
+      if (sourceNodeId == targetNodeId) {
+        continue;
+      }
+      edgeRows.add({
+        'map_id': createdMap.id,
+        'source_node_id': sourceNodeId,
+        'target_node_id': targetNodeId,
+        'label': edge.label,
+        'edge_type': edge.edgeType,
+      });
+    }
+
+    if (edgeRows.isNotEmpty) {
+      await supabaseClient.from('map_edges').insert(edgeRows);
+    }
+
+    return createdMap;
+  }
+
+  Future<List<MapModel>> fetchMaps() async {
+    final rows = await supabaseClient
+        .from('maps')
+        .select()
+        .order('updated_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapModel.fromMap)
+        .toList();
+  }
+
+  Future<void> updatePinned({
+    required String mapId,
+    required bool isPinned,
+  }) async {
+    await supabaseClient
+        .from('maps')
+        .update({'is_pinned': isPinned})
+        .eq('id', mapId);
+  }
+
+  Future<List<MapNodeModel>> fetchMapNodes(String mapId) async {
+    final rows = await supabaseClient
+        .from('map_nodes')
+        .select()
+        .eq('map_id', mapId)
+        .order('created_at', ascending: true);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapNodeModel.fromMap)
+        .toList();
+  }
+
+  Future<List<MapEdgeModel>> fetchMapEdges(String mapId) async {
+    final rows = await supabaseClient
+        .from('map_edges')
+        .select()
+        .eq('map_id', mapId)
+        .order('created_at', ascending: true);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapEdgeModel.fromMap)
+        .toList();
+  }
+
+  Future<void> updateNodePosition({
+    required String nodeId,
+    required double x,
+    required double y,
+  }) async {
+    await supabaseClient
+        .from('map_nodes')
+        .update({
+          'x': x,
+          'y': y,
+        })
+        .eq('id', nodeId);
+  }
+}

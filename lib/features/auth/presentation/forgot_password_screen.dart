@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:pinput/pinput.dart';
 
@@ -13,7 +14,7 @@ class ForgotPasswordScreen extends StatefulWidget {
 }
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
-  final supabase = Supabase.instance.client;
+  final _authRepository = const AuthRepository();
   final _formKey = GlobalKey<FormState>();
 
   // State Trackers
@@ -42,7 +43,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await supabase.auth.resetPasswordForEmail(_emailController.text.trim());
+      await _authRepository.sendPasswordResetCode(
+        email: _emailController.text.trim(),
+      );
       if (mounted) {
         setState(() => _currentStep = ResetStep.otp); // Move to Step 2
         ScaffoldMessenger.of(context).showSnackBar(
@@ -62,17 +65,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // Verifies the 6-digit OTP as a recovery token
-      await supabase.auth.verifyOTP(
+      await _authRepository.verifyRecoveryCode(
         email: _emailController.text.trim(),
         token: _otpController.text.trim(),
-        type: OtpType.recovery,
       );
 
       if (mounted) {
         setState(() => _currentStep = ResetStep.newPassword); // Move to Step 3
       }
-    } on AuthException catch (e) {
+    } on AuthException catch (_) {
       if (mounted) _showError('Invalid or expired code. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -85,13 +86,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // 1. Updates the password
-      await supabase.auth.updateUser(
-        UserAttributes(password: _passwordController.text.trim()),
+      await _authRepository.updatePassword(
+        newPassword: _passwordController.text.trim(),
       );
-
-      // 2. NEW: Instantly kill the session so the AuthGate doesn't trigger
-      await supabase.auth.signOut();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -229,7 +226,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'We sent an 8-digit code to ${_emailController.text}',
+          'We sent a 6-digit code to ${_emailController.text}',
           style: const TextStyle(color: Colors.grey),
           textAlign: TextAlign.center,
         ),

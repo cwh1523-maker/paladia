@@ -1,0 +1,451 @@
+-- Nexus foundation database schema
+-- Project: dijfrhfmmxbvzfqpvlvf
+-- Created: 2026-05-26
+--
+-- Review this file before applying it to Supabase.
+-- It is written to preserve the existing public.profiles table and its data.
+
+begin;
+
+-- Supabase commonly installs pgcrypto in the extensions schema.
+-- gen_random_uuid() is used for app-owned records.
+create extension if not exists pgcrypto with schema extensions;
+
+-- Private helper schema for trigger functions that should not be exposed
+-- through the public Data API.
+create schema if not exists private;
+revoke all on schema private from public;
+revoke all on schema private from anon;
+revoke all on schema private from authenticated;
+
+-- Shared timestamp trigger.
+create or replace function private.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = timezone('utc'::text, now());
+  return new;
+end;
+$$;
+
+-- App profile rows. Supabase Auth remains the source of truth for identity.
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text,
+  display_name text,
+  avatar_url text,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now())
+);
+
+alter table public.profiles
+  add column if not exists email text,
+  add column if not exists display_name text,
+  add column if not exists avatar_url text,
+  add column if not exists created_at timestamptz,
+  add column if not exists updated_at timestamptz;
+
+update public.profiles
+set
+  created_at = coalesce(created_at, timezone('utc'::text, now())),
+  updated_at = coalesce(updated_at, created_at, timezone('utc'::text, now()));
+
+alter table public.profiles
+  alter column created_at set default timezone('utc'::text, now()),
+  alter column created_at set not null,
+  alter column updated_at set default timezone('utc'::text, now()),
+  alter column updated_at set not null;
+
+-- Backfill emails for any existing profile rows created before this schema.
+update public.profiles as p
+set email = u.email
+from auth.users as u
+where p.id = u.id
+  and p.email is null;
+
+-- Create/update a profile automatically when a user signs up.
+create or replace function private.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, email, display_name, avatar_url)
+  values (
+    new.id,
+    new.email,
+    coalesce(
+      new.raw_user_meta_data ->> 'display_name',
+      new.raw_user_meta_data ->> 'full_name'
+    ),
+    new.raw_user_meta_data ->> 'avatar_url'
+  )
+  on conflict (id) do update
+  set
+    email = excluded.email,
+    updated_at = timezone('utc'::text, now())
+  where public.profiles.email is distinct from excluded.email;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+after insert on auth.users
+for each row execute function private.handle_new_user();
+
+create table if not exists public.notes (
+  id uuid primary key default extensions.gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  title text not null,
+  content text not null default '',
+  category text,
+  is_pinned boolean not null default false,
+  archived_at timestamptz,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now())
+);
+
+create table if not exists public.maps (
+  id uuid primary key default extensions.gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  source_note_id uuid references public.notes(id) on delete set null,
+  title text not null,
+  is_pinned boolean not null default false,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now())
+);
+
+create table if not exists public.map_nodes (
+  id uuid primary key default extensions.gen_random_uuid(),
+  map_id uuid not null references public.maps(id) on delete cascade,
+  label text not null,
+  body text,
+  node_type text not null default 'concept',
+  x double precision not null default 0,
+  y double precision not null default 0,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint map_nodes_id_map_id_unique unique (id, map_id)
+);
+
+create table if not exists public.map_edges (
+  id uuid primary key default extensions.gen_random_uuid(),
+  map_id uuid not null references public.maps(id) on delete cascade,
+  source_node_id uuid not null,
+  target_node_id uuid not null,
+  label text,
+  edge_type text not null default 'related',
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint map_edges_source_node_same_map
+    foreign key (source_node_id, map_id)
+    references public.map_nodes(id, map_id)
+    on delete cascade,
+  constraint map_edges_target_node_same_map
+    foreign key (target_node_id, map_id)
+    references public.map_nodes(id, map_id)
+    on delete cascade,
+  constraint map_edges_no_self_loop
+    check (source_node_id <> target_node_id)
+);
+
+-- Helpful indexes for ownership filtering and map loading.
+create index if not exists profiles_email_idx on public.profiles(email);
+create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
+create index if not exists notes_owner_pinned_idx on public.notes(owner_id, is_pinned);
+create index if not exists maps_owner_updated_idx on public.maps(owner_id, updated_at desc);
+create index if not exists maps_source_note_idx on public.maps(source_note_id);
+create index if not exists map_nodes_map_idx on public.map_nodes(map_id);
+create index if not exists map_edges_map_idx on public.map_edges(map_id);
+create index if not exists map_edges_source_idx on public.map_edges(source_node_id);
+create index if not exists map_edges_target_idx on public.map_edges(target_node_id);
+
+-- Keep updated_at current.
+drop trigger if exists set_profiles_updated_at on public.profiles;
+create trigger set_profiles_updated_at
+before update on public.profiles
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_notes_updated_at on public.notes;
+create trigger set_notes_updated_at
+before update on public.notes
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_maps_updated_at on public.maps;
+create trigger set_maps_updated_at
+before update on public.maps
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_map_nodes_updated_at on public.map_nodes;
+create trigger set_map_nodes_updated_at
+before update on public.map_nodes
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_map_edges_updated_at on public.map_edges;
+create trigger set_map_edges_updated_at
+before update on public.map_edges
+for each row execute function private.set_updated_at();
+
+-- Data API access. RLS policies below still decide which rows are visible.
+grant usage on schema public to authenticated;
+
+revoke all on public.profiles from anon, authenticated;
+revoke all on public.notes from anon, authenticated;
+revoke all on public.maps from anon, authenticated;
+revoke all on public.map_nodes from anon, authenticated;
+revoke all on public.map_edges from anon, authenticated;
+
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.notes to authenticated;
+grant select, insert, update, delete on public.maps to authenticated;
+grant select, insert, update, delete on public.map_nodes to authenticated;
+grant select, insert, update, delete on public.map_edges to authenticated;
+
+-- Row Level Security.
+alter table public.profiles enable row level security;
+alter table public.notes enable row level security;
+alter table public.maps enable row level security;
+alter table public.map_nodes enable row level security;
+alter table public.map_edges enable row level security;
+
+-- Profiles policies.
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own"
+on public.profiles
+for select
+to authenticated
+using ((select auth.uid()) = id);
+
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own"
+on public.profiles
+for insert
+to authenticated
+with check ((select auth.uid()) = id);
+
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own"
+on public.profiles
+for update
+to authenticated
+using ((select auth.uid()) = id)
+with check ((select auth.uid()) = id);
+
+-- Notes policies.
+drop policy if exists "notes_select_own" on public.notes;
+create policy "notes_select_own"
+on public.notes
+for select
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+drop policy if exists "notes_insert_own" on public.notes;
+create policy "notes_insert_own"
+on public.notes
+for insert
+to authenticated
+with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "notes_update_own" on public.notes;
+create policy "notes_update_own"
+on public.notes
+for update
+to authenticated
+using ((select auth.uid()) = owner_id)
+with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "notes_delete_own" on public.notes;
+create policy "notes_delete_own"
+on public.notes
+for delete
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+-- Maps policies.
+drop policy if exists "maps_select_own" on public.maps;
+create policy "maps_select_own"
+on public.maps
+for select
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+drop policy if exists "maps_insert_own" on public.maps;
+create policy "maps_insert_own"
+on public.maps
+for insert
+to authenticated
+with check (
+  (select auth.uid()) = owner_id
+  and (
+    source_note_id is null
+    or exists (
+      select 1
+      from public.notes
+      where notes.id = source_note_id
+        and notes.owner_id = (select auth.uid())
+    )
+  )
+);
+
+drop policy if exists "maps_update_own" on public.maps;
+create policy "maps_update_own"
+on public.maps
+for update
+to authenticated
+using ((select auth.uid()) = owner_id)
+with check (
+  (select auth.uid()) = owner_id
+  and (
+    source_note_id is null
+    or exists (
+      select 1
+      from public.notes
+      where notes.id = source_note_id
+        and notes.owner_id = (select auth.uid())
+    )
+  )
+);
+
+drop policy if exists "maps_delete_own" on public.maps;
+create policy "maps_delete_own"
+on public.maps
+for delete
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+-- Map node policies.
+drop policy if exists "map_nodes_select_own" on public.map_nodes;
+create policy "map_nodes_select_own"
+on public.map_nodes
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_nodes.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "map_nodes_insert_own" on public.map_nodes;
+create policy "map_nodes_insert_own"
+on public.map_nodes
+for insert
+to authenticated
+with check (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_nodes.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "map_nodes_update_own" on public.map_nodes;
+create policy "map_nodes_update_own"
+on public.map_nodes
+for update
+to authenticated
+using (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_nodes.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+)
+with check (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_nodes.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "map_nodes_delete_own" on public.map_nodes;
+create policy "map_nodes_delete_own"
+on public.map_nodes
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_nodes.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+-- Map edge policies.
+drop policy if exists "map_edges_select_own" on public.map_edges;
+create policy "map_edges_select_own"
+on public.map_edges
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_edges.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "map_edges_insert_own" on public.map_edges;
+create policy "map_edges_insert_own"
+on public.map_edges
+for insert
+to authenticated
+with check (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_edges.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "map_edges_update_own" on public.map_edges;
+create policy "map_edges_update_own"
+on public.map_edges
+for update
+to authenticated
+using (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_edges.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+)
+with check (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_edges.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "map_edges_delete_own" on public.map_edges;
+create policy "map_edges_delete_own"
+on public.map_edges
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.maps
+    where maps.id = map_edges.map_id
+      and maps.owner_id = (select auth.uid())
+  )
+);
+
+commit;

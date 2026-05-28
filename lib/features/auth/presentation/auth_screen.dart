@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/features/auth/data/auth_repository.dart';
+import 'package:nexus/features/auth/presentation/forgot_password_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart'; // NEW: URL Launcher import
-import 'forgot_password_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -11,7 +12,7 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final supabase = Supabase.instance.client;
+  final _authRepository = const AuthRepository();
   final _formKey = GlobalKey<FormState>();
 
   final _emailController = TextEditingController();
@@ -84,9 +85,9 @@ class _AuthScreenState extends State<AuthScreen> {
       final password = _passwordController.text.trim();
 
       if (_isLoginMode) {
-        await supabase.auth.signInWithPassword(email: email, password: password);
+        await _authRepository.signIn(email: email, password: password);
       } else {
-        await supabase.auth.signUp(email: email, password: password);
+        await _authRepository.signUp(email: email, password: password);
       }
     } on AuthException catch (error) {
       if (mounted) {
