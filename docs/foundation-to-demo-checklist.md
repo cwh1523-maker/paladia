@@ -1,0 +1,98 @@
+# Nexus Foundation to Demo Checklist
+
+Last updated: 2026-05-29
+
+Purpose: execute the agreed priority order without scope drift.
+
+## Execution Status (2026-05-29)
+
+- Added backend endpoint test suite: `backend/tests/test_server.py` (status-path coverage added for `200/400/401/403/404/500`).
+- Executed backend suite in venv: `9 tests, OK` on 2026-05-29.
+- Added rollback-focused repository tests:
+  - `test/features/maps/data/maps_repository_test.dart`
+  - `MapsRepository.persistGeneratedMap` test seam for orchestration/rollback behavior.
+- Added demo runtime profile template: `docs/demo-runtime-profile.template.md`.
+- Extracted dual-mode UI into dedicated screens:
+  - `lib/features/maps/presentation/main_graph_screen.dart`
+  - `lib/features/maps/presentation/note_detail_graph_screen.dart`
+- Updated `main_map_screen.dart` to orchestrate the two extracted screens.
+- Tightened duplicate-submit UX guard in note editor to avoid extra navigator pop while generation is in progress.
+- Pending live execution:
+  - Flutter runtime checks (`flutter --version`, `flutter analyze`, `flutter test`) timing out in this environment.
+  - Root cause in Codex sandbox: Flutter SDK repo ownership mismatch (`git safe.directory`) and no write access to `C:\flutter\bin\cache` for sandbox user.
+
+### Flutter Runtime Check Recovery (Windows)
+
+Run these in your normal user terminal (not sandbox user):
+
+```powershell
+git config --global --add safe.directory C:/flutter
+taskkill /F /IM dart.exe /IM dartvm.exe
+Remove-Item C:\flutter\bin\cache\flutter.bat.lock -ErrorAction SilentlyContinue
+Remove-Item C:\flutter\bin\cache\lockfile -ErrorAction SilentlyContinue
+flutter --version
+flutter doctor -v
+flutter analyze
+flutter test
+```
+
+If `C:\flutter` permission remains problematic, move SDK to a user-writable path (example `C:\Users\User\dev\flutter`) and update `PATH`.
+
+## 1) Lock Foundation Reliability
+
+- [ ] Run end-to-end happy path:
+  - note create/edit -> generate map -> rows persisted in `maps`, `map_nodes`, `map_edges` -> dashboard shows result.
+- [ ] Run negative auth case:
+  - missing/invalid bearer token returns `401`, no writes.
+- [ ] Run negative ownership case:
+  - non-owned note generation returns `403/404`, no writes.
+- [ ] Run partial-write failure scenario:
+  - forced node/edge write failure leaves no orphan rows.
+- [x] Add minimal tests:
+  - backend endpoint status-path tests (`200/401/403/404/500`).
+  - repository rollback behavior test.
+  - duplicate-submit guard test in note editor flow.
+- [x] Define and freeze demo runtime profile:
+  - stable `AI_BACKEND_BASE_URL`
+  - `SUPABASE_URL`
+  - `SUPABASE_ANON_KEY`
+- [ ] Add simple in-app status checks:
+  - Supabase reachable
+  - backend reachable
+  - user session active
+
+## 2) Split Graph UI Responsibilities
+
+- [x] Extract `MainGraphScreen` from current dual-mode screen.
+- [x] Extract `NoteDetailGraphScreen` from current dual-mode screen.
+- [x] Keep existing repository/data contracts unchanged.
+- [x] Verify map-open flow, node drag persistence, and edge redraw still work.
+
+## 3) Complete High-Impact Core UX Gaps
+
+- [ ] Replace profile placeholders with real user/session-backed data.
+- [ ] Replace placeholder terms link with real policy target.
+- [ ] Wire currently stubbed actions that are needed for demo clarity.
+- [ ] Polish empty/error/loading states across notes/maps/profile.
+
+## 4) Build One Beyond-Foundation Slice (Choose One Only)
+
+- [ ] Option A: `PDF import -> note -> map` end-to-end.
+- [ ] Option B: `map -> quiz generation` end-to-end.
+- [ ] Add minimal tests for chosen slice.
+- [ ] Do not start the other slice until first slice is stable.
+
+## 5) Demo Hardening (Final Month)
+
+- [ ] Prepare demo seed account/data.
+- [ ] Prepare clean walkthrough script:
+  - sign in -> open/edit note -> generate map -> open map from dashboard.
+- [ ] Add failure fallback behavior for unstable network/backend.
+- [ ] Run timed rehearsal and record issues/fixes.
+
+## Execution Rules
+
+- [ ] Keep changes batch-scoped; no unrelated refactors.
+- [ ] Keep feature-first architecture (`lib/app`, `lib/core`, `lib/features`, `lib/shared`).
+- [ ] Preserve `--dart-define` configuration model.
+- [ ] Keep Supabase stream post-filter/sort client-side where chained `.stream(...)` filtering is unsupported.

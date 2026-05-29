@@ -8,6 +8,9 @@ import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
+import 'package:nexus/features/maps/presentation/main_graph_screen.dart';
+import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
+import 'package:nexus/features/maps/presentation/note_detail_graph_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/features/notes/presentation/notes_directory_screen.dart';
@@ -35,7 +38,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   bool _isDashboardOpen = false;
   String? _selectedMapId;
   String? _selectedMapTitle;
-  Future<_MapCanvasData>? _mapCanvasFuture;
+  Future<MapCanvasData>? _mapCanvasFuture;
   Map<String, Offset> _nodePositions = const {};
   int _loadedNodeCount = 0;
   int _loadedEdgeCount = 0;
@@ -172,7 +175,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
-  Future<_MapCanvasData> _fetchMapCanvasData(String mapId) async {
+  Future<MapCanvasData> _fetchMapCanvasData(String mapId) async {
     final results = await Future.wait<dynamic>([
       _mapsRepository.fetchMapNodes(mapId),
       _mapsRepository.fetchMapEdges(mapId),
@@ -182,7 +185,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     final edges = results[1] as List<MapEdgeModel>;
     final positions = _normalizeNodePositions(nodes);
 
-    return _MapCanvasData(nodes: nodes, edges: edges, positions: positions);
+    return MapCanvasData(nodes: nodes, edges: edges, positions: positions);
   }
 
   Map<String, Offset> _normalizeNodePositions(List<MapNodeModel> nodes) {
@@ -434,51 +437,33 @@ class _MainMapScreenState extends State<MainMapScreen>
                 decoration: const BoxDecoration(
                   image: DecorationImage(image: AssetImage('assets/grid_pattern.png'), repeat: ImageRepeat.repeat, opacity: 0.05),
                 ),
-                child: FutureBuilder<_MapCanvasData>(
-                  future: _mapCanvasFuture,
-                  builder: (context, snapshot) {
-                    if (_selectedMapId == null) {
-                      return _buildMainGraphLayer();
-                    }
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    if (snapshot.hasError) {
-                      return const Center(child: Text('Failed to load map canvas', style: TextStyle(color: Colors.redAccent)));
-                    }
-                    final data = snapshot.data;
-                    if (data == null || data.nodes.isEmpty) {
-                      return const Center(child: Text('This map has no nodes yet.', style: TextStyle(color: Colors.white30, fontSize: 20)));
-                    }
-
-                    return Stack(
-                      children: [
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _MapEdgesPainter(positions: _nodePositions, edges: data.edges),
-                          ),
-                        ),
-                        ...data.nodes.map((node) {
-                          final pos = _nodePositions[node.id] ?? const Offset(_canvasSize / 2, _canvasSize / 2);
-                          return Positioned(
-                            left: pos.dx - _nodeRadius,
-                            top: pos.dy - _nodeRadius,
-                            child: _GraphNode(
-                              node: node,
-                              radius: _nodeRadius,
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(node.label)),
-                                );
-                              },
-                              onPanUpdate: (delta) => _handleNodeDrag(node.id, delta),
+                child: _selectedMapId == null
+                    ? MainGraphScreen(
+                        notesStream: _notesStream,
+                        syncPositions: _syncMainGraphPositions,
+                        currentScale: _currentScale,
+                        nodeRadius: _nodeRadius,
+                        onNodeDrag: _dragMainNode,
+                        onNoteTap: (note) async {
+                          await Navigator.push(
+                            context,
+                            PageRouteBuilder(
+                              transitionDuration: Duration.zero,
+                              reverseTransitionDuration: Duration.zero,
+                              pageBuilder: (context, animation, secondaryAnimation) =>
+                                  NoteEditorScreen(note: note),
                             ),
                           );
-                        }),
-                      ],
-                    );
-                  },
-                ),
+                          _reloadMaps();
+                        },
+                      )
+                    : NoteDetailGraphScreen(
+                        selectedMapId: _selectedMapId,
+                        mapCanvasFuture: _mapCanvasFuture,
+                        nodePositions: _nodePositions,
+                        canvasSize: _canvasSize,
+                        onNodeDrag: _handleNodeDrag,
+                      ),
               ),
             ),
             if (_isDashboardOpen)
@@ -744,261 +729,12 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
   }
 
-  Widget _buildMainGraphLayer() {
-    return StreamBuilder<List<NoteModel>>(
-      stream: _notesStream,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (snapshot.hasError) {
-          return const Center(
-            child: Text(
-              'Failed to load notes graph.',
-              style: TextStyle(color: Colors.redAccent),
-            ),
-          );
-        }
-
-        final notes = snapshot.data ?? const <NoteModel>[];
-        if (notes.isEmpty) {
-          return const Center(
-            child: Text(
-              'Create a note to start your graph.',
-              style: TextStyle(color: Colors.white30, fontSize: 20),
-            ),
-          );
-        }
-
-        final positions = _syncMainGraphPositions(notes);
-        final showLabels = _currentScale >= 0.85;
-        final sorted = [...notes]
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _MainGraphEdgesPainter(
-                  noteIds: sorted.map((note) => note.id).toList(),
-                  positions: positions,
-                ),
-              ),
-            ),
-            ...sorted.map((note) {
-              final pos = positions[note.id]!;
-              return Positioned(
-                left: pos.dx - _nodeRadius,
-                top: pos.dy - _nodeRadius,
-                child: _MainGraphNode(
-                  title: note.title.trim().isEmpty ? 'Untitled Note' : note.title,
-                  radius: _nodeRadius,
-                  showLabel: showLabels,
-                  onPanUpdate: (delta) => _dragMainNode(note.id, delta),
-                  onTap: () async {
-                    await Navigator.push(
-                      context,
-                      PageRouteBuilder(
-                        transitionDuration: Duration.zero,
-                        reverseTransitionDuration: Duration.zero,
-                        pageBuilder: (context, animation, secondaryAnimation) =>
-                            NoteEditorScreen(note: note),
-                      ),
-                    );
-                    _reloadMaps();
-                  },
-                ),
-              );
-            }),
-          ],
-        );
-      },
-    );
-  }
-
   Widget _buildDrawerItem(IconData icon, String title, Color color) {
     return ListTile(
       leading: Icon(icon, color: color),
       title: Text(title, style: TextStyle(color: color)),
       onTap: () {},
     );
-  }
-}
-
-class _MapCanvasData {
-  const _MapCanvasData({
-    required this.nodes,
-    required this.edges,
-    required this.positions,
-  });
-
-  final List<MapNodeModel> nodes;
-  final List<MapEdgeModel> edges;
-  final Map<String, Offset> positions;
-}
-
-class _MainGraphNode extends StatelessWidget {
-  const _MainGraphNode({
-    required this.title,
-    required this.radius,
-    required this.showLabel,
-    required this.onPanUpdate,
-    required this.onTap,
-  });
-
-  final String title;
-  final double radius;
-  final bool showLabel;
-  final ValueChanged<Offset> onPanUpdate;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onPanUpdate: (d) => onPanUpdate(d.delta),
-      child: SizedBox(
-        width: showLabel ? 220 : radius * 2,
-        height: 36,
-        child: Row(
-          children: [
-            Container(
-              width: radius * 2,
-              height: radius * 2,
-              decoration: const BoxDecoration(
-                color: Color(0xFFD0D0D0),
-                shape: BoxShape.circle,
-              ),
-            ),
-            if (showLabel) ...[
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Color(0xFFDDDDDD), fontSize: 14),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MainGraphEdgesPainter extends CustomPainter {
-  const _MainGraphEdgesPainter({
-    required this.noteIds,
-    required this.positions,
-  });
-
-  final List<String> noteIds;
-  final Map<String, Offset> positions;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (noteIds.length < 2) return;
-
-    final paint = Paint()
-      ..color = Colors.white24
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-
-    for (var i = 1; i < noteIds.length; i++) {
-      final from = positions[noteIds[i - 1]];
-      final to = positions[noteIds[i]];
-      if (from == null || to == null) continue;
-      canvas.drawLine(from, to, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MainGraphEdgesPainter oldDelegate) {
-    return oldDelegate.noteIds != noteIds || oldDelegate.positions != positions;
-  }
-}
-
-class _GraphNode extends StatelessWidget {
-  const _GraphNode({
-    required this.node,
-    required this.radius,
-    required this.onTap,
-    required this.onPanUpdate,
-  });
-
-  final MapNodeModel node;
-  final double radius;
-  final VoidCallback onTap;
-  final ValueChanged<Offset> onPanUpdate;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onPanUpdate: (d) => onPanUpdate(d.delta),
-      child: SizedBox(
-        width: 240,
-        height: 64,
-        child: Row(
-          children: [
-            Container(
-              width: (radius + 4) * 2,
-              height: (radius + 4) * 2,
-              decoration: const BoxDecoration(color: Color(0xFFC8BCF6), shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.white24),
-                ),
-                child: Text(
-                  node.label,
-                  style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MapEdgesPainter extends CustomPainter {
-  const _MapEdgesPainter({required this.positions, required this.edges});
-
-  final Map<String, Offset> positions;
-  final List<MapEdgeModel> edges;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white30
-      ..strokeWidth = 1.2
-      ..style = PaintingStyle.stroke;
-
-    for (final edge in edges) {
-      final source = positions[edge.sourceNodeId];
-      final target = positions[edge.targetNodeId];
-      if (source == null || target == null) continue;
-      canvas.drawLine(source, target, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MapEdgesPainter oldDelegate) {
-    return oldDelegate.positions != positions || oldDelegate.edges != edges;
   }
 }
 

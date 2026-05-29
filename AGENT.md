@@ -25,6 +25,15 @@ Ship a working Flutter + Supabase FYP app with clear, testable features. Optimiz
 - Put cross-cutting utilities in `lib/core` or `lib/shared` only when truly reused.
 - Keep Supabase access patterns consistent; extend existing service/repository style instead of introducing parallel styles.
 - Keep UI/state patterns consistent with nearby feature code.
+- Preserve `--dart-define` runtime config model for Supabase and AI backend URL.
+- Do not bypass backend token and ownership checks in AI generation flow.
+- Keep current graph direction: dot-first visuals and zoom-conditional labels.
+- For this repo's Supabase streams, keep filter/sort client-side after `.stream(...)` when chaining is unsupported.
+
+## Branching and Stability
+- `master` is the stable baseline branch.
+- Foundation hardening may continue on `master` only as small, verified commits.
+- Post-foundation enhancements should use one scoped branch per batch.
 
 ## Token & Chat Efficiency
 - Work in one focused task per chat.

@@ -28,6 +28,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   NoteModel? _currentNote;
   bool _isSaving = false;
+  bool _isGeneratingMap = false;
 
   bool get _isEditing => _currentNote != null;
 
@@ -104,6 +105,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Future<void> _generateNodeMap() async {
+    if (_isGeneratingMap) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Map generation already in progress.')),
+      );
+      return;
+    }
+
     Navigator.pop(context);
 
     final title = _titleController.text.trim();
@@ -122,6 +131,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     final note = _currentNote;
     if (note == null) return;
+
+    setState(() {
+      _isGeneratingMap = true;
+    });
 
     try {
       final generated = await _aiMapRepository.generateMapFromNote(note);
@@ -145,6 +158,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Failed to generate AI map.')),
       );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGeneratingMap = false;
+        });
+      }
     }
   }
 
@@ -190,7 +209,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 Icons.account_tree_rounded,
                 'Generate Node Map',
                 primaryPurple,
-                onTap: _generateNodeMap,
+                onTap: _isGeneratingMap ? null : _generateNodeMap,
               ),
               _buildSheetAction(Icons.picture_as_pdf_outlined, 'Attach PDF', Colors.white),
               _buildSheetAction(Icons.ios_share_rounded, 'Export to PDF', Colors.white),
