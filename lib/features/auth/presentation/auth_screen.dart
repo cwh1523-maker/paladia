@@ -46,6 +46,40 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  bool _canProceedWithAccountCreation() {
+    if (_isLoginMode || _acceptedTerms) {
+      return true;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            SizedBox(width: 10),
+            Text('Action Required'),
+          ],
+        ),
+        content: const Text(
+          'You must read and agree to the Terms & Conditions before creating an account.',
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Okay',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return false;
+  }
+
   Future<void> _authenticate() async {
     ScaffoldMessenger.of(context).clearSnackBars();
 
@@ -53,29 +87,8 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
 
-    // UPGRADED: Highly visible AlertDialog for T&C
-    if (!_isLoginMode && !_acceptedTerms) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
-              SizedBox(width: 10),
-              Text('Action Required'),
-            ],
-          ),
-          content: const Text('You must read and agree to the Terms & Conditions before creating an account.'),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Okay', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-      );
-      return; // Stop the authentication process
+    if (!_canProceedWithAccountCreation()) {
+      return;
     }
 
     setState(() => _isLoading = true);
@@ -103,6 +116,43 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _authenticateWithGoogle() async {
+    ScaffoldMessenger.of(context).clearSnackBars();
+
+    if (!_canProceedWithAccountCreation()) {
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      await _authRepository.signInWithGoogle();
+    } on AuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: Colors.redAccent),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is StateError
+                  ? error.toString().replaceFirst('Bad state: ', '')
+                  : 'Google Sign-In could not be started. Check Supabase redirect configuration.',
+            ),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -269,12 +319,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                               icon: const Icon(Icons.g_mobiledata, size: 28),
                               label: const Text('Continue with Google'),
-                              onPressed: () {
-                                ScaffoldMessenger.of(context).clearSnackBars();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Google Sign-In coming soon!')),
-                                );
-                              },
+                              onPressed: _isLoading ? null : _authenticateWithGoogle,
                             ),
                           ],
                         ),

@@ -1,177 +1,365 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/features/profile/data/profile_model.dart';
+import 'package:nexus/features/profile/data/profile_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    // Theme Colors
-    const Color darkCanvas = Color(0xFF1A1918);
-    const Color darkPanel = Color(0xFF1F1F22);
-    const Color primaryPurple = Color(0xFFC8BCF6);
-    const Color textGrey = Color(0xFFC0BFBD);
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
 
+class _ProfileScreenState extends State<ProfileScreen> {
+  static const Color darkCanvas = Color(0xFF1A1918);
+  static const Color darkPanel = Color(0xFF1F1F22);
+  static const Color primaryPurple = Color(0xFFC8BCF6);
+  static const Color textGrey = Color(0xFFC0BFBD);
+
+  final ProfileRepository _profileRepository = const ProfileRepository();
+  final _displayNameController = TextEditingController();
+  final _avatarUrlController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+
+  Future<ProfileModel?>? _profileFuture;
+  ProfileModel? _profile;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _profileFuture = _loadProfile();
+  }
+
+  @override
+  void dispose() {
+    _displayNameController.dispose();
+    _avatarUrlController.dispose();
+    super.dispose();
+  }
+
+  Future<ProfileModel?> _loadProfile() async {
+    final profile = await _profileRepository.loadCurrentProfile();
+    if (profile != null) {
+      _applyProfile(profile);
+    }
+    return profile;
+  }
+
+  void _applyProfile(ProfileModel profile) {
+    _profile = profile;
+    _displayNameController.text = profile.displayName ?? '';
+    _avatarUrlController.text = profile.avatarUrl ?? '';
+  }
+
+  Future<void> _saveProfile() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      final updated = await _profileRepository.updateCurrentProfile(
+        displayName: _displayNameController.text,
+        avatarUrl: _avatarUrlController.text,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _applyProfile(updated);
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile updated.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save profile.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: darkCanvas,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text('Profile', style: TextStyle(color: Colors.white, fontSize: 16)),
+        title: const Text(
+          'Profile',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // --- AVATAR & IDENTITY ---
-            const CircleAvatar(
-              radius: 50,
-              backgroundColor: darkPanel,
-              backgroundImage: AssetImage('assets/avatar_placeholder.png'), // Add an image later, or leave null for initials
-              child: Icon(Icons.person, size: 50, color: primaryPurple),
-            ),
-            const SizedBox(height: 16),
-            const Text('User', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text('Test User • Nexus', style: TextStyle(color: primaryPurple.withValues(alpha: 0.8), fontSize: 14)),
-            const SizedBox(height: 16),
+      body: FutureBuilder<ProfileModel?>(
+        future: _profileFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-            // Edit Profile Button
-            OutlinedButton(
-              onPressed: () {},
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: const BorderSide(color: Colors.white24),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text(
+                'Failed to load profile.',
+                style: TextStyle(color: Colors.redAccent),
               ),
-              child: const Text('Edit Profile'),
-            ),
-            const SizedBox(height: 32),
+            );
+          }
 
-            // --- STATS ROW (Inspired by Reference Image 2) ---
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _buildStatItem('Maps Built', '24', primaryPurple),
-                _buildStatItem('Day Streak', '12', Colors.orangeAccent),
-                _buildStatItem('Total Nodes', '43', Colors.blueAccent),
-              ],
-            ),
-            const SizedBox(height: 40),
-
-            // --- THE HABIT HEATMAP ---
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Activity Heatmap', style: TextStyle(color: textGrey.withValues(alpha: 0.8), fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1)),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: darkPanel,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white12),
+          final profile = _profile ?? snapshot.data;
+          if (profile == null) {
+            return const Center(
+              child: Text(
+                'No active profile session.',
+                style: TextStyle(color: Colors.white70),
               ),
+            );
+          }
+
+          final sessionUser = Supabase.instance.client.auth.currentUser;
+          final provider = (sessionUser?.appMetadata['provider'] as String?) ?? 'email';
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Last 30 Days', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
-                      Text('High Activity', style: TextStyle(color: primaryPurple.withValues(alpha: 0.8), fontSize: 12)),
-                    ],
+                  Center(
+                    child: CircleAvatar(
+                      radius: 42,
+                      backgroundColor: darkPanel,
+                      backgroundImage: _hasRemoteImage(profile.avatarUrl)
+                          ? NetworkImage(profile.avatarUrl!)
+                          : null,
+                      child: _hasRemoteImage(profile.avatarUrl)
+                          ? null
+                          : Text(
+                              profile.initials,
+                              style: const TextStyle(
+                                color: primaryPurple,
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
                   ),
                   const SizedBox(height: 16),
-                  // Mock Heatmap Grid
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: List.generate(35, (index) {
-                      // Generating random-looking opacities to simulate activity
-                      double activityLevel = (index % 5 == 0) ? 0.8 : (index % 3 == 0) ? 0.4 : 0.05;
-                      return Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          color: index > 28 ? primaryPurple.withValues(alpha: 0.05) : primaryPurple.withValues(alpha: activityLevel),
-                          borderRadius: BorderRadius.circular(4),
+                  Center(
+                    child: Text(
+                      profile.effectiveDisplayName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Center(
+                    child: Text(
+                      profile.email ?? 'No email available',
+                      style: TextStyle(
+                        color: textGrey.withValues(alpha: 0.8),
+                        fontSize: 14,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  _buildInfoCard(
+                    children: [
+                      _buildInfoRow('Auth provider', provider),
+                      _buildInfoRow(
+                        'Profile source',
+                        'Supabase profile row',
+                      ),
+                      _buildInfoRow(
+                        'Created',
+                        profile.createdAt.toLocal().toString(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Editable Profile',
+                    style: TextStyle(
+                      color: textGrey.withValues(alpha: 0.85),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildFormCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextFormField(
+                          controller: _displayNameController,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: _inputDecoration('Display name'),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Display name is required';
+                            }
+                            return null;
+                          },
                         ),
-                      );
-                    }),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _avatarUrlController,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: _inputDecoration('Avatar URL (optional)'),
+                        ),
+                        const SizedBox(height: 18),
+                        FilledButton(
+                          onPressed: _isSaving ? null : _saveProfile,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: primaryPurple,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          child: _isSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.black,
+                                  ),
+                                )
+                              : const Text('Save profile'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Persistence Rules',
+                    style: TextStyle(
+                      color: textGrey.withValues(alpha: 0.85),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildInfoCard(
+                    children: const [
+                      Text(
+                        'Google or email auth can seed the profile, but future edits are stored in Supabase profiles and remain the app source of truth.',
+                        style: TextStyle(color: Colors.white70, height: 1.5),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 32),
-
-            // --- SETTINGS CARDS (Inspired by Reference Image 3) ---
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Settings & Info', style: TextStyle(color: textGrey.withValues(alpha: 0.8), fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1)),
-            ),
-            const SizedBox(height: 16),
-
-            _buildSettingsCard([
-              _buildSettingsTile(Icons.school_outlined, 'Academic Details', 'Raffles University', primaryPurple),
-              _buildSettingsTile(Icons.language, 'Language', 'English', Colors.white),
-              _buildSettingsTile(Icons.palette_outlined, 'Appearance', 'Dark Mode', Colors.white),
-            ], darkPanel),
-
-            const SizedBox(height: 16),
-
-            _buildSettingsCard([
-              _buildSettingsTile(Icons.privacy_tip_outlined, 'Terms & Privacy', 'Read policies', Colors.white),
-              _buildSettingsTile(Icons.help_outline, 'Help & Support', 'FAQs', Colors.white),
-            ], darkPanel),
-
-            const SizedBox(height: 40),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  // Helper Widget for the Top Stats
-  Widget _buildStatItem(String label, String value, Color iconColor) {
-    return Column(
-      children: [
-        Text(value, style: TextStyle(color: iconColor, fontSize: 28, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text(label, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-      ],
-    );
+  bool _hasRemoteImage(String? url) {
+    final value = url?.trim();
+    return value != null &&
+        value.isNotEmpty &&
+        (value.startsWith('http://') || value.startsWith('https://'));
   }
 
-  // Helper Widget for the Rounded Settings Containers
-  Widget _buildSettingsCard(List<Widget> children, Color bgColor) {
+  Widget _buildFormCard({required Widget child}) {
     return Container(
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(24),
+        color: darkPanel,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white12),
       ),
-      child: Column(children: children),
+      child: child,
     );
   }
 
-  // Helper Widget for individual Settings rows
-  Widget _buildSettingsTile(IconData icon, String title, String subtitle, Color iconColor) {
-    return ListTile(
-      leading: Icon(icon, color: iconColor),
-      title: Text(title, style: const TextStyle(color: Colors.white)),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+  Widget _buildInfoCard({required List<Widget> children}) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: darkPanel,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-          const SizedBox(width: 8),
-          const Icon(Icons.arrow_forward_ios, color: Colors.white24, size: 14),
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: textGrey.withValues(alpha: 0.8),
+                fontSize: 13,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ),
         ],
       ),
-      onTap: () {},
+    );
+  }
+
+  InputDecoration _inputDecoration(String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(color: textGrey.withValues(alpha: 0.7)),
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: 0.04),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.white12),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: primaryPurple),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
     );
   }
 }

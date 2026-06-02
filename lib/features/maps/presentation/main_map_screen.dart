@@ -14,6 +14,8 @@ import 'package:nexus/features/maps/presentation/note_detail_graph_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/features/notes/presentation/notes_directory_screen.dart';
+import 'package:nexus/features/profile/data/profile_model.dart';
+import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:nexus/features/profile/presentation/profile_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
@@ -33,6 +35,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   static const double _nodeRadius = 14;
 
   final _mapsRepository = const MapsRepository();
+  final _profileRepository = const ProfileRepository();
   final TransformationController _transformController = TransformationController();
 
   bool _isDashboardOpen = false;
@@ -47,6 +50,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   Timer? _persistDebounce;
 
   late Future<List<MapModel>> _mapsFuture;
+  late Future<ProfileModel?> _profileFuture;
   late Stream<List<NoteModel>> _notesStream;
   Map<String, Offset> _mainGraphPositions = const {};
 
@@ -55,6 +59,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _mapsFuture = _mapsRepository.fetchMaps();
+    _profileFuture = _profileRepository.loadCurrentProfile();
     _notesStream = _buildNotesStream();
     _transformController.value = Matrix4.identity();
     _transformController.addListener(_onTransformChanged);
@@ -79,7 +84,24 @@ class _MainMapScreenState extends State<MainMapScreen>
   void _reloadMaps() {
     setState(() {
       _mapsFuture = _mapsRepository.fetchMaps();
+      _profileFuture = _profileRepository.loadCurrentProfile();
       _notesStream = _buildNotesStream();
+    });
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const ProfileScreen(),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _profileFuture = _profileRepository.loadCurrentProfile();
     });
   }
 
@@ -362,32 +384,72 @@ class _MainMapScreenState extends State<MainMapScreen>
                     ],
                   ),
                 ),
-                InkWell(
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfileScreen()));
+                FutureBuilder<ProfileModel?>(
+                  future: _profileFuture,
+                  builder: (context, snapshot) {
+                    final profile = snapshot.data;
+                    final avatarUrl = profile?.avatarUrl?.trim();
+                    final hasRemoteImage = avatarUrl != null && avatarUrl.isNotEmpty;
+
+                    return InkWell(
+                      onTap: () async {
+                        Navigator.pop(context);
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 250),
+                        );
+                        if (!mounted) return;
+                        await _openProfile();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              backgroundColor: primaryPurple.withValues(alpha: 0.2),
+                              backgroundImage: hasRemoteImage
+                                  ? NetworkImage(avatarUrl)
+                                  : null,
+                              child: hasRemoteImage
+                                  ? null
+                                  : Text(
+                                      profile?.initials ?? 'N',
+                                      style: const TextStyle(
+                                        color: primaryPurple,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    profile?.effectiveDisplayName ?? 'User',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    profile?.email ?? 'View Profile',
+                                    style: const TextStyle(
+                                      color: textGrey,
+                                      fontSize: 12,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
                   },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          backgroundColor: primaryPurple.withValues(alpha: 0.2),
-                          child: const Text('N', style: TextStyle(color: primaryPurple, fontWeight: FontWeight.bold)),
-                        ),
-                        const SizedBox(width: 16),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('User', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                              Text('View Profile', style: TextStyle(color: textGrey, fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
                 const Divider(color: Colors.white12, endIndent: 24, indent: 24),
                 _buildDrawerItem(Icons.search, 'Search...', textGrey),

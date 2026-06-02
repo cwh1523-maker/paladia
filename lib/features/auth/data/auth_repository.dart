@@ -1,8 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/profile/data/profile_model.dart';
+import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class AuthRepository {
   const AuthRepository();
+
+  static const _mobileOAuthRedirect = 'io.supabase.flutter://login-callback/';
+  final ProfileRepository _profileRepository = const ProfileRepository();
 
   Future<void> signIn({
     required String email,
@@ -12,7 +19,7 @@ class AuthRepository {
       email: email,
       password: password,
     );
-    await _ensureProfileForCurrentUser();
+    await _profileRepository.ensureProfileForCurrentUser();
   }
 
   Future<void> signUp({
@@ -23,7 +30,28 @@ class AuthRepository {
       email: email,
       password: password,
     );
-    await _ensureProfileForCurrentUser();
+    await _profileRepository.ensureProfileForCurrentUser();
+  }
+
+  Future<void> signInWithGoogle() async {
+    if (!kIsWeb &&
+        defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      throw StateError(
+        'Google Sign-In is currently configured for Android, iOS, and web builds only.',
+      );
+    }
+
+    await supabaseClient.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: kIsWeb ? null : _mobileOAuthRedirect,
+      authScreenLaunchMode:
+          kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
+      queryParams: const {
+        'access_type': 'offline',
+        'prompt': 'select_account',
+      },
+    );
   }
 
   Future<void> sendPasswordResetCode({
@@ -52,33 +80,11 @@ class AuthRepository {
     await supabaseClient.auth.signOut();
   }
 
-  Future<Map<String, dynamic>?> loadCurrentProfile() async {
-    final user = supabaseClient.auth.currentUser;
-    if (user == null) return null;
-
-    final data = await supabaseClient
-        .from('profiles')
-        .select()
-        .eq('id', user.id)
-        .maybeSingle();
-
-    if (data == null) {
-      await _ensureProfileForCurrentUser();
-      return supabaseClient.from('profiles').select().eq('id', user.id).single();
-    }
-
-    return data;
+  Future<ProfileModel?> loadCurrentProfile() {
+    return _profileRepository.loadCurrentProfile();
   }
 
-  Future<void> _ensureProfileForCurrentUser() async {
-    final user = supabaseClient.auth.currentUser;
-    if (user == null) return;
-
-    await supabaseClient.from('profiles').upsert({
-      'id': user.id,
-      'email': user.email,
-      'display_name':
-          user.userMetadata?['display_name'] ?? user.userMetadata?['full_name'],
-    });
+  Future<ProfileModel?> ensureCurrentProfile() {
+    return _profileRepository.ensureProfileForCurrentUser();
   }
 }

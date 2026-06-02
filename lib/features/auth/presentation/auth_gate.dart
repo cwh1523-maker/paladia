@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/auth_screen.dart';
 import 'package:nexus/features/maps/presentation/main_map_screen.dart';
+import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthGate extends StatelessWidget {
@@ -26,8 +27,8 @@ class AuthGate extends StatelessWidget {
         final session = snapshot.hasData ? snapshot.data!.session : null;
 
         if (session != null) {
-          return FutureBuilder<Map<String, dynamic>?>(
-            future: authRepository.loadCurrentProfile(),
+          return FutureBuilder<ProfileModel?>(
+            future: authRepository.ensureCurrentProfile(),
             builder: (context, profileSnapshot) {
               if (profileSnapshot.connectionState == ConnectionState.waiting) {
                 return const Scaffold(

@@ -70,7 +70,7 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 ## 3) Complete High-Impact Core UX Gaps
 
-- [ ] Replace profile placeholders with real user/session-backed data.
+- [x] Replace profile placeholders with real user/session-backed data.
 - [ ] Replace placeholder terms link with real policy target.
 - [ ] Wire currently stubbed actions that are needed for demo clarity.
 - [ ] Polish empty/error/loading states across notes/maps/profile.
