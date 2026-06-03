@@ -12,19 +12,19 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final authRepository = const AuthRepository();
 
-    // StreamBuilder listens to authentication state changes in real-time
-    return StreamBuilder<AuthState>(
-      stream: Supabase.instance.client.auth.onAuthStateChange,
+    return StreamBuilder<Session?>(
+      stream: Supabase.instance.client.auth.onAuthStateChange.map(
+        (authState) => authState.session,
+      ),
+      initialData: Supabase.instance.client.auth.currentSession,
       builder: (context, snapshot) {
-        // Show a loading spinner while checking the session
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        // Check if there is a valid, active session
-        final session = snapshot.hasData ? snapshot.data!.session : null;
+        final session = snapshot.data;
 
         if (session != null) {
           return FutureBuilder<ProfileModel?>(
@@ -36,14 +36,12 @@ class AuthGate extends StatelessWidget {
                 );
               }
 
-              // User is authenticated and profile row exists.
               return const MainMapScreen();
             },
           );
-        } else {
-          // User is NOT authenticated. Route to the Login Screen
-          return const AuthScreen();
         }
+
+        return const AuthScreen();
       },
     );
   }

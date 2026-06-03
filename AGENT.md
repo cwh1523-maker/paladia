@@ -19,6 +19,7 @@ Ship a working Flutter + Supabase FYP app with clear, testable features. Optimiz
 - Prioritize must-have flows: auth, core feature journey, essential data sync, and basic error handling.
 - Defer nice-to-haves: deep customization, complex animations, micro-optimizations, and speculative abstractions.
 - Build the simplest solution that is maintainable by the current team.
+- During polish, prioritize clarity, interaction quality, accessibility, and state completeness before adding net-new features.
 
 ## Architecture Consistency
 - Feature-first: keep business logic inside the relevant `lib/features/<feature>` area.
@@ -47,3 +48,4 @@ Ship a working Flutter + Supabase FYP app with clear, testable features. Optimiz
 - Existing behavior is not regressed.
 - Relevant checks pass (or clearly state what could not be run).
 - Notes include only actionable follow-ups.
+- If the task is polish-focused, it should improve the demo journey measurably rather than only restyling isolated screens.

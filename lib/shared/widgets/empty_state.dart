@@ -5,10 +5,14 @@ class EmptyState extends StatelessWidget {
     super.key,
     required this.message,
     this.icon,
+    this.textStyle,
+    this.iconColor,
   });
 
   final String message;
   final IconData? icon;
+  final TextStyle? textStyle;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -19,13 +23,13 @@ class EmptyState extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 40, color: theme.disabledColor),
+            Icon(icon, size: 40, color: iconColor ?? theme.disabledColor),
             const SizedBox(height: 12),
           ],
           Text(
             message,
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
+            style: textStyle ?? theme.textTheme.bodyMedium,
           ),
         ],
       ),

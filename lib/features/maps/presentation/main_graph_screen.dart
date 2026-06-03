@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/shared/widgets/empty_state.dart';
+import 'package:nexus/shared/widgets/error_view.dart';
+import 'package:nexus/shared/widgets/loading_view.dart';
 
 class MainGraphScreen extends StatelessWidget {
   const MainGraphScreen({
@@ -25,25 +28,29 @@ class MainGraphScreen extends StatelessWidget {
       stream: notesStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const LoadingView(
+            message: 'Loading notes graph...',
+            textStyle: TextStyle(color: Colors.white70),
+            indicatorColor: Colors.white70,
+          );
         }
 
         if (snapshot.hasError) {
           return const Center(
-            child: Text(
-              'Failed to load notes graph.',
-              style: TextStyle(color: Colors.redAccent),
+            child: ErrorView(
+              message: 'Failed to load notes graph.',
+              messageStyle: TextStyle(color: Colors.white70),
             ),
           );
         }
 
         final notes = snapshot.data ?? const <NoteModel>[];
         if (notes.isEmpty) {
-          return const Center(
-            child: Text(
-              'Create a note to start your graph.',
-              style: TextStyle(color: Colors.white30, fontSize: 20),
-            ),
+          return const EmptyState(
+            message: 'Create a note to start your graph.',
+            icon: Icons.account_tree_outlined,
+            textStyle: TextStyle(color: Colors.white54, fontSize: 18),
+            iconColor: Colors.white30,
           );
         }
 

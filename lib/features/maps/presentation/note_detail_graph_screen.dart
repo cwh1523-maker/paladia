@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
+import 'package:nexus/shared/widgets/empty_state.dart';
+import 'package:nexus/shared/widgets/error_view.dart';
+import 'package:nexus/shared/widgets/loading_view.dart';
 
 class NoteDetailGraphScreen extends StatelessWidget {
   const NoteDetailGraphScreen({
@@ -29,17 +32,25 @@ class NoteDetailGraphScreen extends StatelessWidget {
       future: mapCanvasFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const LoadingView(
+            message: 'Loading map canvas...',
+            textStyle: TextStyle(color: Colors.white70),
+            indicatorColor: Colors.white70,
+          );
         }
         if (snapshot.hasError) {
-          return const Center(
-            child: Text('Failed to load map canvas', style: TextStyle(color: Colors.redAccent)),
+          return const ErrorView(
+            message: 'Failed to load map canvas.',
+            messageStyle: TextStyle(color: Colors.white70),
           );
         }
         final data = snapshot.data;
         if (data == null || data.nodes.isEmpty) {
-          return const Center(
-            child: Text('This map has no nodes yet.', style: TextStyle(color: Colors.white30, fontSize: 20)),
+          return const EmptyState(
+            message: 'This map has no nodes yet.',
+            icon: Icons.account_tree_outlined,
+            textStyle: TextStyle(color: Colors.white54, fontSize: 18),
+            iconColor: Colors.white30,
           );
         }
 

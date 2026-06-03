@@ -48,6 +48,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   String? _canvasStatus;
   double _currentScale = 1.0;
   Timer? _persistDebounce;
+  StreamSubscription<AuthState>? _authSubscription;
 
   late Future<List<MapModel>> _mapsFuture;
   late Future<ProfileModel?> _profileFuture;
@@ -63,11 +64,18 @@ class _MainMapScreenState extends State<MainMapScreen>
     _notesStream = _buildNotesStream();
     _transformController.value = Matrix4.identity();
     _transformController.addListener(_onTransformChanged);
+    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
+      _,
+    ) {
+      if (!mounted) return;
+      _reloadMaps();
+    });
   }
 
   @override
   void dispose() {
     _persistDebounce?.cancel();
+    _authSubscription?.cancel();
     _transformController.removeListener(_onTransformChanged);
     _transformController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -86,6 +94,50 @@ class _MainMapScreenState extends State<MainMapScreen>
       _mapsFuture = _mapsRepository.fetchMaps();
       _profileFuture = _profileRepository.loadCurrentProfile();
       _notesStream = _buildNotesStream();
+    });
+  }
+
+  Future<void> _openNotesWorkspace() async {
+    await Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const NotesDirectoryScreen(),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      ),
+    );
+    if (!mounted) return;
+    _reloadMaps();
+  }
+
+  Future<void> _openNewNote() async {
+    await Navigator.push(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const NoteEditorScreen(),
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+      ),
+    );
+    if (!mounted) return;
+    _reloadMaps();
+  }
+
+  void _returnToWorkspace({bool openDashboard = false}) {
+    setState(() {
+      _mapsFuture = _mapsRepository.fetchMaps();
+      _profileFuture = _profileRepository.loadCurrentProfile();
+      _notesStream = _buildNotesStream();
+      _selectedMapId = null;
+      _selectedMapTitle = null;
+      _mapCanvasFuture = null;
+      _loadedNodeCount = 0;
+      _loadedEdgeCount = 0;
+      _canvasStatus = null;
+      _isDashboardOpen = openDashboard;
+      _transformController.value = Matrix4.identity();
     });
   }
 
@@ -452,31 +504,27 @@ class _MainMapScreenState extends State<MainMapScreen>
                   },
                 ),
                 const Divider(color: Colors.white12, endIndent: 24, indent: 24),
-                _buildDrawerItem(Icons.search, 'Search...', textGrey),
-                _buildDrawerItem(Icons.home_outlined, 'Dashboard', textGrey),
+                ListTile(
+                  leading: const Icon(Icons.home_outlined, color: textGrey),
+                  title: const Text('Dashboard', style: TextStyle(color: textGrey)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _returnToWorkspace(openDashboard: true);
+                  },
+                ),
                 ListTile(
                   leading: const Icon(Icons.edit_document, color: textGrey),
                   title: const Text('Notes Workspace', style: TextStyle(color: textGrey)),
                   onTap: () {
                     Navigator.pop(context);
-                    final navigator = Navigator.of(context);
                     Future.delayed(const Duration(milliseconds: 250), () async {
                       if (!mounted) return;
-                      await navigator.push(PageRouteBuilder(
-                        pageBuilder: (context, animation, secondaryAnimation) => const NotesDirectoryScreen(),
-                        transitionDuration: Duration.zero,
-                        reverseTransitionDuration: Duration.zero,
-                      ));
-                      if (!mounted) return;
-                      _reloadMaps();
+                      await _openNotesWorkspace();
                     });
                   },
                 ),
-                _buildDrawerItem(Icons.notifications_none, 'Notifications', textGrey),
-                _buildDrawerItem(Icons.inventory_2_outlined, 'Junk Drawer', textGrey),
                 const Spacer(),
                 const Divider(color: Colors.white12, endIndent: 24, indent: 24),
-                _buildDrawerItem(Icons.settings_outlined, 'Settings', textGrey),
                 ListTile(
                   leading: const Icon(Icons.logout, color: textGrey),
                   title: const Text('Logout', style: TextStyle(color: textGrey)),
@@ -579,15 +627,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                         icon: const Icon(Icons.dashboard_rounded, color: Colors.white),
                         onPressed: () {
                           if (_selectedMapId == null) return;
-                          setState(() {
-                            _selectedMapId = null;
-                            _selectedMapTitle = null;
-                            _mapCanvasFuture = null;
-                            _loadedNodeCount = 0;
-                            _loadedEdgeCount = 0;
-                            _canvasStatus = null;
-                            _transformController.value = Matrix4.identity();
-                          });
+                          _returnToWorkspace();
                         },
                       ),
                     ],
@@ -632,11 +672,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                     ),
                     GestureDetector(
                       onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('AI Creation Node Triggered'),
-                          ),
-                        );
+                        _openNewNote();
                       },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -667,12 +703,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                         Icons.folder_copy_outlined,
                         color: textGrey,
                       ),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Junk Drawer Opened')),
-                        );
-                      },
-                      tooltip: 'Junk Drawer',
+                      onPressed: _openNotesWorkspace,
+                      tooltip: 'Open Notes Workspace',
                     ),
                   ],
                 ),
@@ -791,12 +823,5 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
   }
 
-  Widget _buildDrawerItem(IconData icon, String title, Color color) {
-    return ListTile(
-      leading: Icon(icon, color: color),
-      title: Text(title, style: TextStyle(color: color)),
-      onTap: () {},
-    );
-  }
 }
 

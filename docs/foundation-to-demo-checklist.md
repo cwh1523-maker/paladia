@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-05-29
+Last updated: 2026-06-02
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -17,6 +17,26 @@ Purpose: execute the agreed priority order without scope drift.
   - `lib/features/maps/presentation/note_detail_graph_screen.dart`
 - Updated `main_map_screen.dart` to orchestrate the two extracted screens.
 - Tightened duplicate-submit UX guard in note editor to avoid extra navigator pop while generation is in progress.
+- Completed auth/profile batch:
+  - Google OAuth via Supabase
+  - real `profiles` repository/model
+  - live profile screen backed by Supabase
+  - Android deep-link callback wiring
+  - drawer header using live profile data
+  - session entry now ensures/backfills profile data
+  - drawer-to-profile white-flash fix
+- Added startup/session timing mitigation:
+  - `AuthGate` now seeds from restored current session
+  - main workspace reloads notes/maps/profile sources on auth-state changes
+- Manual follow-up indicates:
+  - cold start and session restore now appear resolved in practice
+  - original failure cause was not conclusively reproduced
+- Completed core demo polish batch:
+  - placeholder legal links replaced with in-app Terms and Privacy screens
+  - dead-end drawer items removed
+  - bottom-bar and drawer actions rewired to real flows
+  - notes list action now refreshes instead of doing nothing
+  - shared loading/empty/error states reused on graph/profile surfaces
 - Pending live execution:
   - Flutter runtime checks (`flutter --version`, `flutter analyze`, `flutter test`) timing out in this environment.
   - Root cause in Codex sandbox: Flutter SDK repo ownership mismatch (`git safe.directory`) and no write access to `C:\flutter\bin\cache` for sandbox user.
@@ -71,9 +91,16 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 ## 3) Complete High-Impact Core UX Gaps
 
 - [x] Replace profile placeholders with real user/session-backed data.
-- [ ] Replace placeholder terms link with real policy target.
-- [ ] Wire currently stubbed actions that are needed for demo clarity.
-- [ ] Polish empty/error/loading states across notes/maps/profile.
+- [x] Replace placeholder terms link with real policy target.
+- [x] Wire currently stubbed actions that are needed for demo clarity.
+- [x] Polish core loading/empty/error states across notes/maps/profile.
+- [x] Verify startup/session fix removes first-load empty graph/dashboard behavior on real runtime.
+- [ ] Clean duplicate navigation entry points as the workspace grows.
+- [ ] Decide long-term ownership of drawer vs bottom-bar actions.
+- [ ] Build deferred workspace areas:
+  - Search
+  - Notifications
+  - Settings
 
 ## 4) Build One Beyond-Foundation Slice (Choose One Only)
 
@@ -87,6 +114,7 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [ ] Prepare demo seed account/data.
 - [ ] Prepare clean walkthrough script:
   - sign in -> open/edit note -> generate map -> open map from dashboard.
+- [x] Verify auth restore, profile load, notes graph, and dashboard all work on cold start.
 - [ ] Add failure fallback behavior for unstable network/backend.
 - [ ] Run timed rehearsal and record issues/fixes.
 

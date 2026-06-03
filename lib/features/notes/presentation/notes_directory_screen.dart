@@ -56,8 +56,8 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         centerTitle: false,
         actions: [
           IconButton(
-            icon: const Icon(Icons.search, color: Colors.white),
-            onPressed: () {},
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            onPressed: _reloadNotes,
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.filter_list, color: Colors.white),

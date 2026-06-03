@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
+import 'package:nexus/shared/widgets/empty_state.dart';
+import 'package:nexus/shared/widgets/error_view.dart';
+import 'package:nexus/shared/widgets/loading_view.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -107,25 +110,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
         future: _profileFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const LoadingView(
+              message: 'Loading profile...',
+              textStyle: TextStyle(color: Colors.white70),
+              indicatorColor: primaryPurple,
+            );
           }
 
           if (snapshot.hasError) {
-            return const Center(
-              child: Text(
-                'Failed to load profile.',
-                style: TextStyle(color: Colors.redAccent),
-              ),
+            return const ErrorView(
+              message: 'Failed to load profile.',
+              messageStyle: TextStyle(color: Colors.white70),
             );
           }
 
           final profile = _profile ?? snapshot.data;
           if (profile == null) {
-            return const Center(
-              child: Text(
-                'No active profile session.',
-                style: TextStyle(color: Colors.white70),
-              ),
+            return const EmptyState(
+              message: 'No active profile session.',
+              icon: Icons.account_circle_outlined,
+              textStyle: TextStyle(color: Colors.white70),
+              iconColor: Colors.white38,
             );
           }
 

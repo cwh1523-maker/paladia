@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/forgot_password_screen.dart';
+import 'package:nexus/features/auth/presentation/legal_document_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -32,18 +32,19 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  // NEW: Function to open the placeholder webpage
-  Future<void> _launchTermsURL() async {
-    // Placeholder URL for now. You can swap this to a Google Doc or Notion link later!
-    final Uri url = Uri.parse('https://example.com/terms');
-
-    if (!await launchUrl(url)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the webpage.'), backgroundColor: Colors.redAccent),
-        );
-      }
-    }
+  Future<void> _openLegalDocument({
+    required String title,
+    required List<LegalSection> sections,
+  }) {
+    return Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => LegalDocumentScreen(
+          title: title,
+          sections: sections,
+        ),
+      ),
+    );
   }
 
   bool _canProceedWithAccountCreation() {
@@ -257,24 +258,81 @@ class _AuthScreenState extends State<AuthScreen> {
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
                                   ),
                                   Expanded(
-                                    child: GestureDetector(
-                                      onTap: _launchTermsURL, // UPGRADED: Calls the web browser
-                                      child: RichText(
-                                        text: TextSpan(
-                                          text: 'I agree to the ',
-                                          style: const TextStyle(color: Colors.grey, fontSize: 14),
-                                          children: [
-                                            TextSpan(
-                                              text: 'Terms & Conditions',
-                                              style: TextStyle(
-                                                color: Theme.of(context).primaryColor,
-                                                fontWeight: FontWeight.bold,
-                                                decoration: TextDecoration.underline,
-                                              ),
-                                            ),
-                                          ],
+                                    child: Wrap(
+                                      children: [
+                                        const Text(
+                                          'I agree to the ',
+                                          style: TextStyle(color: Colors.grey, fontSize: 14),
                                         ),
-                                      ),
+                                        GestureDetector(
+                                          onTap: () => _openLegalDocument(
+                                            title: 'Terms & Conditions',
+                                            sections: const [
+                                              LegalSection(
+                                                heading: 'Account Use',
+                                                body:
+                                                    'Nexus is provided for personal academic and study use. You are responsible for the notes and source material you upload or type into the app.',
+                                              ),
+                                              LegalSection(
+                                                heading: 'AI Output',
+                                                body:
+                                                    'Generated maps and explanations are assistive study outputs. They should support your learning, not replace your own review and judgement for coursework or factual accuracy.',
+                                              ),
+                                              LegalSection(
+                                                heading: 'Acceptable Content',
+                                                body:
+                                                    'Do not use Nexus to store unlawful material, violate another person\'s privacy, or submit content you do not have the right to use for your study workflow.',
+                                              ),
+                                            ],
+                                          ),
+                                          child: Text(
+                                            'Terms & Conditions',
+                                            style: TextStyle(
+                                              color: Theme.of(context).primaryColor,
+                                              fontWeight: FontWeight.bold,
+                                              decoration: TextDecoration.underline,
+                                            ),
+                                          ),
+                                        ),
+                                        const Text(
+                                          ' and ',
+                                          style: TextStyle(color: Colors.grey, fontSize: 14),
+                                        ),
+                                        GestureDetector(
+                                          onTap: () => _openLegalDocument(
+                                            title: 'Privacy Policy',
+                                            sections: const [
+                                              LegalSection(
+                                                heading: 'Profile and Auth Data',
+                                                body:
+                                                    'Nexus stores your authentication session and profile information through Supabase so your account, notes, and maps remain tied to your user identity.',
+                                              ),
+                                              LegalSection(
+                                                heading: 'Notes and Maps',
+                                                body:
+                                                    'Your notes, generated maps, and related graph data are stored as user-owned records. Nexus uses this data to render your workspace and reopen it later.',
+                                              ),
+                                              LegalSection(
+                                                heading: 'AI Processing',
+                                                body:
+                                                    'When you request map generation, the active note content is sent to the Nexus AI backend for validation and processing. Private AI credentials are kept off the Flutter client.',
+                                              ),
+                                            ],
+                                          ),
+                                          child: Text(
+                                            'Privacy Policy',
+                                            style: TextStyle(
+                                              color: Theme.of(context).primaryColor,
+                                              fontWeight: FontWeight.bold,
+                                              decoration: TextDecoration.underline,
+                                            ),
+                                          ),
+                                        ),
+                                        const Text(
+                                          '.',
+                                          style: TextStyle(color: Colors.grey, fontSize: 14),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],

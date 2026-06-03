@@ -1,6 +1,6 @@
 # Nexus FYP Scope
 
-Last updated: 2026-05-26
+Last updated: 2026-06-02
 
 ## Purpose
 
@@ -44,8 +44,8 @@ Includes:
 
 Keep simple:
 
-- Email/password is enough for the first working version.
-- Google sign-in can be added later if time allows or if required by the lecturer.
+- Email/password remains a valid baseline.
+- Google sign-in is now implemented, but it is not the core value of the FYP.
 
 ### Module B: Main Map Directory
 
@@ -105,6 +105,7 @@ First version:
 - Text note in, JSON node map out.
 - Each node and edge should include a short evidence quote or source reason.
 - The AI should say when the source text does not support a conclusion.
+- Current repo status: the integration path is live, but the generation logic is still MVP-level and not yet a deep concept-reasoning engine.
 
 Later:
 
@@ -255,6 +256,19 @@ Build these first:
 - Display visual canvas for one note map.
 - Show AI evidence/reason for nodes and links.
 
+## Professional Readiness
+
+The FYP should not stop at "functionally works." Before stretch features, the app should also be credible as a polished student product.
+
+Minimum quality bar:
+
+- No placeholder legal/policy links in the core auth flow.
+- Stable session restore and first-load behavior for the core demo journey.
+- Clear loading, empty, and error states on auth, notes, maps, and profile flows.
+- Touch-friendly controls and safe-area-safe layout on mobile.
+- Consistent visual language across the main demo screens.
+- One repeatable end-to-end walkthrough that works without manual recovery steps.
+
 ## Stretch Scope
 
 Only build these after MVP works:
@@ -266,7 +280,6 @@ Only build these after MVP works:
 - Quiz engine.
 - Guided tour with text narration.
 - Slides / Canva-ready presentation export.
-- Google sign-in.
 - Node physics.
 
 ## Deferred Scope

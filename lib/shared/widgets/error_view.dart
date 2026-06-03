@@ -5,10 +5,14 @@ class ErrorView extends StatelessWidget {
     super.key,
     required this.message,
     this.onRetry,
+    this.messageStyle,
+    this.iconColor,
   });
 
   final String message;
   final VoidCallback? onRetry;
+  final TextStyle? messageStyle;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -18,9 +22,13 @@ class ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, size: 40, color: Colors.redAccent),
+            Icon(
+              Icons.error_outline,
+              size: 40,
+              color: iconColor ?? Colors.redAccent,
+            ),
             const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center),
+            Text(message, textAlign: TextAlign.center, style: messageStyle),
             if (onRetry != null) ...[
               const SizedBox(height: 16),
               FilledButton(

@@ -1,16 +1,59 @@
-# nexus
+# Nexus
 
-A new Flutter project.
+Nexus is a Flutter-based FYP application for visual sensemaking. It helps a student turn dense study material into structured notes and interactive node maps that can be reopened, explored, and refined later.
 
-## Getting Started
+## Current Stack
 
-This project is a starting point for a Flutter application.
+- Flutter mobile client
+- Supabase for auth and persistence
+- Python Flask backend for AI generation and validation
 
-A few resources to get you started if this is your first Flutter project:
+## Current Core Flow
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+1. User signs in with email/password or Google OAuth.
+2. User creates or edits a note.
+3. Flutter sends the note payload and bearer token to the AI backend.
+4. Backend validates the token and note ownership, then returns structured map data.
+5. Flutter persists the generated map, nodes, and edges to Supabase.
+6. User reopens the note graph or generated map from the workspace and dashboard.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Run
+
+### Flutter
+
+Provide runtime config via `--dart-define`:
+
+```powershell
+flutter run `
+  --dart-define=SUPABASE_URL=<fill> `
+  --dart-define=SUPABASE_ANON_KEY=<fill> `
+  --dart-define=AI_BACKEND_BASE_URL=<fill>
+```
+
+### Backend
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+set SUPABASE_URL=<fill>
+set SUPABASE_ANON_KEY=<fill>
+python -m app.main
+```
+
+## Key Docs
+
+- Scope and FYP boundaries: [`docs/fyp-scope.md`](C:/Users/User/StudioProjects/Nexus/docs/fyp-scope.md)
+- Current architecture and system state: [`docs/architecture-plan.md`](C:/Users/User/StudioProjects/Nexus/docs/architecture-plan.md)
+- Active progress and next steps: [`docs/foundation-to-demo-checklist.md`](C:/Users/User/StudioProjects/Nexus/docs/foundation-to-demo-checklist.md)
+- Backend contract and local backend run notes: [`backend/README.md`](C:/Users/User/StudioProjects/Nexus/backend/README.md)
+- Google OAuth and profile persistence behavior: [`docs/google-auth-profile-setup.md`](C:/Users/User/StudioProjects/Nexus/docs/google-auth-profile-setup.md)
+- Database rollout notes: [`docs/database-apply-checklist.md`](C:/Users/User/StudioProjects/Nexus/docs/database-apply-checklist.md)
+
+## Current Status
+
+- Core auth, notes, graph persistence, and map rendering are implemented.
+- Profile flow is backed by Supabase and supports Google OAuth.
+- Startup/session restore behavior appears stable in current manual testing, though the original root cause was not conclusively reproduced.
+- The AI integration path is live, but the current generation logic remains MVP-level and should not yet be treated as advanced concept reasoning.

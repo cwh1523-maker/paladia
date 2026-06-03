@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-05-29
+Last updated: 2026-06-02
 
 ## Purpose
 
@@ -17,14 +17,20 @@ Core loop:
 - Feature-first Flutter structure is active: `lib/app`, `lib/core`, `lib/features`, `lib/shared`.
 - Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`.
 - Supabase is the source of truth for auth and persistence.
+- Supabase `profiles` is the app-owned source of truth for editable profile data.
+- Auth provider metadata is used only to seed/backfill missing profile values.
+- Google OAuth is implemented alongside email/password auth.
 - Runtime config uses `--dart-define`:
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
   - `AI_BACKEND_BASE_URL`
 - Database schema and RLS for `profiles`, `notes`, `maps`, `map_nodes`, `map_edges` are applied (`docs/database-schema.sql`).
-- Main map experience currently runs dual-mode inside `main_map_screen.dart`:
-  - Main mode: note-title graph from notes stream
-  - Detail mode: generated map graph from `maps` + `map_nodes` + `map_edges`
+- Main graph and generated-map graph responsibilities are split into focused presentation components:
+  - `MainGraphScreen`: note-title graph from notes stream
+  - `NoteDetailGraphScreen`: generated map graph from `maps` + `map_nodes` + `map_edges`
+- `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
+- Startup/session timing mitigation was added to reduce first-load empty-state issues.
+- Manual testing now suggests cold start and session restore are stable, but the original root cause was not conclusively reproduced.
 
 ## Data Flow (Current)
 
@@ -48,6 +54,7 @@ Core loop:
 2. Partial-write rollback in generated map persistence path.
 3. Backend token validation + ownership checks on generation endpoint.
 4. Lightweight endpoint logging (`request_id`, status, reason, elapsed ms, masked user, note id, node/edge counts on success).
+5. Profile/session bootstrap now ensures a real profile row before entering the main workspace.
 
 ## Architecture Rules
 
@@ -75,14 +82,20 @@ Core loop:
 - Step 6 Real maps: completed.
 - Step 7 AI generation pipeline: completed.
 - Step 8 Foundation enhancement (hardening): completed.
+- Step 9 Profile/auth completion batch: completed.
+- Step 10 Startup/session timing stabilization: in verification.
 
 ## Next Direction
 
-1. Verify hardening end-to-end (positive + negative auth/ownership cases).
-2. Split dual-mode map screen into focused routes/screens:
-   - `MainGraphScreen`
-   - `NoteDetailGraphScreen`
-3. Continue post-foundation enhancements in scoped batches only.
+1. Clean navigation structure as the workspace grows:
+   - reduce duplicate entry points
+   - clarify drawer vs bottom-bar responsibilities
+2. Finish remaining core UX completeness:
+   - loading/empty/error consistency checks
+   - remaining copy and behavior cleanup
+3. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
+4. Plan the next AI-engine enhancement batch without changing the current architecture baseline prematurely.
+5. Continue post-foundation polish in scoped batches only.
 
 ## Deferred Scope
 
