@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nexus/core/config/ai_config.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
@@ -36,7 +38,8 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   final _mapsRepository = const MapsRepository();
   final _profileRepository = const ProfileRepository();
-  final TransformationController _transformController = TransformationController();
+  final TransformationController _transformController =
+      TransformationController();
 
   bool _isDashboardOpen = false;
   String? _selectedMapId;
@@ -52,6 +55,7 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   late Future<List<MapModel>> _mapsFuture;
   late Future<ProfileModel?> _profileFuture;
+  late Future<_WorkspaceStatusSnapshot> _statusFuture;
   late Stream<List<NoteModel>> _notesStream;
   Map<String, Offset> _mainGraphPositions = const {};
 
@@ -61,6 +65,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     WidgetsBinding.instance.addObserver(this);
     _mapsFuture = _mapsRepository.fetchMaps();
     _profileFuture = _profileRepository.loadCurrentProfile();
+    _statusFuture = _loadWorkspaceStatus();
     _notesStream = _buildNotesStream();
     _transformController.value = Matrix4.identity();
     _transformController.addListener(_onTransformChanged);
@@ -93,6 +98,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       _mapsFuture = _mapsRepository.fetchMaps();
       _profileFuture = _profileRepository.loadCurrentProfile();
+      _statusFuture = _loadWorkspaceStatus();
       _notesStream = _buildNotesStream();
     });
   }
@@ -166,21 +172,18 @@ class _MainMapScreenState extends State<MainMapScreen>
     return Supabase.instance.client
         .from('notes')
         .stream(primaryKey: ['id'])
-        .map(
-          (rows) {
-            final filtered = rows
-                .cast<Map<String, dynamic>>()
-                .where(
-                  (row) =>
-                      row['owner_id'] == user.id &&
-                      row['archived_at'] == null,
-                )
-                .map(NoteModel.fromMap)
-                .toList();
-            filtered.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-            return filtered;
-          },
-        );
+        .map((rows) {
+          final filtered = rows
+              .cast<Map<String, dynamic>>()
+              .where(
+                (row) =>
+                    row['owner_id'] == user.id && row['archived_at'] == null,
+              )
+              .map(NoteModel.fromMap)
+              .toList();
+          filtered.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+          return filtered;
+        });
   }
 
   void _onTransformChanged() {
@@ -192,6 +195,94 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
+  Future<_StatusIndicatorState> _checkSupabaseReachability() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return const _StatusIndicatorState(
+        label: 'Signed out',
+        tone: _IndicatorTone.warning,
+      );
+    }
+
+    try {
+      await Supabase.instance.client
+          .from('profiles')
+          .select('id')
+          .eq('id', user.id)
+          .maybeSingle();
+      return const _StatusIndicatorState(
+        label: 'Reachable',
+        tone: _IndicatorTone.success,
+      );
+    } catch (_) {
+      return const _StatusIndicatorState(
+        label: 'Unavailable',
+        tone: _IndicatorTone.error,
+      );
+    }
+  }
+
+  Future<_StatusIndicatorState> _checkBackendReachability() async {
+    if (!AiConfig.isConfigured) {
+      return const _StatusIndicatorState(
+        label: 'Not configured',
+        tone: _IndicatorTone.warning,
+      );
+    }
+
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(
+        Uri.parse('${AiConfig.baseUrl}/health'),
+      );
+      final response = await request.close().timeout(
+        const Duration(seconds: 4),
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return const _StatusIndicatorState(
+          label: 'Reachable',
+          tone: _IndicatorTone.success,
+        );
+      }
+
+      return _StatusIndicatorState(
+        label: 'HTTP ${response.statusCode}',
+        tone: _IndicatorTone.error,
+      );
+    } catch (_) {
+      return const _StatusIndicatorState(
+        label: 'Unavailable',
+        tone: _IndicatorTone.error,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<_WorkspaceStatusSnapshot> _loadWorkspaceStatus() async {
+    final session = Supabase.instance.client.auth.currentSession;
+    final sessionState = session == null
+        ? const _StatusIndicatorState(
+            label: 'No session',
+            tone: _IndicatorTone.error,
+          )
+        : const _StatusIndicatorState(
+            label: 'Active',
+            tone: _IndicatorTone.success,
+          );
+
+    final checks = await Future.wait<_StatusIndicatorState>([
+      _checkSupabaseReachability(),
+      _checkBackendReachability(),
+    ]);
+
+    return _WorkspaceStatusSnapshot(
+      session: sessionState,
+      supabase: checks[0],
+      backend: checks[1],
+    );
+  }
+
   Map<String, Offset> _buildMainGraphPositions(List<NoteModel> notes) {
     if (notes.isEmpty) return const {};
 
@@ -199,7 +290,8 @@ class _MainMapScreenState extends State<MainMapScreen>
     final center = Offset(viewport.width / 2, viewport.height / 2 + 60);
     final maxRadius = math.min(viewport.width, viewport.height) * 0.28;
 
-    final sorted = [...notes]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final sorted = [...notes]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final positions = <String, Offset>{};
 
     for (var i = 0; i < sorted.length; i++) {
@@ -242,10 +334,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
 
     setState(() {
-      _mainGraphPositions = {
-        ..._mainGraphPositions,
-        noteId: next,
-      };
+      _mainGraphPositions = {..._mainGraphPositions, noteId: next};
     });
   }
 
@@ -317,35 +406,35 @@ class _MainMapScreenState extends State<MainMapScreen>
       _canvasStatus = null;
     });
 
-    future.then((data) {
-      if (!mounted) return;
-      setState(() {
-        _nodePositions = data.positions;
-        _loadedNodeCount = data.nodes.length;
-        _loadedEdgeCount = data.edges.length;
-        _canvasStatus = data.nodes.isEmpty
-            ? 'Selected map has no generated nodes.'
-            : 'Loaded ${data.nodes.length} nodes and ${data.edges.length} edges.';
-      });
-      _focusCanvasOnPositions(data.positions.values);
-      if (data.nodes.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This map has no generated nodes yet.'),
-          ),
-        );
-      }
-    }).catchError((_) {
-      if (!mounted) return;
-      setState(() {
-        _canvasStatus = 'Failed to load selected map.';
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to open selected map.'),
-        ),
-      );
-    });
+    future
+        .then((data) {
+          if (!mounted) return;
+          setState(() {
+            _nodePositions = data.positions;
+            _loadedNodeCount = data.nodes.length;
+            _loadedEdgeCount = data.edges.length;
+            _canvasStatus = data.nodes.isEmpty
+                ? 'Selected map has no generated nodes.'
+                : 'Loaded ${data.nodes.length} nodes and ${data.edges.length} edges.';
+          });
+          _focusCanvasOnPositions(data.positions.values);
+          if (data.nodes.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('This map has no generated nodes yet.'),
+              ),
+            );
+          }
+        })
+        .catchError((_) {
+          if (!mounted) return;
+          setState(() {
+            _canvasStatus = 'Failed to load selected map.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to open selected map.')),
+          );
+        });
   }
 
   void _focusCanvasOnPositions(Iterable<Offset> _) {
@@ -362,21 +451,25 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
 
     setState(() {
-      _nodePositions = {
-        ..._nodePositions,
-        nodeId: next,
-      };
+      _nodePositions = {..._nodePositions, nodeId: next};
     });
 
     _persistDebounce?.cancel();
     _persistDebounce = Timer(const Duration(milliseconds: 220), () {
-      _mapsRepository.updateNodePosition(nodeId: nodeId, x: next.dx, y: next.dy);
+      _mapsRepository.updateNodePosition(
+        nodeId: nodeId,
+        x: next.dx,
+        y: next.dy,
+      );
     });
   }
 
   Future<void> _togglePin(MapModel map) async {
     try {
-      await _mapsRepository.updatePinned(mapId: map.id, isPinned: !map.isPinned);
+      await _mapsRepository.updatePinned(
+        mapId: map.id,
+        isPinned: !map.isPinned,
+      );
       _reloadMaps();
     } catch (_) {
       if (!mounted) return;
@@ -392,7 +485,10 @@ class _MainMapScreenState extends State<MainMapScreen>
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error logging out: $error'), backgroundColor: Colors.redAccent),
+          SnackBar(
+            content: Text('Error logging out: $error'),
+            backgroundColor: Colors.redAccent,
+          ),
         );
       }
     }
@@ -402,7 +498,9 @@ class _MainMapScreenState extends State<MainMapScreen>
     final diff = DateTime.now().difference(dateTime.toLocal());
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inHours < 1) return '${diff.inMinutes} min ago';
-    if (diff.inDays < 1) return '${diff.inHours} hour${diff.inHours == 1 ? '' : 's'} ago';
+    if (diff.inDays < 1) {
+      return '${diff.inHours} hour${diff.inHours == 1 ? '' : 's'} ago';
+    }
     if (diff.inDays == 1) return 'yesterday';
     return '${diff.inDays} days ago';
   }
@@ -417,7 +515,9 @@ class _MainMapScreenState extends State<MainMapScreen>
     final currentBrightness = Theme.of(context).brightness;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: currentBrightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      value: currentBrightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
       child: Scaffold(
         backgroundColor: darkCanvas,
         drawer: Drawer(
@@ -426,108 +526,218 @@ class _MainMapScreenState extends State<MainMapScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(24, 24, 24, 16),
-                  child: Row(
-                    children: [
-                      Icon(Icons.account_tree_rounded, color: primaryPurple, size: 32),
-                      SizedBox(width: 16),
-                      Text('NEXUS', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 2)),
-                    ],
-                  ),
-                ),
-                FutureBuilder<ProfileModel?>(
-                  future: _profileFuture,
-                  builder: (context, snapshot) {
-                    final profile = snapshot.data;
-                    final avatarUrl = profile?.avatarUrl?.trim();
-                    final hasRemoteImage = avatarUrl != null && avatarUrl.isNotEmpty;
-
-                    return InkWell(
-                      onTap: () async {
-                        Navigator.pop(context);
-                        await Future<void>.delayed(
-                          const Duration(milliseconds: 250),
-                        );
-                        if (!mounted) return;
-                        await _openProfile();
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                        child: Row(
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
                           children: [
-                            CircleAvatar(
-                              backgroundColor: primaryPurple.withValues(alpha: 0.2),
-                              backgroundImage: hasRemoteImage
-                                  ? NetworkImage(avatarUrl)
-                                  : null,
-                              child: hasRemoteImage
-                                  ? null
-                                  : Text(
-                                      profile?.initials ?? 'N',
-                                      style: const TextStyle(
-                                        color: primaryPurple,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
+                            Icon(
+                              Icons.account_tree_rounded,
+                              color: primaryPurple,
+                              size: 32,
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    profile?.effectiveDisplayName ?? 'User',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  Text(
-                                    profile?.email ?? 'View Profile',
-                                    style: const TextStyle(
-                                      color: textGrey,
-                                      fontSize: 12,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
+                            SizedBox(width: 16),
+                            Text(
+                              'NEXUS',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 2,
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    );
-                  },
+                        const SizedBox(height: 24),
+                        FutureBuilder<ProfileModel?>(
+                          future: _profileFuture,
+                          builder: (context, snapshot) {
+                            final profile = snapshot.data;
+                            final avatarUrl = profile?.avatarUrl?.trim();
+                            final hasRemoteImage =
+                                avatarUrl != null && avatarUrl.isNotEmpty;
+
+                            return FutureBuilder<_WorkspaceStatusSnapshot>(
+                              future: _statusFuture,
+                              builder: (context, statusSnapshot) {
+                                final status =
+                                    statusSnapshot.data ??
+                                    const _WorkspaceStatusSnapshot(
+                                      session: _StatusIndicatorState(
+                                        label: 'Unavailable',
+                                        tone: _IndicatorTone.error,
+                                      ),
+                                      supabase: _StatusIndicatorState(
+                                        label: 'Unavailable',
+                                        tone: _IndicatorTone.error,
+                                      ),
+                                      backend: _StatusIndicatorState(
+                                        label: 'Unavailable',
+                                        tone: _IndicatorTone.error,
+                                      ),
+                                    );
+
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () async {
+                                    Navigator.pop(context);
+                                    await Future<void>.delayed(
+                                      const Duration(milliseconds: 250),
+                                    );
+                                    if (!mounted) return;
+                                    await _openProfile();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.04,
+                                      ),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(color: Colors.white12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 26,
+                                              backgroundColor: primaryPurple
+                                                  .withValues(alpha: 0.2),
+                                              backgroundImage: hasRemoteImage
+                                                  ? NetworkImage(avatarUrl)
+                                                  : null,
+                                              child: hasRemoteImage
+                                                  ? null
+                                                  : Text(
+                                                      profile?.initials ?? 'N',
+                                                      style: const TextStyle(
+                                                        color: primaryPurple,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                            ),
+                                            const SizedBox(width: 16),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    profile?.effectiveDisplayName ??
+                                                        'User',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 16,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  const SizedBox(height: 4),
+                                                  Text(
+                                                    profile?.email ??
+                                                        'View profile',
+                                                    style: const TextStyle(
+                                                      color: textGrey,
+                                                      fontSize: 12,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            const Icon(
+                                              Icons.chevron_right_rounded,
+                                              color: textGrey,
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.03,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                            border: Border.all(
+                                              color: Colors.white10,
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Text(
+                                                'Workspace Status',
+                                                style: TextStyle(
+                                                  color: textGrey,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  letterSpacing: 0.8,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 10),
+                                              _StatusStrip(
+                                                textGrey: textGrey,
+                                                crossAxisCount: 1,
+                                                showTitle: false,
+                                                items: [
+                                                  _StatusPresentationItem(
+                                                    title: 'Session',
+                                                    state: status.session,
+                                                  ),
+                                                  _StatusPresentationItem(
+                                                    title: 'Supabase',
+                                                    state: status.supabase,
+                                                  ),
+                                                  _StatusPresentationItem(
+                                                    title: 'Backend',
+                                                    state: status.backend,
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 20),
+                        const Text(
+                          'Tap the profile card to view or edit your account details.',
+                          style: TextStyle(color: textGrey, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const Divider(color: Colors.white12, endIndent: 24, indent: 24),
-                ListTile(
-                  leading: const Icon(Icons.home_outlined, color: textGrey),
-                  title: const Text('Dashboard', style: TextStyle(color: textGrey)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    _returnToWorkspace(openDashboard: true);
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.edit_document, color: textGrey),
-                  title: const Text('Notes Workspace', style: TextStyle(color: textGrey)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Future.delayed(const Duration(milliseconds: 250), () async {
-                      if (!mounted) return;
-                      await _openNotesWorkspace();
-                    });
-                  },
-                ),
-                const Spacer(),
                 const Divider(color: Colors.white12, endIndent: 24, indent: 24),
                 ListTile(
                   leading: const Icon(Icons.logout, color: textGrey),
-                  title: const Text('Logout', style: TextStyle(color: textGrey)),
+                  title: const Text(
+                    'Logout',
+                    style: TextStyle(color: textGrey),
+                  ),
                   onTap: () => _signOut(context),
                 ),
               ],
@@ -545,7 +755,11 @@ class _MainMapScreenState extends State<MainMapScreen>
                 width: _canvasSize,
                 height: _canvasSize,
                 decoration: const BoxDecoration(
-                  image: DecorationImage(image: AssetImage('assets/grid_pattern.png'), repeat: ImageRepeat.repeat, opacity: 0.05),
+                  image: DecorationImage(
+                    image: AssetImage('assets/grid_pattern.png'),
+                    repeat: ImageRepeat.repeat,
+                    opacity: 0.05,
+                  ),
                 ),
                 child: _selectedMapId == null
                     ? MainGraphScreen(
@@ -560,8 +774,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                             PageRouteBuilder(
                               transitionDuration: Duration.zero,
                               reverseTransitionDuration: Duration.zero,
-                              pageBuilder: (context, animation, secondaryAnimation) =>
-                                  NoteEditorScreen(note: note),
+                              pageBuilder:
+                                  (context, animation, secondaryAnimation) =>
+                                      NoteEditorScreen(note: note),
                             ),
                           );
                           _reloadMaps();
@@ -595,7 +810,10 @@ class _MainMapScreenState extends State<MainMapScreen>
                 left: 16,
                 right: 16,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.45),
                     borderRadius: BorderRadius.circular(12),
@@ -615,16 +833,34 @@ class _MainMapScreenState extends State<MainMapScreen>
               right: 0,
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16.0,
+                    vertical: 8.0,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Builder(
-                        builder: (context) => IconButton(icon: const Icon(Icons.menu, color: Colors.white), onPressed: () => Scaffold.of(context).openDrawer()),
+                        builder: (context) => IconButton(
+                          icon: const Icon(Icons.menu, color: Colors.white),
+                          onPressed: () => Scaffold.of(context).openDrawer(),
+                        ),
                       ),
-                      Text(_selectedMapId == null ? 'Nexus Workspace' : 'Map Canvas', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text(
+                        _selectedMapId == null
+                            ? 'Nexus Workspace'
+                            : 'Map Canvas',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
                       IconButton(
-                        icon: const Icon(Icons.dashboard_rounded, color: Colors.white),
+                        icon: const Icon(
+                          Icons.dashboard_rounded,
+                          color: Colors.white,
+                        ),
                         onPressed: () {
                           if (_selectedMapId == null) return;
                           _returnToWorkspace();
@@ -674,6 +910,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                       onTap: () {
                         _openNewNote();
                       },
+                      behavior: HitTestBehavior.opaque,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 24,
@@ -685,10 +922,14 @@ class _MainMapScreenState extends State<MainMapScreen>
                         ),
                         child: const Row(
                           children: [
-                            Icon(Icons.auto_awesome, color: darkCanvas, size: 20),
+                            Icon(
+                              Icons.edit_note_rounded,
+                              color: darkCanvas,
+                              size: 20,
+                            ),
                             SizedBox(width: 8),
                             Text(
-                              'Ask AI',
+                              'New Note',
                               style: TextStyle(
                                 color: darkCanvas,
                                 fontWeight: FontWeight.bold,
@@ -704,7 +945,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                         color: textGrey,
                       ),
                       onPressed: _openNotesWorkspace,
-                      tooltip: 'Open Notes Workspace',
+                      tooltip: 'Open Notes Directory',
                     ),
                   ],
                 ),
@@ -716,104 +957,230 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
   }
 
-  Widget _buildDashboardOverlay(Color darkPanel, Color primaryPurple, Color textGrey) {
+  Widget _buildDashboardOverlay(
+    Color darkPanel,
+    Color primaryPurple,
+    Color textGrey,
+  ) {
+    final overlayHeight = math.min(
+      440.0,
+      MediaQuery.sizeOf(context).height * 0.48,
+    );
+
     return AnimatedPositioned(
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeOutCubic,
       bottom: _isDashboardOpen ? 0 : -600,
       left: 0,
       right: 0,
-      height: 500,
+      height: overlayHeight,
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
           child: Container(
             color: darkPanel.withValues(alpha: 0.85),
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 100),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 92),
             child: FutureBuilder<List<MapModel>>(
               future: _mapsFuture,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) return const LoadingView(message: 'Loading maps...');
-                if (snapshot.hasError) return ErrorView(message: 'Failed to load maps.', onRetry: _reloadMaps);
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const LoadingView(message: 'Loading maps...');
+                }
+                if (snapshot.hasError) {
+                  return ErrorView(
+                    message: 'Failed to load maps.',
+                    onRetry: _reloadMaps,
+                  );
+                }
                 final maps = snapshot.data ?? [];
                 if (maps.isEmpty) {
-                  return const EmptyState(message: 'No maps yet. Generate your first map from a note.', icon: Icons.account_tree_outlined);
+                  return const EmptyState(
+                    message:
+                        'No maps yet. Generate your first map from a note.',
+                    icon: Icons.account_tree_outlined,
+                  );
                 }
                 final pinnedMaps = maps.where((m) => m.isPinned).toList();
                 final recentMaps = maps.where((m) => !m.isPinned).toList();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10)))),
-                    const SizedBox(height: 24),
-                    const Text('Pinned Maps', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 12),
-                    if (pinnedMaps.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16.0),
-                        child: Text('No maps pinned yet.', style: TextStyle(color: textGrey.withValues(alpha: 0.5))),
-                      )
-                    else
-                      Column(
-                        children: pinnedMaps
-                            .map((map) => ListTile(
-                                  leading: Icon(Icons.account_tree_rounded, color: primaryPurple),
-                                  title: Text(map.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                                  subtitle: Text(_relativeTime(map.updatedAt), style: TextStyle(color: textGrey.withValues(alpha: 0.7), fontSize: 12)),
-                                  onTap: () => _openMap(map),
-                                  trailing: IconButton(icon: Icon(Icons.push_pin_rounded, color: primaryPurple), onPressed: () => _togglePin(map)),
-                                ))
-                            .toList(),
-                      ),
-                    const SizedBox(height: 24),
-                    const Text('Recent Maps', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: recentMaps.length,
-                        itemBuilder: (context, index) {
-                          final map = recentMaps[index];
-                          return SizedBox(
-                            width: 170,
-                            child: Card(
-                              color: Colors.white.withValues(alpha: 0.04),
-                              child: InkWell(
-                                onTap: () => _openMap(map),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Icon(Icons.description_outlined, color: textGrey),
-                                          IconButton(
-                                            padding: EdgeInsets.zero,
-                                            constraints: const BoxConstraints(),
-                                            icon: Icon(
-                                              map.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                                              color: map.isPinned ? primaryPurple : textGrey,
-                                              size: 20,
-                                            ),
-                                            onPressed: () => _togglePin(map),
-                                          ),
-                                        ],
-                                      ),
-                                      const Spacer(),
-                                      Text(map.title, style: const TextStyle(color: Colors.white), maxLines: 2, overflow: TextOverflow.ellipsis),
-                                    ],
-                                  ),
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 40,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
                               ),
                             ),
-                          );
-                        },
+                            const SizedBox(height: 24),
+                            const Text(
+                              'Pinned Maps',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (pinnedMaps.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16.0,
+                                ),
+                                child: Text(
+                                  'No maps pinned yet.',
+                                  style: TextStyle(
+                                    color: textGrey.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                              )
+                            else
+                              Column(
+                                children: pinnedMaps
+                                    .map(
+                                      (map) => ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        minVerticalPadding: 8,
+                                        leading: Icon(
+                                          Icons.account_tree_rounded,
+                                          color: primaryPurple,
+                                        ),
+                                        title: Text(
+                                          map.title,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        subtitle: Text(
+                                          _relativeTime(map.updatedAt),
+                                          style: TextStyle(
+                                            color: textGrey.withValues(
+                                              alpha: 0.7,
+                                            ),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        onTap: () => _openMap(map),
+                                        trailing: IconButton(
+                                          icon: Icon(
+                                            Icons.push_pin_rounded,
+                                            color: primaryPurple,
+                                          ),
+                                          onPressed: () => _togglePin(map),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            const SizedBox(height: 24),
+                            const Text(
+                              'Recent Maps',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              height: 92,
+                              child: ListView.builder(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: recentMaps.length,
+                                itemBuilder: (context, index) {
+                                  final map = recentMaps[index];
+                                  return SizedBox(
+                                    width: 168,
+                                    child: Card(
+                                      margin: EdgeInsets.only(
+                                        right: index == recentMaps.length - 1
+                                            ? 0
+                                            : 12,
+                                      ),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.04,
+                                      ),
+                                      child: InkWell(
+                                        onTap: () => _openMap(map),
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            12,
+                                            10,
+                                            12,
+                                            10,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment
+                                                        .spaceBetween,
+                                                children: [
+                                                  Icon(
+                                                    Icons.description_outlined,
+                                                    color: textGrey,
+                                                    size: 18,
+                                                  ),
+                                                  IconButton(
+                                                    padding: EdgeInsets.zero,
+                                                    constraints:
+                                                        const BoxConstraints(),
+                                                    icon: Icon(
+                                                      map.isPinned
+                                                          ? Icons
+                                                                .push_pin_rounded
+                                                          : Icons
+                                                                .push_pin_outlined,
+                                                      color: map.isPinned
+                                                          ? primaryPurple
+                                                          : textGrey,
+                                                      size: 18,
+                                                    ),
+                                                    onPressed: () =>
+                                                        _togglePin(map),
+                                                  ),
+                                                ],
+                                              ),
+                                              const Spacer(),
+                                              Text(
+                                                map.title,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 13,
+                                                ),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 );
               },
             ),
@@ -822,6 +1189,137 @@ class _MainMapScreenState extends State<MainMapScreen>
       ),
     );
   }
-
 }
 
+enum _IndicatorTone { success, warning, error }
+
+class _StatusIndicatorState {
+  const _StatusIndicatorState({required this.label, required this.tone});
+
+  final String label;
+  final _IndicatorTone tone;
+}
+
+class _WorkspaceStatusSnapshot {
+  const _WorkspaceStatusSnapshot({
+    required this.session,
+    required this.supabase,
+    required this.backend,
+  });
+
+  final _StatusIndicatorState session;
+  final _StatusIndicatorState supabase;
+  final _StatusIndicatorState backend;
+}
+
+class _StatusPresentationItem {
+  const _StatusPresentationItem({required this.title, required this.state});
+
+  final String title;
+  final _StatusIndicatorState state;
+}
+
+class _StatusStrip extends StatelessWidget {
+  const _StatusStrip({
+    required this.textGrey,
+    required this.items,
+    this.crossAxisCount = 3,
+    this.showTitle = true,
+  });
+
+  final Color textGrey;
+  final List<_StatusPresentationItem> items;
+  final int crossAxisCount;
+  final bool showTitle;
+
+  Color _toneColor(_IndicatorTone tone) {
+    switch (tone) {
+      case _IndicatorTone.success:
+        return const Color(0xFF68D391);
+      case _IndicatorTone.warning:
+        return const Color(0xFFF6D365);
+      case _IndicatorTone.error:
+        return const Color(0xFFFC8181);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tiles = items
+        .map(
+          (item) => Container(
+            margin: EdgeInsets.only(
+              right: crossAxisCount == 1 || item == items.last ? 0 : 10,
+              bottom: crossAxisCount == 1 && item != items.last ? 10 : 0,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  style: TextStyle(
+                    color: textGrey.withValues(alpha: 0.72),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: _toneColor(item.state.tone),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item.state.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        )
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showTitle)
+          Text(
+            'Workspace Status',
+            style: TextStyle(
+              color: textGrey.withValues(alpha: 0.85),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
+          ),
+        if (showTitle) const SizedBox(height: 10),
+        if (crossAxisCount == 1)
+          Column(children: tiles)
+        else
+          Row(children: tiles.map((tile) => Expanded(child: tile)).toList()),
+      ],
+    );
+  }
+}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/forgot_password_screen.dart';
 import 'package:nexus/features/auth/presentation/legal_document_screen.dart';
@@ -39,10 +40,8 @@ class _AuthScreenState extends State<AuthScreen> {
     return Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => LegalDocumentScreen(
-          title: title,
-          sections: sections,
-        ),
+        builder: (context) =>
+            LegalDocumentScreen(title: title, sections: sections),
       ),
     );
   }
@@ -55,24 +54,26 @@ class _AuthScreenState extends State<AuthScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.warmSurfaceRaised,
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppTheme.secondaryAccent,
+              size: 28,
+            ),
             SizedBox(width: 10),
-            Text('Action Required'),
+            Expanded(child: Text('Agreement needed')),
           ],
         ),
         content: const Text(
-          'You must read and agree to the Terms & Conditions before creating an account.',
+          'Please review and accept the Terms and Privacy Policy before creating an account.',
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text(
-              'Okay',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
+            child: const Text('Okay'),
           ),
         ],
       ),
@@ -106,13 +107,19 @@ class _AuthScreenState extends State<AuthScreen> {
     } on AuthException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message), backgroundColor: Colors.redAccent),
+          SnackBar(
+            content: Text(error.message),
+            backgroundColor: AppTheme.error,
+          ),
         );
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('An unexpected error occurred'), backgroundColor: Colors.redAccent),
+          const SnackBar(
+            content: Text('An unexpected error occurred. Please try again.'),
+            backgroundColor: AppTheme.error,
+          ),
         );
       }
     } finally {
@@ -134,7 +141,10 @@ class _AuthScreenState extends State<AuthScreen> {
     } on AuthException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message), backgroundColor: Colors.redAccent),
+          SnackBar(
+            content: Text(error.message),
+            backgroundColor: AppTheme.error,
+          ),
         );
       }
     } catch (error) {
@@ -146,7 +156,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   ? error.toString().replaceFirst('Bad state: ', '')
                   : 'Google Sign-In could not be started. Check Supabase redirect configuration.',
             ),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppTheme.error,
           ),
         );
       }
@@ -157,270 +167,511 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  void _toggleMode() {
+    setState(() {
+      _isLoginMode = !_isLoginMode;
+      _obscurePassword = true;
+      if (_isLoginMode) {
+        _confirmPasswordController.clear();
+        _acceptedTerms = false;
+      }
+      _formKey.currentState?.reset();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return Scaffold(
-      backgroundColor: Colors.grey[100],
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.account_tree_rounded, size: 80, color: Theme.of(context).primaryColor),
-                const SizedBox(height: 16),
-                const Text('NEXUS', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, letterSpacing: 2.0)),
-                const Text('Visual Sensemaker', style: TextStyle(fontSize: 16, color: Colors.grey)),
-                const SizedBox(height: 48),
-
-                Card(
-                  elevation: 4,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: AnimatedSize(
-                    duration: const Duration(milliseconds: 400),
-                    curve: Curves.fastOutSlowIn,
-                    child: Padding(
-                      padding: const EdgeInsets.all(24.0),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              _isLoginMode ? 'Welcome Back' : 'Create your Account',
-                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 24),
-
-                            TextFormField(
-                              controller: _emailController,
-                              decoration: InputDecoration(
-                                labelText: 'Email',
-                                prefixIcon: const Icon(Icons.email_outlined),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              keyboardType: TextInputType.emailAddress,
-                              validator: (value) {
-                                if (value == null || value.isEmpty) return 'Email is required';
-                                if (!value.contains('@')) return 'Please enter a valid email';
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 16),
-
-                            TextFormField(
-                              controller: _passwordController,
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                prefixIcon: const Icon(Icons.lock_outline),
-                                suffixIcon: IconButton(
-                                  icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
-                                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                                ),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              obscureText: _obscurePassword,
-                              validator: (value) {
-                                if (value == null || value.isEmpty) return 'Password is required';
-                                if (!_isLoginMode && value.length < 6) return 'Password must be at least 6 characters';
-                                return null;
-                              },
-                            ),
-
-                            if (!_isLoginMode) ...[
-                              const SizedBox(height: 16),
-                              TextFormField(
-                                controller: _confirmPasswordController,
-                                decoration: InputDecoration(
-                                  labelText: 'Confirm Password',
-                                  prefixIcon: const Icon(Icons.lock_reset),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                obscureText: _obscurePassword,
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) return 'Please confirm your password';
-                                  if (value != _passwordController.text) return 'Passwords do not match';
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 16),
-
-                              Row(
-                                children: [
-                                  Checkbox(
-                                    value: _acceptedTerms,
-                                    onChanged: (value) {
-                                      setState(() => _acceptedTerms = value ?? false);
-                                    },
-                                    activeColor: Theme.of(context).primaryColor,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                                  ),
-                                  Expanded(
-                                    child: Wrap(
-                                      children: [
-                                        const Text(
-                                          'I agree to the ',
-                                          style: TextStyle(color: Colors.grey, fontSize: 14),
+      backgroundColor: AppTheme.darkCanvas,
+      body: DecoratedBox(
+        decoration: BoxDecoration(gradient: AppTheme.authBackgroundGradient),
+        child: Stack(
+          children: [
+            const _AuthBackdrop(),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 20,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight - 40,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _BrandHeader(isLoginMode: _isLoginMode),
+                          const SizedBox(height: 28),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Form(
+                                key: _formKey,
+                                child: AnimatedSize(
+                                  duration: const Duration(milliseconds: 240),
+                                  curve: Curves.easeOutCubic,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
                                         ),
-                                        GestureDetector(
-                                          onTap: () => _openLegalDocument(
-                                            title: 'Terms & Conditions',
-                                            sections: const [
-                                              LegalSection(
-                                                heading: 'Account Use',
-                                                body:
-                                                    'Nexus is provided for personal academic and study use. You are responsible for the notes and source material you upload or type into the app.',
-                                              ),
-                                              LegalSection(
-                                                heading: 'AI Output',
-                                                body:
-                                                    'Generated maps and explanations are assistive study outputs. They should support your learning, not replace your own review and judgement for coursework or factual accuracy.',
-                                              ),
-                                              LegalSection(
-                                                heading: 'Acceptable Content',
-                                                body:
-                                                    'Do not use Nexus to store unlawful material, violate another person\'s privacy, or submit content you do not have the right to use for your study workflow.',
-                                              ),
-                                            ],
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.primaryAccent
+                                              .withValues(alpha: 0.35),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
                                           ),
-                                          child: Text(
-                                            'Terms & Conditions',
-                                            style: TextStyle(
-                                              color: Theme.of(context).primaryColor,
-                                              fontWeight: FontWeight.bold,
-                                              decoration: TextDecoration.underline,
+                                        ),
+                                        child: Text(
+                                          _isLoginMode
+                                              ? 'Secure sign in'
+                                              : 'Create your study workspace',
+                                          textAlign: TextAlign.center,
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(
+                                                color: AppTheme.textPrimary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 18),
+                                      Text(
+                                        _isLoginMode
+                                            ? 'Welcome back'
+                                            : 'Create your account',
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.titleLarge,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        _isLoginMode
+                                            ? 'Open your notes, maps, and profile with the same trusted account.'
+                                            : 'Save your notes, generate maps, and come back to the same workspace later.',
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.bodyMedium,
+                                      ),
+                                      const SizedBox(height: 24),
+                                      TextFormField(
+                                        controller: _emailController,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Email address',
+                                          prefixIcon: Icon(
+                                            Icons.alternate_email_rounded,
+                                          ),
+                                        ),
+                                        keyboardType:
+                                            TextInputType.emailAddress,
+                                        textInputAction: TextInputAction.next,
+                                        validator: (value) {
+                                          if (value == null || value.isEmpty) {
+                                            return 'Email is required';
+                                          }
+                                          if (!value.contains('@')) {
+                                            return 'Please enter a valid email';
+                                          }
+                                          return null;
+                                        },
+                                      ),
+                                      const SizedBox(height: 16),
+                                      TextFormField(
+                                        controller: _passwordController,
+                                        decoration: InputDecoration(
+                                          labelText: 'Password',
+                                          prefixIcon: const Icon(
+                                            Icons.lock_outline_rounded,
+                                          ),
+                                          suffixIcon: IconButton(
+                                            icon: Icon(
+                                              _obscurePassword
+                                                  ? Icons
+                                                        .visibility_off_outlined
+                                                  : Icons.visibility_outlined,
+                                            ),
+                                            onPressed: () => setState(
+                                              () => _obscurePassword =
+                                                  !_obscurePassword,
                                             ),
                                           ),
                                         ),
-                                        const Text(
-                                          ' and ',
-                                          style: TextStyle(color: Colors.grey, fontSize: 14),
-                                        ),
-                                        GestureDetector(
-                                          onTap: () => _openLegalDocument(
-                                            title: 'Privacy Policy',
-                                            sections: const [
-                                              LegalSection(
-                                                heading: 'Profile and Auth Data',
-                                                body:
-                                                    'Nexus stores your authentication session and profile information through Supabase so your account, notes, and maps remain tied to your user identity.',
-                                              ),
-                                              LegalSection(
-                                                heading: 'Notes and Maps',
-                                                body:
-                                                    'Your notes, generated maps, and related graph data are stored as user-owned records. Nexus uses this data to render your workspace and reopen it later.',
-                                              ),
-                                              LegalSection(
-                                                heading: 'AI Processing',
-                                                body:
-                                                    'When you request map generation, the active note content is sent to the Nexus AI backend for validation and processing. Private AI credentials are kept off the Flutter client.',
-                                              ),
-                                            ],
+                                        obscureText: _obscurePassword,
+                                        textInputAction: _isLoginMode
+                                            ? TextInputAction.done
+                                            : TextInputAction.next,
+                                        validator: (value) {
+                                          if (value == null || value.isEmpty) {
+                                            return 'Password is required';
+                                          }
+                                          if (!_isLoginMode &&
+                                              value.length < 6) {
+                                            return 'Password must be at least 6 characters';
+                                          }
+                                          return null;
+                                        },
+                                      ),
+                                      if (!_isLoginMode) ...[
+                                        const SizedBox(height: 16),
+                                        TextFormField(
+                                          controller:
+                                              _confirmPasswordController,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Confirm password',
+                                            prefixIcon: Icon(
+                                              Icons.verified_user_outlined,
+                                            ),
+                                            helperText:
+                                                'Use the same password to confirm your account setup.',
                                           ),
-                                          child: Text(
-                                            'Privacy Policy',
-                                            style: TextStyle(
-                                              color: Theme.of(context).primaryColor,
-                                              fontWeight: FontWeight.bold,
-                                              decoration: TextDecoration.underline,
+                                          obscureText: _obscurePassword,
+                                          textInputAction: TextInputAction.done,
+                                          validator: (value) {
+                                            if (value == null ||
+                                                value.isEmpty) {
+                                              return 'Please confirm your password';
+                                            }
+                                            if (value !=
+                                                _passwordController.text) {
+                                              return 'Passwords do not match';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 18),
+                                        _buildConsentBlock(theme),
+                                      ] else ...[
+                                        const SizedBox(height: 8),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: TextButton(
+                                            onPressed: () {
+                                              Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (context) =>
+                                                      const ForgotPasswordScreen(),
+                                                ),
+                                              );
+                                            },
+                                            child: const Text(
+                                              'Forgot password?',
                                             ),
                                           ),
-                                        ),
-                                        const Text(
-                                          '.',
-                                          style: TextStyle(color: Colors.grey, fontSize: 14),
                                         ),
                                       ],
-                                    ),
+                                      const SizedBox(height: 12),
+                                      ElevatedButton(
+                                        onPressed: _isLoading
+                                            ? null
+                                            : _authenticate,
+                                        child: _ButtonContent(
+                                          isLoading: _isLoading,
+                                          label: _isLoginMode
+                                              ? 'Sign in'
+                                              : 'Create account',
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Divider(
+                                              color: AppTheme.outlineSoft
+                                                  .withValues(alpha: 0.9),
+                                            ),
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                            child: Text(
+                                              'or',
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                    color: AppTheme.textMuted,
+                                                  ),
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Divider(
+                                              color: AppTheme.outlineSoft
+                                                  .withValues(alpha: 0.9),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 14),
+                                      OutlinedButton(
+                                        onPressed: _isLoading
+                                            ? null
+                                            : _authenticateWithGoogle,
+                                        child: const Text(
+                                          'Continue with Google',
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            ],
-
-                            if (_isLoginMode)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (context) => const ForgotPasswordScreen()),
-                                    );
-                                  },
-                                  child: const Text('Forgot Password?'),
                                 ),
-                              )
-                            else
-                              const SizedBox(height: 24),
-
-                            _isLoading
-                                ? const Center(child: CircularProgressIndicator())
-                                : ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               ),
-                              onPressed: _authenticate,
-                              child: Text(_isLoginMode ? 'Sign In' : 'Sign Up', style: const TextStyle(fontSize: 16)),
                             ),
-
-                            const SizedBox(height: 16),
-                            const Divider(),
-                            const SizedBox(height: 16),
-
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.08),
                               ),
-                              icon: const Icon(Icons.g_mobiledata, size: 28),
-                              label: const Text('Continue with Google'),
-                              onPressed: _isLoading ? null : _authenticateWithGoogle,
                             ),
-                          ],
-                        ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  _isLoginMode
+                                      ? "Don't have an account yet?"
+                                      : 'Already have an account?',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _isLoading ? null : _toggleMode,
+                                  child: Text(
+                                    _isLoginMode ? 'Sign up' : 'Sign in',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildConsentBlock(ThemeData theme) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.warmSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.outlineSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(
+                value: _acceptedTerms,
+                onChanged: (value) {
+                  setState(() => _acceptedTerms = value ?? false);
+                },
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _isLoginMode ? "Don't have an account?" : "Already have an account?",
-                      style: const TextStyle(color: Colors.grey, fontSize: 15),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _isLoginMode = !_isLoginMode;
-                          if (_isLoginMode) {
-                            _confirmPasswordController.clear();
-                            _acceptedTerms = false;
-                          }
-                          _formKey.currentState?.reset();
-                        });
-                      },
-                      child: Text(
-                        _isLoginMode ? "Sign up" : "Sign in",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                          color: Theme.of(context).primaryColor,
-                        ),
+                      'Agree before continuing',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: AppTheme.textPrimary,
                       ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Review the account use terms and privacy policy before your workspace is created.',
+                      style: theme.textTheme.bodyMedium,
                     ),
                   ],
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              OutlinedButton(
+                onPressed: () => _openLegalDocument(
+                  title: 'Terms & Conditions',
+                  sections: const [
+                    LegalSection(
+                      heading: 'Account Use',
+                      body:
+                          'Nexus is provided for personal academic and study use. You are responsible for the notes and source material you upload or type into the app.',
+                    ),
+                    LegalSection(
+                      heading: 'AI Output',
+                      body:
+                          'Generated maps and explanations are assistive study outputs. They should support your learning, not replace your own review and judgement for coursework or factual accuracy.',
+                    ),
+                    LegalSection(
+                      heading: 'Acceptable Content',
+                      body:
+                          'Do not use Nexus to store unlawful material, violate another person\'s privacy, or submit content you do not have the right to use for your study workflow.',
+                    ),
+                  ],
+                ),
+                child: const Text('Terms & Conditions'),
+              ),
+              OutlinedButton(
+                onPressed: () => _openLegalDocument(
+                  title: 'Privacy Policy',
+                  sections: const [
+                    LegalSection(
+                      heading: 'Profile and Auth Data',
+                      body:
+                          'Nexus stores your authentication session and profile information through Supabase so your account, notes, and maps remain tied to your user identity.',
+                    ),
+                    LegalSection(
+                      heading: 'Notes and Maps',
+                      body:
+                          'Your notes, generated maps, and related graph data are stored as user-owned records. Nexus uses this data to render your workspace and reopen it later.',
+                    ),
+                    LegalSection(
+                      heading: 'AI Processing',
+                      body:
+                          'When you request map generation, the active note content is sent to the Nexus AI backend for validation and processing. Private AI credentials are kept off the Flutter client.',
+                    ),
+                  ],
+                ),
+                child: const Text('Privacy Policy'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AuthBackdrop extends StatelessWidget {
+  const _AuthBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          Positioned(
+            top: -80,
+            right: -40,
+            child: Container(
+              width: 220,
+              height: 220,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppTheme.primaryAccent.withValues(alpha: 0.16),
+              ),
             ),
           ),
-        ),
+          Positioned(
+            left: -70,
+            bottom: 60,
+            child: Container(
+              width: 180,
+              height: 180,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppTheme.secondaryAccent.withValues(alpha: 0.10),
+              ),
+            ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader({required this.isLoginMode});
+
+  final bool isLoginMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      children: [
+        Container(
+          width: 76,
+          height: 76,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.08),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: const Icon(
+            Icons.account_tree_rounded,
+            size: 38,
+            color: AppTheme.primaryAccent,
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'NEXUS',
+          style: theme.textTheme.headlineMedium?.copyWith(
+            color: Colors.white,
+            letterSpacing: 4,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          isLoginMode
+              ? 'Return to your visual study workspace.'
+              : 'Create a home for your notes and maps.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge?.copyWith(color: Colors.white70),
+        ),
+      ],
+    );
+  }
+}
+
+class _ButtonContent extends StatelessWidget {
+  const _ButtonContent({required this.isLoading, required this.label});
+
+  final bool isLoading;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      child: isLoading
+          ? const SizedBox(
+              key: ValueKey('loading'),
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            )
+          : Text(key: const ValueKey('label'), label),
     );
   }
 }

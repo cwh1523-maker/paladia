@@ -55,9 +55,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final content = _contentController.text.trim();
 
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Title is required.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Title is required.')));
       return false;
     }
 
@@ -84,16 +84,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       if (closeAfterSave) {
         Navigator.pop(context);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Note saved.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Note saved.')));
       }
       return true;
     } catch (_) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to save note.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Failed to save note.')));
       return false;
     } finally {
       if (mounted) {
@@ -119,7 +119,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     if (title.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add a note title before generating a map.')),
+        const SnackBar(
+          content: Text('Add a note title before generating a map.'),
+        ),
       );
       return;
     }
@@ -146,13 +148,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('AI map generated and added to dashboard.')),
+        const SnackBar(
+          content: Text('AI map generated and added to dashboard.'),
+        ),
       );
     } on AppException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -174,7 +178,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       isScrollControlled: true,
       builder: (BuildContext context) {
         return Container(
-          padding: const EdgeInsets.only(top: 12, bottom: 24, left: 16, right: 16),
+          padding: const EdgeInsets.only(
+            top: 12,
+            bottom: 24,
+            left: 16,
+            right: 16,
+          ),
           decoration: BoxDecoration(
             color: darkPanel,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -211,10 +220,22 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 primaryPurple,
                 onTap: _isGeneratingMap ? null : _generateNodeMap,
               ),
-              _buildSheetAction(Icons.picture_as_pdf_outlined, 'Attach PDF', Colors.white),
-              _buildSheetAction(Icons.ios_share_rounded, 'Export to PDF', Colors.white),
+              _buildSheetAction(
+                Icons.picture_as_pdf_outlined,
+                'Attach PDF',
+                Colors.white,
+              ),
+              _buildSheetAction(
+                Icons.ios_share_rounded,
+                'Export to PDF',
+                Colors.white,
+              ),
               const Divider(color: Colors.white12),
-              _buildSheetAction(Icons.delete_outline, 'Move to Bin', Colors.redAccent),
+              _buildSheetAction(
+                Icons.delete_outline,
+                'Move to Bin',
+                Colors.redAccent,
+              ),
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -230,13 +251,28 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       children: [
                         Text(
                           'Word count: ${_contentController.text.trim().isEmpty ? 0 : _contentController.text.trim().split(RegExp(r'\\s+')).length} words',
-                          style: TextStyle(color: textGrey.withValues(alpha: 0.7), fontSize: 12),
+                          style: TextStyle(
+                            color: textGrey.withValues(alpha: 0.7),
+                            fontSize: 12,
+                          ),
                         ),
                         const SizedBox(height: 4),
-                        Text('Last edited by You', style: TextStyle(color: textGrey.withValues(alpha: 0.5), fontSize: 12)),
+                        Text(
+                          'Last edited by You',
+                          style: TextStyle(
+                            color: textGrey.withValues(alpha: 0.5),
+                            fontSize: 12,
+                          ),
+                        ),
                       ],
                     ),
-                    Text('Draft', style: TextStyle(color: textGrey.withValues(alpha: 0.5), fontSize: 12)),
+                    Text(
+                      'Draft',
+                      style: TextStyle(
+                        color: textGrey.withValues(alpha: 0.5),
+                        fontSize: 12,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -247,12 +283,27 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     );
   }
 
-  Widget _buildFontOption(String symbol, String label, Color color, bool isSelected) {
+  Widget _buildFontOption(
+    String symbol,
+    String label,
+    Color color,
+    bool isSelected,
+  ) {
     return Column(
       children: [
-        Text(symbol, style: TextStyle(color: color, fontSize: 24, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+        Text(
+          symbol,
+          style: TextStyle(
+            color: color,
+            fontSize: 24,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
         const SizedBox(height: 4),
-        Text(label, style: TextStyle(color: color.withValues(alpha: 0.7), fontSize: 12)),
+        Text(
+          label,
+          style: TextStyle(color: color.withValues(alpha: 0.7), fontSize: 12),
+        ),
       ],
     );
   }
@@ -265,7 +316,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }) {
     return ListTile(
       leading: Icon(icon, color: color, size: 22),
-      title: Text(title, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w500)),
+      title: Text(
+        title,
+        style: TextStyle(
+          color: color,
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       onTap: onTap,
     );
@@ -297,7 +355,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Save', style: TextStyle(color: primaryPurple, fontWeight: FontWeight.w700)),
+                : const Text(
+                    'Save',
+                    style: TextStyle(
+                      color: primaryPurple,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
           ),
           IconButton(
             icon: const Icon(Icons.more_horiz, color: Colors.white),
@@ -315,11 +379,18 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: _titleController,
-                style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold),
-                decoration: InputDecoration(
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                ),
+                decoration: const InputDecoration.collapsed(
                   hintText: 'Untitled note',
-                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 32, fontWeight: FontWeight.bold),
-                  border: InputBorder.none,
+                  hintStyle: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
@@ -328,11 +399,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   controller: _contentController,
                   maxLines: null,
                   keyboardType: TextInputType.multiline,
-                  style: const TextStyle(color: textGrey, fontSize: 16, height: 1.6),
-                  decoration: InputDecoration(
+                  style: const TextStyle(
+                    color: textGrey,
+                    fontSize: 16,
+                    height: 1.6,
+                  ),
+                  decoration: const InputDecoration.collapsed(
                     hintText: 'Type your personal notes here...',
-                    hintStyle: TextStyle(color: textGrey.withValues(alpha: 0.5), fontSize: 16),
-                    border: InputBorder.none,
+                    hintStyle: TextStyle(color: Colors.white24, fontSize: 16),
                   ),
                 ),
               ),
@@ -343,5 +417,3 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     );
   }
 }
-
-

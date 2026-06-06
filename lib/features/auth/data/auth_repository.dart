@@ -3,7 +3,6 @@ import 'package:nexus/core/supabase/supabase_client_provider.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class AuthRepository {
   const AuthRepository();
@@ -11,10 +10,7 @@ class AuthRepository {
   static const _mobileOAuthRedirect = 'io.supabase.flutter://login-callback/';
   final ProfileRepository _profileRepository = const ProfileRepository();
 
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
+  Future<void> signIn({required String email, required String password}) async {
     await supabaseClient.auth.signInWithPassword(
       email: email,
       password: password,
@@ -22,14 +18,8 @@ class AuthRepository {
     await _profileRepository.ensureProfileForCurrentUser();
   }
 
-  Future<void> signUp({
-    required String email,
-    required String password,
-  }) async {
-    await supabaseClient.auth.signUp(
-      email: email,
-      password: password,
-    );
+  Future<void> signUp({required String email, required String password}) async {
+    await supabaseClient.auth.signUp(email: email, password: password);
     await _profileRepository.ensureProfileForCurrentUser();
   }
 
@@ -45,18 +35,14 @@ class AuthRepository {
     await supabaseClient.auth.signInWithOAuth(
       OAuthProvider.google,
       redirectTo: kIsWeb ? null : _mobileOAuthRedirect,
-      authScreenLaunchMode:
-          kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
-      queryParams: const {
-        'access_type': 'offline',
-        'prompt': 'select_account',
-      },
+      authScreenLaunchMode: kIsWeb
+          ? LaunchMode.platformDefault
+          : LaunchMode.externalApplication,
+      queryParams: const {'access_type': 'offline', 'prompt': 'select_account'},
     );
   }
 
-  Future<void> sendPasswordResetCode({
-    required String email,
-  }) {
+  Future<void> sendPasswordResetCode({required String email}) {
     return supabaseClient.auth.resetPasswordForEmail(email);
   }
 
@@ -71,13 +57,13 @@ class AuthRepository {
     );
   }
 
-  Future<void> updatePassword({
-    required String newPassword,
-  }) async {
-    await supabaseClient.auth.updateUser(
-      UserAttributes(password: newPassword),
-    );
-    await supabaseClient.auth.signOut();
+  Future<void> updatePassword({required String newPassword}) async {
+    await supabaseClient.auth.updateUser(UserAttributes(password: newPassword));
+    await signOut();
+  }
+
+  Future<void> signOut() {
+    return supabaseClient.auth.signOut();
   }
 
   Future<ProfileModel?> loadCurrentProfile() {
