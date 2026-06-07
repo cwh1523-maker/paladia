@@ -51,9 +51,13 @@ Purpose: execute the agreed priority order without scope drift.
 - Fixed post-verification defects:
   - repeated `Generate Node Map` on the same note now replaces the prior generated map instead of accumulating duplicate rows
   - backend startup docs now use the correct PowerShell env syntax for local Supabase-backed verification
-- Pending live execution:
-  - Flutter runtime checks (`flutter --version`, `flutter analyze`, `flutter test`) timing out in this environment.
-  - Root cause in Codex sandbox: Flutter SDK repo ownership mismatch (`git safe.directory`) and no write access to `C:\flutter\bin\cache` for sandbox user.
+- Completed local tooling verification outside Codex sandbox:
+  - `flutter --version` succeeded
+  - `flutter doctor -v` completed with Android-ready toolchain status
+  - `flutter analyze` returned `No issues found!`
+  - `flutter test` passed (`9` tests)
+- Codex environment note:
+  - Flutter runtime checks may still time out inside the Codex sandbox even though they work correctly in the user's normal terminal.
 
 ### Flutter Runtime Check Recovery (Windows)
 

@@ -63,6 +63,7 @@ set SUPABASE_ANON_KEY=<fill>
 - Core auth, notes, graph persistence, and map rendering are implemented.
 - Profile flow is backed by Supabase and supports Google OAuth.
 - Foundation verification on a normal local runtime has been completed across happy-path, negative auth, negative ownership, and partial-write-failure scenarios.
+- Local verification now also includes a clean `flutter analyze` run and a passing `flutter test` suite (`9` tests passed).
 - Auth flow UI has been polished across sign in, registration, reset password, auth bootstrap, and legal screens.
 - Startup/session restore behavior appears stable in current manual testing, though the original root cause was not conclusively reproduced.
 - Workspace shell has been refined with a clearer drawer/bottom-bar split, in-app reachability indicators, and presentation-only graph/dashboard polish.

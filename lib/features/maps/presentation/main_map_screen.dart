@@ -919,7 +919,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                     await Future<void>.delayed(
                       const Duration(milliseconds: 250),
                     );
-                    if (!mounted) return;
+                    if (!context.mounted) return;
                     await _signOut(context);
                   },
                 ),
