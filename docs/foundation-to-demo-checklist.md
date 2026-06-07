@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-02
+Last updated: 2026-06-07
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -37,6 +37,20 @@ Purpose: execute the agreed priority order without scope drift.
   - bottom-bar and drawer actions rewired to real flows
   - notes list action now refreshes instead of doing nothing
   - shared loading/empty/error states reused on graph/profile surfaces
+- Completed auth and workspace polish batch:
+  - auth flow visual polish across login, registration, reset password, auth gate, and legal screens
+  - reset-password recovery-session cleanup when backing out before completing password change
+  - in-app workspace status indicators for session, Supabase, and backend reachability
+  - duplicate workspace navigation reduced; drawer now acts as workspace/account summary while bottom bar owns workspace actions
+  - workspace shell polish for hierarchy, motion, interaction feedback, and typography consistency
+- Completed local foundation verification on normal runtime:
+  - happy path verified end-to-end
+  - negative auth cases returned expected `401` responses with no writes
+  - negative ownership case returned expected non-owner rejection with no writes
+  - forced partial-write failure rolled back cleanly with no orphan graph rows
+- Fixed post-verification defects:
+  - repeated `Generate Node Map` on the same note now replaces the prior generated map instead of accumulating duplicate rows
+  - backend startup docs now use the correct PowerShell env syntax for local Supabase-backed verification
 - Pending live execution:
   - Flutter runtime checks (`flutter --version`, `flutter analyze`, `flutter test`) timing out in this environment.
   - Root cause in Codex sandbox: Flutter SDK repo ownership mismatch (`git safe.directory`) and no write access to `C:\flutter\bin\cache` for sandbox user.
@@ -60,13 +74,13 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 ## 1) Lock Foundation Reliability
 
-- [ ] Run end-to-end happy path:
+- [x] Run end-to-end happy path:
   - note create/edit -> generate map -> rows persisted in `maps`, `map_nodes`, `map_edges` -> dashboard shows result.
-- [ ] Run negative auth case:
+- [x] Run negative auth case:
   - missing/invalid bearer token returns `401`, no writes.
-- [ ] Run negative ownership case:
+- [x] Run negative ownership case:
   - non-owned note generation returns `403/404`, no writes.
-- [ ] Run partial-write failure scenario:
+- [x] Run partial-write failure scenario:
   - forced node/edge write failure leaves no orphan rows.
 - [x] Add minimal tests:
   - backend endpoint status-path tests (`200/401/403/404/500`).
@@ -76,7 +90,7 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
   - stable `AI_BACKEND_BASE_URL`
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
-- [ ] Add simple in-app status checks:
+- [x] Add simple in-app status checks:
   - Supabase reachable
   - backend reachable
   - user session active
@@ -95,8 +109,8 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [x] Wire currently stubbed actions that are needed for demo clarity.
 - [x] Polish core loading/empty/error states across notes/maps/profile.
 - [x] Verify startup/session fix removes first-load empty graph/dashboard behavior on real runtime.
-- [ ] Clean duplicate navigation entry points as the workspace grows.
-- [ ] Decide long-term ownership of drawer vs bottom-bar actions.
+- [x] Clean duplicate navigation entry points as the workspace grows.
+- [x] Decide long-term ownership of drawer vs bottom-bar actions.
 - [ ] Build deferred workspace areas:
   - Search
   - Notifications
@@ -115,6 +129,11 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [ ] Prepare clean walkthrough script:
   - sign in -> open/edit note -> generate map -> open map from dashboard.
 - [x] Verify auth restore, profile load, notes graph, and dashboard all work on cold start.
+- [x] Verify foundation reliability on normal local runtime:
+  - happy path
+  - negative auth
+  - negative ownership
+  - partial-write rollback
 - [ ] Add failure fallback behavior for unstable network/backend.
 - [ ] Run timed rehearsal and record issues/fixes.
 

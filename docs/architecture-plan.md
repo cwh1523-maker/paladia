@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-02
+Last updated: 2026-06-07
 
 ## Purpose
 
@@ -31,6 +31,18 @@ Core loop:
 - `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
 - Startup/session timing mitigation was added to reduce first-load empty-state issues.
 - Manual testing now suggests cold start and session restore are stable, but the original root cause was not conclusively reproduced.
+- Local foundation verification has now been completed on a normal runtime across:
+  - happy path
+  - negative auth
+  - negative ownership
+  - partial-write failure rollback
+- The workspace shell has been polished without changing feature contracts:
+  - drawer now acts as workspace/account summary
+  - bottom bar owns core workspace actions
+  - lightweight session/Supabase/backend indicators are exposed in-app
+  - graph shell, motion, and typography were refined as presentation-only changes
+- Auth presentation has been polished, while auth behavior remains on the existing Supabase-based flow.
+- Re-running node-map generation for the same note now replaces the previous generated map for that note instead of accumulating duplicate `maps` rows.
 
 ## Data Flow (Current)
 
@@ -55,6 +67,10 @@ Core loop:
 3. Backend token validation + ownership checks on generation endpoint.
 4. Lightweight endpoint logging (`request_id`, status, reason, elapsed ms, masked user, note id, node/edge counts on success).
 5. Profile/session bootstrap now ensures a real profile row before entering the main workspace.
+6. Recovery-session cleanup now signs out temporary reset-password sessions if the user exits before completing the password change.
+7. Workspace shell now exposes lightweight in-app system reachability checks without altering data contracts.
+8. Re-generated maps for the same note now replace prior generated rows instead of stacking duplicate map records.
+9. Backend startup guidance now correctly distinguishes PowerShell env syntax from `cmd.exe` syntax to avoid false auth/config failures during local verification.
 
 ## Architecture Rules
 
@@ -83,19 +99,19 @@ Core loop:
 - Step 7 AI generation pipeline: completed.
 - Step 8 Foundation enhancement (hardening): completed.
 - Step 9 Profile/auth completion batch: completed.
-- Step 10 Startup/session timing stabilization: in verification.
+- Step 10 Startup/session timing stabilization: completed in current manual verification.
+- Step 11 Auth and workspace shell polish: completed as presentation-only enhancement.
+- Step 12 Foundation verification on normal local runtime: completed.
+- Step 13 Duplicate regenerate behavior fix: completed.
 
 ## Next Direction
 
-1. Clean navigation structure as the workspace grows:
-   - reduce duplicate entry points
-   - clarify drawer vs bottom-bar responsibilities
-2. Finish remaining core UX completeness:
-   - loading/empty/error consistency checks
-   - remaining copy and behavior cleanup
-3. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
-4. Plan the next AI-engine enhancement batch without changing the current architecture baseline prematurely.
-5. Continue post-foundation polish in scoped batches only.
+1. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
+2. Decide whether generated note maps should remain in the current workspace shell or move to a dedicated note-map screen in a later UI pass.
+3. Choose one beyond-foundation slice only:
+   - `PDF import -> note -> map`, or
+   - `map -> quiz generation`
+4. Continue post-foundation polish in scoped batches only.
 
 ## Deferred Scope
 

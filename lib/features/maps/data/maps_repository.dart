@@ -63,9 +63,26 @@ class MapsRepository {
     }
   }
 
+  @visibleForTesting
+  static Future<MapModel> finalizeGeneratedMapReplacement({
+    required Future<MapModel> Function() persistFreshMap,
+    required Future<void> Function(String freshMapId) cleanupSupersededMaps,
+    required Future<void> Function(String freshMapId) rollbackFreshMap,
+  }) async {
+    final freshMap = await persistFreshMap();
+    try {
+      await cleanupSupersededMaps(freshMap.id);
+      return freshMap;
+    } catch (_) {
+      await rollbackFreshMap(freshMap.id);
+      rethrow;
+    }
+  }
+
   Future<MapModel> createMapFromNote({
     required String noteId,
     required String title,
+    bool isPinned = false,
   }) async {
     final user = supabaseClient.auth.currentUser;
     if (user == null) {
@@ -78,6 +95,7 @@ class MapsRepository {
           'owner_id': user.id,
           'source_note_id': noteId,
           'title': title,
+          'is_pinned': isPinned,
         })
         .select()
         .single();
@@ -91,71 +109,86 @@ class MapsRepository {
     required List<GeneratedMapNodeInput> nodes,
     required List<GeneratedMapEdgeInput> edges,
   }) async {
-    return persistGeneratedMap(
-      createMap: () => createMapFromNote(noteId: noteId, title: title),
-      persistNodesAndEdges: (createdMapId) async {
-        if (nodes.isEmpty) {
-          return;
-        }
+    final supersededMaps = await _fetchMapsForNote(noteId);
+    final preservePinned = supersededMaps.any((map) => map.isPinned);
 
-        final nodeRows = await supabaseClient
-            .from('map_nodes')
-            .insert(
-              nodes
-                  .map(
-                    (node) => {
-                      'map_id': createdMapId,
-                      'label': node.label,
-                      'body': node.body,
-                      'node_type': node.nodeType,
-                      'x': node.x,
-                      'y': node.y,
-                      'metadata': {
-                        'client_node_id': node.clientNodeId,
-                        if (node.evidence != null && node.evidence!.trim().isNotEmpty)
-                          'evidence': node.evidence,
+    return finalizeGeneratedMapReplacement(
+      persistFreshMap: () => persistGeneratedMap(
+        createMap: () => createMapFromNote(
+          noteId: noteId,
+          title: title,
+          isPinned: preservePinned,
+        ),
+        persistNodesAndEdges: (createdMapId) async {
+          if (nodes.isEmpty) {
+            return;
+          }
+
+          final nodeRows = await supabaseClient
+              .from('map_nodes')
+              .insert(
+                nodes
+                    .map(
+                      (node) => {
+                        'map_id': createdMapId,
+                        'label': node.label,
+                        'body': node.body,
+                        'node_type': node.nodeType,
+                        'x': node.x,
+                        'y': node.y,
+                        'metadata': {
+                          'client_node_id': node.clientNodeId,
+                          if (node.evidence != null &&
+                              node.evidence!.trim().isNotEmpty)
+                            'evidence': node.evidence,
+                        },
                       },
-                    },
-                  )
-                  .toList(),
-            )
-            .select('id,metadata');
+                    )
+                    .toList(),
+              )
+              .select('id,metadata');
 
-        final nodeIdMap = <String, String>{};
-        for (final dynamic raw in (nodeRows as List<dynamic>)) {
-          final row = raw as Map<String, dynamic>;
-          final metadata = (row['metadata'] as Map<String, dynamic>?) ?? const {};
-          final clientNodeId = metadata['client_node_id'] as String?;
-          final dbNodeId = row['id'] as String?;
-          if (clientNodeId != null && dbNodeId != null) {
-            nodeIdMap[clientNodeId] = dbNodeId;
+          final nodeIdMap = <String, String>{};
+          for (final dynamic raw in (nodeRows as List<dynamic>)) {
+            final row = raw as Map<String, dynamic>;
+            final metadata =
+                (row['metadata'] as Map<String, dynamic>?) ?? const {};
+            final clientNodeId = metadata['client_node_id'] as String?;
+            final dbNodeId = row['id'] as String?;
+            if (clientNodeId != null && dbNodeId != null) {
+              nodeIdMap[clientNodeId] = dbNodeId;
+            }
           }
-        }
 
-        final edgeRows = <Map<String, dynamic>>[];
-        for (final edge in edges) {
-          final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
-          final targetNodeId = nodeIdMap[edge.targetClientNodeId];
-          if (sourceNodeId == null || targetNodeId == null) {
-            continue;
+          final edgeRows = <Map<String, dynamic>>[];
+          for (final edge in edges) {
+            final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
+            final targetNodeId = nodeIdMap[edge.targetClientNodeId];
+            if (sourceNodeId == null || targetNodeId == null) {
+              continue;
+            }
+            if (sourceNodeId == targetNodeId) {
+              continue;
+            }
+            edgeRows.add({
+              'map_id': createdMapId,
+              'source_node_id': sourceNodeId,
+              'target_node_id': targetNodeId,
+              'label': edge.label,
+              'edge_type': edge.edgeType,
+            });
           }
-          if (sourceNodeId == targetNodeId) {
-            continue;
-          }
-          edgeRows.add({
-            'map_id': createdMapId,
-            'source_node_id': sourceNodeId,
-            'target_node_id': targetNodeId,
-            'label': edge.label,
-            'edge_type': edge.edgeType,
-          });
-        }
 
-        if (edgeRows.isNotEmpty) {
-          await supabaseClient.from('map_edges').insert(edgeRows);
-        }
-      },
-      rollbackMap: _rollbackGeneratedMap,
+          if (edgeRows.isNotEmpty) {
+            await supabaseClient.from('map_edges').insert(edgeRows);
+          }
+        },
+        rollbackMap: _rollbackGeneratedMap,
+      ),
+      cleanupSupersededMaps: (_) => _deleteMaps(
+        supersededMaps.map((map) => map.id).toList(),
+      ),
+      rollbackFreshMap: _rollbackGeneratedMap,
     );
   }
 
@@ -166,6 +199,25 @@ class MapsRepository {
       await supabaseClient.from('maps').delete().eq('id', mapId);
     } catch (_) {
       // Best-effort cleanup; preserve original failure from caller path.
+    }
+  }
+
+  Future<List<MapModel>> _fetchMapsForNote(String noteId) async {
+    final rows = await supabaseClient
+        .from('maps')
+        .select()
+        .eq('source_note_id', noteId)
+        .order('updated_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapModel.fromMap)
+        .toList();
+  }
+
+  Future<void> _deleteMaps(List<String> mapIds) async {
+    for (final mapId in mapIds) {
+      await _rollbackGeneratedMap(mapId);
     }
   }
 

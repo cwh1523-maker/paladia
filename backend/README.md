@@ -2,11 +2,19 @@
 
 ## Run
 
-```bash
+```powershell
 cd backend
 python -m venv .venv
 .venv\\Scripts\\activate
 pip install -r requirements.txt
+$env:SUPABASE_URL="https://<project-ref>.supabase.co"
+$env:SUPABASE_ANON_KEY="<your-anon-key>"
+python -m app.main
+```
+
+If you are using `cmd.exe` instead of PowerShell, use:
+
+```cmd
 set SUPABASE_URL=https://<project-ref>.supabase.co
 set SUPABASE_ANON_KEY=<your-anon-key>
 python -m app.main
@@ -40,7 +48,7 @@ Current implementation is deterministic extraction from note text so the Flutter
 
 - Validates bearer token against Supabase Auth (`/auth/v1/user`).
 - Verifies note ownership via Supabase REST (`/rest/v1/notes`) before generation.
-- Returns explicit statuses: `401` (invalid/missing token), `403` (forbidden), `404` (note not found), `500` (ownership-check failure).
+- Returns explicit statuses: `401` (invalid/missing token), `403` (forbidden), `404` (note not found), `500` (ownership-check failure or missing backend Supabase config).
 - Emits lightweight request logs for generation endpoint (`request_id`, masked `user`, `note_id`, status, elapsed ms, node/edge count on success).
 
 ## Flutter config

@@ -21,6 +21,14 @@ Ship a working Flutter + Supabase FYP app with clear, testable features. Optimiz
 - Build the simplest solution that is maintainable by the current team.
 - During polish, prioritize clarity, interaction quality, accessibility, and state completeness before adding net-new features.
 
+## UI Consistency
+- Keep the current Nexus dark workspace identity unless a task explicitly requests a broader visual redesign.
+- Reuse the established mobile type scale before introducing new sizes: `12` for metadata/status, `14` for secondary labels and compact body text, `16` for primary titles/body, `18` for section headers, `20+` only for screen-level branding.
+- Section labels such as `Workspace Summary`, `Account`, and status headings should use uppercase-style emphasis through weight and light letter spacing, not oversized text.
+- Supporting text should stay at `12` with comfortable line height; avoid dropping below `12` for active UI copy.
+- Prefer one primary weight jump per component: metadata `600`, content/title `600-700`, and avoid mixing many font weights inside the same small surface.
+- When polishing new screens, align spacing and typography with nearby Nexus screens instead of inventing a separate visual language for each feature.
+
 ## Architecture Consistency
 - Feature-first: keep business logic inside the relevant `lib/features/<feature>` area.
 - Put cross-cutting utilities in `lib/core` or `lib/shared` only when truly reused.

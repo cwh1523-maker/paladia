@@ -103,15 +103,45 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
+  void _toggleDashboard() {
+    final willOpen = !_isDashboardOpen;
+    if (willOpen) {
+      _reloadMaps();
+    }
+    setState(() {
+      _isDashboardOpen = willOpen;
+    });
+  }
+
+  Route<T> _buildWorkspaceRoute<T>(Widget child) {
+    return PageRouteBuilder<T>(
+      pageBuilder: (context, animation, secondaryAnimation) => child,
+      transitionDuration: const Duration(milliseconds: 240),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.02),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _openNotesWorkspace() async {
     await Navigator.push(
       context,
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const NotesDirectoryScreen(),
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-      ),
+      _buildWorkspaceRoute(const NotesDirectoryScreen()),
     );
     if (!mounted) return;
     _reloadMaps();
@@ -120,12 +150,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   Future<void> _openNewNote() async {
     await Navigator.push(
       context,
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const NoteEditorScreen(),
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-      ),
+      _buildWorkspaceRoute(const NoteEditorScreen()),
     );
     if (!mounted) return;
     _reloadMaps();
@@ -148,15 +173,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Future<void> _openProfile() async {
-    await Navigator.push(
-      context,
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const ProfileScreen(),
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-      ),
-    );
+    await Navigator.push(context, _buildWorkspaceRoute(const ProfileScreen()));
     if (!mounted) return;
     setState(() {
       _profileFuture = _profileRepository.loadCurrentProfile();
@@ -480,6 +497,160 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Future<void> _signOut(BuildContext context) async {
+    final accountEmail =
+        Supabase.instance.client.auth.currentUser?.email?.trim() ?? '';
+    final shouldSignOut = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1F1F22),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Colors.white10),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.34),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: Colors.redAccent.withValues(alpha: 0.24),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.logout_rounded,
+                    color: Colors.redAccent,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Leave this workspace session?',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  accountEmail.isEmpty
+                      ? 'You will return to the sign-in screen. Your notes, maps, and profile remain saved in Supabase.'
+                      : 'You are signed in as $accountEmail. Logging out only ends this device session. Your notes, maps, and profile remain saved in Supabase.',
+                  style: const TextStyle(
+                    color: Color(0xFFC0BFBD),
+                    fontSize: 14,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_done_outlined,
+                        color: Color(0xFFC8BCF6),
+                        size: 18,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Everything in your workspace stays synced. You will just need to sign in again to continue.',
+                          style: TextStyle(
+                            color: Color(0xFFC0BFBD),
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFC8BCF6),
+                      foregroundColor: const Color(0xFF1A1918),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(sheetContext, false),
+                    child: const Text(
+                      'Stay In Workspace',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: BorderSide(
+                        color: Colors.redAccent.withValues(alpha: 0.36),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(sheetContext, true),
+                    child: const Text(
+                      'Log Out Now',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (shouldSignOut != true || !context.mounted) return;
+
     try {
       await Supabase.instance.client.auth.signOut();
     } catch (error) {
@@ -580,152 +751,153 @@ class _MainMapScreenState extends State<MainMapScreen>
                                       ),
                                     );
 
-                                return InkWell(
-                                  borderRadius: BorderRadius.circular(20),
-                                  onTap: () async {
-                                    Navigator.pop(context);
-                                    await Future<void>.delayed(
-                                      const Duration(milliseconds: 250),
-                                    );
-                                    if (!mounted) return;
-                                    await _openProfile();
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.04,
+                                return Container(
+                                  padding: const EdgeInsets.all(18),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.04),
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(color: Colors.white12),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Workspace Summary',
+                                        style: TextStyle(
+                                          color: textGrey,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.9,
+                                        ),
                                       ),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(color: Colors.white12),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            CircleAvatar(
-                                              radius: 26,
-                                              backgroundColor: primaryPurple
-                                                  .withValues(alpha: 0.2),
-                                              backgroundImage: hasRemoteImage
-                                                  ? NetworkImage(avatarUrl)
-                                                  : null,
-                                              child: hasRemoteImage
-                                                  ? null
-                                                  : Text(
-                                                      profile?.initials ?? 'N',
-                                                      style: const TextStyle(
-                                                        color: primaryPurple,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                      ),
-                                                    ),
-                                            ),
-                                            const SizedBox(width: 16),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    profile?.effectiveDisplayName ??
-                                                        'User',
+                                      const SizedBox(height: 14),
+                                      Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 24,
+                                            backgroundColor: primaryPurple
+                                                .withValues(alpha: 0.18),
+                                            backgroundImage: hasRemoteImage
+                                                ? NetworkImage(avatarUrl)
+                                                : null,
+                                            child: hasRemoteImage
+                                                ? null
+                                                : Text(
+                                                    profile?.initials ?? 'N',
                                                     style: const TextStyle(
-                                                      color: Colors.white,
+                                                      color: primaryPurple,
                                                       fontWeight:
-                                                          FontWeight.w600,
-                                                      fontSize: 16,
+                                                          FontWeight.bold,
                                                     ),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
                                                   ),
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    profile?.email ??
-                                                        'View profile',
-                                                    style: const TextStyle(
-                                                      color: textGrey,
-                                                      fontSize: 12,
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Icon(
-                                              Icons.chevron_right_rounded,
-                                              color: textGrey,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 16),
-                                        Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.03,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              16,
-                                            ),
-                                            border: Border.all(
-                                              color: Colors.white10,
-                                            ),
                                           ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              const Text(
-                                                'Workspace Status',
-                                                style: TextStyle(
-                                                  color: textGrey,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  letterSpacing: 0.8,
+                                          const SizedBox(width: 14),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  profile?.effectiveDisplayName ??
+                                                      'User',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 16,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                 ),
-                                              ),
-                                              const SizedBox(height: 10),
-                                              _StatusStrip(
-                                                textGrey: textGrey,
-                                                crossAxisCount: 1,
-                                                showTitle: false,
-                                                items: [
-                                                  _StatusPresentationItem(
-                                                    title: 'Session',
-                                                    state: status.session,
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  _selectedMapId == null
+                                                      ? 'Workspace overview'
+                                                      : 'Viewing ${_selectedMapTitle ?? 'map canvas'}',
+                                                  style: const TextStyle(
+                                                    color: textGrey,
+                                                    fontSize: 12,
+                                                    height: 1.3,
                                                   ),
-                                                  _StatusPresentationItem(
-                                                    title: 'Supabase',
-                                                    state: status.supabase,
-                                                  ),
-                                                  _StatusPresentationItem(
-                                                    title: 'Backend',
-                                                    state: status.backend,
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 14),
+                                      _StatusStrip(
+                                        textGrey: textGrey,
+                                        crossAxisCount: 1,
+                                        showTitle: false,
+                                        items: [
+                                          _StatusPresentationItem(
+                                            title: 'Session',
+                                            state: status.session,
+                                          ),
+                                          _StatusPresentationItem(
+                                            title: 'Supabase',
+                                            state: status.supabase,
+                                          ),
+                                          _StatusPresentationItem(
+                                            title: 'Backend',
+                                            state: status.backend,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 );
                               },
                             );
                           },
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 22),
                         const Text(
-                          'Tap the profile card to view or edit your account details.',
-                          style: TextStyle(color: textGrey, fontSize: 12),
+                          'Account',
+                          style: TextStyle(
+                            color: textGrey,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.9,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          splashColor: primaryPurple.withValues(alpha: 0.08),
+                          hoverColor: primaryPurple.withValues(alpha: 0.04),
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.account_circle_outlined,
+                            color: textGrey,
+                          ),
+                          title: const Text(
+                            'Profile',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                          subtitle: const Text(
+                            'View and edit your account details',
+                            style: TextStyle(color: textGrey, fontSize: 12),
+                          ),
+                          trailing: const Icon(
+                            Icons.chevron_right_rounded,
+                            color: textGrey,
+                          ),
+                          onTap: () async {
+                            Navigator.pop(context);
+                            await Future<void>.delayed(
+                              const Duration(milliseconds: 250),
+                            );
+                            if (!mounted) return;
+                            await _openProfile();
+                          },
                         ),
                       ],
                     ),
@@ -733,12 +905,23 @@ class _MainMapScreenState extends State<MainMapScreen>
                 ),
                 const Divider(color: Colors.white12, endIndent: 24, indent: 24),
                 ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  splashColor: Colors.redAccent.withValues(alpha: 0.08),
                   leading: const Icon(Icons.logout, color: textGrey),
                   title: const Text(
                     'Logout',
                     style: TextStyle(color: textGrey),
                   ),
-                  onTap: () => _signOut(context),
+                  onTap: () async {
+                    Navigator.pop(context);
+                    await Future<void>.delayed(
+                      const Duration(milliseconds: 250),
+                    );
+                    if (!mounted) return;
+                    await _signOut(context);
+                  },
                 ),
               ],
             ),
@@ -771,13 +954,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                         onNoteTap: (note) async {
                           await Navigator.push(
                             context,
-                            PageRouteBuilder(
-                              transitionDuration: Duration.zero,
-                              reverseTransitionDuration: Duration.zero,
-                              pageBuilder:
-                                  (context, animation, secondaryAnimation) =>
-                                      NoteEditorScreen(note: note),
-                            ),
+                            _buildWorkspaceRoute(NoteEditorScreen(note: note)),
                           );
                           _reloadMaps();
                         },
@@ -791,42 +968,130 @@ class _MainMapScreenState extends State<MainMapScreen>
                       ),
               ),
             ),
-            if (_isDashboardOpen)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                bottom: 500,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () => setState(() => _isDashboardOpen = false),
-                  child: const SizedBox.expand(),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.18),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.08),
+                      Colors.black.withValues(alpha: 0.22),
+                    ],
+                    stops: const [0, 0.2, 0.65, 1],
+                  ),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.center,
+                    radius: 0.95,
+                    colors: [
+                      primaryPurple.withValues(alpha: 0.05),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: !_isDashboardOpen,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  opacity: _isDashboardOpen ? 1 : 0,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => setState(() => _isDashboardOpen = false),
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.18),
+                    ),
+                  ),
                 ),
               ),
+            ),
             _buildDashboardOverlay(darkPanel, primaryPurple, textGrey),
-            if (_selectedMapId != null)
-              Positioned(
-                top: 86,
-                left: 16,
-                right: 16,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Text(
-                    '${_selectedMapTitle ?? 'Selected Map'} - nodes: $_loadedNodeCount - edges: $_loadedEdgeCount${_canvasStatus == null ? '' : ' - $_canvasStatus'}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+            Positioned(
+              top: 86,
+              left: 16,
+              right: 16,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                offset: _selectedMapId == null
+                    ? const Offset(0, -0.08)
+                    : Offset.zero,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: _selectedMapId == null ? 0 : 1,
+                  child: IgnorePointer(
+                    ignoring: _selectedMapId == null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.42),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.white10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 16,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _selectedMapTitle ?? 'Selected Map',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _buildCanvasMetricChip(
+                                label: 'Nodes',
+                                value: '$_loadedNodeCount',
+                              ),
+                              _buildCanvasMetricChip(
+                                label: 'Edges',
+                                value: '$_loadedEdgeCount',
+                              ),
+                              if (_canvasStatus != null)
+                                _buildCanvasMetricChip(
+                                  label: 'Status',
+                                  value: _canvasStatus!,
+                                  isWide: true,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
+            ),
             Positioned(
               top: 0,
               left: 0,
@@ -842,27 +1107,93 @@ class _MainMapScreenState extends State<MainMapScreen>
                     children: [
                       Builder(
                         builder: (context) => IconButton(
-                          icon: const Icon(Icons.menu, color: Colors.white),
+                          style: _workspaceIconButtonStyle(),
+                          icon: const Icon(Icons.menu_rounded),
                           onPressed: () => Scaffold.of(context).openDrawer(),
                         ),
                       ),
-                      Text(
-                        _selectedMapId == null
-                            ? 'Nexus Workspace'
-                            : 'Map Canvas',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(
+                            alpha: _selectedMapId == null ? 0.18 : 0.26,
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: _selectedMapId == null
+                                ? Colors.white10
+                                : primaryPurple.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) {
+                            return FadeTransition(
+                              opacity: animation,
+                              child: SlideTransition(
+                                position: Tween<Offset>(
+                                  begin: const Offset(0, 0.08),
+                                  end: Offset.zero,
+                                ).animate(animation),
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Column(
+                            key: ValueKey<String>(
+                              '${_selectedMapId ?? 'workspace'}-${_isDashboardOpen ? 'dashboard' : 'canvas'}',
+                            ),
+                            children: [
+                              Text(
+                                _selectedMapId == null
+                                    ? 'Workspace Overview'
+                                    : (_selectedMapTitle ?? 'Map Canvas'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectedMapId == null
+                                    ? (_isDashboardOpen
+                                          ? 'Browsing pinned and recent maps'
+                                          : 'Notes, maps, and graph workspace')
+                                    : 'Node map canvas',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.68),
+                                  fontSize: 12,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(
-                          Icons.dashboard_rounded,
-                          color: Colors.white,
+                        style: _workspaceIconButtonStyle(
+                          active: _selectedMapId == null && _isDashboardOpen,
+                        ),
+                        icon: Icon(
+                          _selectedMapId == null
+                              ? (_isDashboardOpen
+                                    ? Icons.close_rounded
+                                    : Icons.space_dashboard_rounded)
+                              : Icons.dashboard_rounded,
                         ),
                         onPressed: () {
-                          if (_selectedMapId == null) return;
+                          if (_selectedMapId == null) {
+                            _toggleDashboard();
+                            return;
+                          }
                           _returnToWorkspace();
                         },
                       ),
@@ -871,7 +1202,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                 ),
               ),
             ),
-            Positioned(
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
               bottom: 32,
               left: 24,
               right: 24,
@@ -893,53 +1226,69 @@ class _MainMapScreenState extends State<MainMapScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     IconButton(
+                      style: _workspaceIconButtonStyle(
+                        active: _isDashboardOpen,
+                      ),
                       icon: Icon(
                         Icons.view_agenda_rounded,
                         color: _isDashboardOpen ? primaryPurple : textGrey,
                       ),
-                      onPressed: () {
-                        final willOpen = !_isDashboardOpen;
-                        if (willOpen) {
-                          _reloadMaps();
-                        }
-                        setState(() => _isDashboardOpen = willOpen);
-                      },
+                      onPressed: _toggleDashboard,
                       tooltip: 'Toggle Dashboard',
                     ),
-                    GestureDetector(
-                      onTap: () {
-                        _openNewNote();
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          color: primaryPurple,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(
-                              Icons.edit_note_rounded,
-                              color: darkCanvas,
-                              size: 20,
+                    Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(24),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        splashColor: darkCanvas.withValues(alpha: 0.08),
+                        highlightColor: darkCanvas.withValues(alpha: 0.06),
+                        onTap: () {
+                          _openNewNote();
+                        },
+                        child: AnimatedScale(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                          scale: _isDashboardOpen ? 0.97 : 1,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 12,
                             ),
-                            SizedBox(width: 8),
-                            Text(
-                              'New Note',
-                              style: TextStyle(
-                                color: darkCanvas,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            decoration: BoxDecoration(
+                              color: primaryPurple,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: primaryPurple.withValues(alpha: 0.18),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
                             ),
-                          ],
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.edit_note_rounded,
+                                  color: darkCanvas,
+                                  size: 20,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'New Note',
+                                  style: TextStyle(
+                                    color: darkCanvas,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
                     IconButton(
+                      style: _workspaceIconButtonStyle(),
                       icon: const Icon(
                         Icons.folder_copy_outlined,
                         color: textGrey,
@@ -1024,13 +1373,37 @@ class _MainMapScreenState extends State<MainMapScreen>
                               ),
                             ),
                             const SizedBox(height: 24),
-                            const Text(
-                              'Pinned Maps',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            Row(
+                              children: [
+                                const Text(
+                                  'Pinned Maps',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.06),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: Colors.white10),
+                                  ),
+                                  child: Text(
+                                    '${pinnedMaps.length}',
+                                    style: TextStyle(
+                                      color: textGrey.withValues(alpha: 0.88),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
                             if (pinnedMaps.isEmpty)
@@ -1050,7 +1423,21 @@ class _MainMapScreenState extends State<MainMapScreen>
                                 children: pinnedMaps
                                     .map(
                                       (map) => ListTile(
-                                        contentPadding: EdgeInsets.zero,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                        ),
+                                        splashColor: primaryPurple.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        hoverColor: primaryPurple.withValues(
+                                          alpha: 0.04,
+                                        ),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
                                         minVerticalPadding: 8,
                                         leading: Icon(
                                           Icons.account_tree_rounded,
@@ -1076,6 +1463,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                                         ),
                                         onTap: () => _openMap(map),
                                         trailing: IconButton(
+                                          style: _workspaceIconButtonStyle(
+                                            active: true,
+                                          ),
                                           icon: Icon(
                                             Icons.push_pin_rounded,
                                             color: primaryPurple,
@@ -1087,17 +1477,31 @@ class _MainMapScreenState extends State<MainMapScreen>
                                     .toList(),
                               ),
                             const SizedBox(height: 24),
-                            const Text(
-                              'Recent Maps',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            Row(
+                              children: [
+                                const Text(
+                                  'Recent Maps',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  recentMaps.isEmpty
+                                      ? 'No unpinned maps'
+                                      : '${recentMaps.length} available',
+                                  style: TextStyle(
+                                    color: textGrey.withValues(alpha: 0.72),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
                             SizedBox(
-                              height: 92,
+                              height: 112,
                               child: ListView.builder(
                                 scrollDirection: Axis.horizontal,
                                 itemCount: recentMaps.length,
@@ -1111,17 +1515,26 @@ class _MainMapScreenState extends State<MainMapScreen>
                                             ? 0
                                             : 12,
                                       ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(18),
+                                      ),
                                       color: Colors.white.withValues(
                                         alpha: 0.04,
                                       ),
                                       child: InkWell(
+                                        borderRadius: BorderRadius.circular(18),
+                                        splashColor: primaryPurple.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        highlightColor: primaryPurple
+                                            .withValues(alpha: 0.04),
                                         onTap: () => _openMap(map),
                                         child: Padding(
                                           padding: const EdgeInsets.fromLTRB(
                                             12,
-                                            10,
+                                            8,
                                             12,
-                                            10,
+                                            8,
                                           ),
                                           child: Column(
                                             crossAxisAlignment:
@@ -1138,6 +1551,10 @@ class _MainMapScreenState extends State<MainMapScreen>
                                                     size: 18,
                                                   ),
                                                   IconButton(
+                                                    style:
+                                                        _workspaceIconButtonStyle(
+                                                          active: map.isPinned,
+                                                        ),
                                                     padding: EdgeInsets.zero,
                                                     constraints:
                                                         const BoxConstraints(),
@@ -1162,9 +1579,23 @@ class _MainMapScreenState extends State<MainMapScreen>
                                                 map.title,
                                                 style: const TextStyle(
                                                   color: Colors.white,
-                                                  fontSize: 13,
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
                                                 ),
                                                 maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                _relativeTime(map.updatedAt),
+                                                style: TextStyle(
+                                                  color: textGrey.withValues(
+                                                    alpha: 0.62,
+                                                  ),
+                                                  fontSize: 12,
+                                                  height: 1.2,
+                                                ),
+                                                maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ],
@@ -1187,6 +1618,56 @@ class _MainMapScreenState extends State<MainMapScreen>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildCanvasMetricChip({
+    required String label,
+    required String value,
+    bool isWide = false,
+  }) {
+    return Container(
+      constraints: isWide ? const BoxConstraints(minWidth: 180) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: RichText(
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          children: [
+            TextSpan(
+              text: '$label: ',
+              style: const TextStyle(
+                color: Color(0xFFC0BFBD),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            TextSpan(
+              text: value,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  ButtonStyle _workspaceIconButtonStyle({bool active = false}) {
+    return IconButton.styleFrom(
+      backgroundColor: active
+          ? const Color(0xFFC8BCF6).withValues(alpha: 0.16)
+          : Colors.black.withValues(alpha: 0.22),
+      foregroundColor: active ? const Color(0xFFC8BCF6) : Colors.white,
+      highlightColor: const Color(0xFFC8BCF6).withValues(alpha: 0.16),
     );
   }
 }

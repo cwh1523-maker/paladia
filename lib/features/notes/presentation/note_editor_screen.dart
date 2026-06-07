@@ -50,7 +50,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     super.dispose();
   }
 
-  Future<bool> _saveNote({bool closeAfterSave = true}) async {
+  Future<bool> _saveNote({
+    bool closeAfterSave = true,
+    bool showFeedback = true,
+  }) async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
 
@@ -83,7 +86,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
       if (closeAfterSave) {
         Navigator.pop(context);
-      } else {
+      } else if (showFeedback) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Note saved.')));
@@ -104,7 +107,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
   }
 
-  Future<void> _generateNodeMap() async {
+  Future<void> _generateNodeMap([BuildContext? sheetContext]) async {
     if (_isGeneratingMap) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -112,8 +115,6 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       );
       return;
     }
-
-    Navigator.pop(context);
 
     final title = _titleController.text.trim();
     if (title.isEmpty) {
@@ -126,9 +127,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       return;
     }
 
-    if (!_isEditing) {
-      final saved = await _saveNote(closeAfterSave: false);
-      if (!saved) return;
+    final saved = await _saveNote(closeAfterSave: false, showFeedback: false);
+    if (!saved) return;
+
+    if (sheetContext != null && sheetContext.mounted) {
+      Navigator.pop(sheetContext);
     }
 
     final note = _currentNote;
@@ -218,7 +221,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 Icons.account_tree_rounded,
                 'Generate Node Map',
                 primaryPurple,
-                onTap: _isGeneratingMap ? null : _generateNodeMap,
+                onTap: _isGeneratingMap ? null : () => _generateNodeMap(context),
               ),
               _buildSheetAction(
                 Icons.picture_as_pdf_outlined,
@@ -384,13 +387,20 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
                 ),
-                decoration: const InputDecoration.collapsed(
+                decoration: const InputDecoration(
                   hintText: 'Untitled note',
                   hintStyle: TextStyle(
                     color: Colors.white54,
                     fontSize: 32,
                     fontWeight: FontWeight.bold,
                   ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  isCollapsed: true,
+                  contentPadding: EdgeInsets.zero,
+                  filled: false,
                 ),
               ),
               const SizedBox(height: 24),
@@ -404,9 +414,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     fontSize: 16,
                     height: 1.6,
                   ),
-                  decoration: const InputDecoration.collapsed(
+                  decoration: const InputDecoration(
                     hintText: 'Type your personal notes here...',
                     hintStyle: TextStyle(color: Colors.white24, fontSize: 16),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    isCollapsed: true,
+                    contentPadding: EdgeInsets.zero,
+                    filled: false,
                   ),
                 ),
               ),

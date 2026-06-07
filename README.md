@@ -37,9 +37,16 @@ cd backend
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+$env:SUPABASE_URL="<fill>"
+$env:SUPABASE_ANON_KEY="<fill>"
+python -m app.main
+```
+
+If you are using `cmd.exe` instead of PowerShell, use:
+
+```cmd
 set SUPABASE_URL=<fill>
 set SUPABASE_ANON_KEY=<fill>
-python -m app.main
 ```
 
 ## Key Docs
@@ -55,5 +62,9 @@ python -m app.main
 
 - Core auth, notes, graph persistence, and map rendering are implemented.
 - Profile flow is backed by Supabase and supports Google OAuth.
+- Foundation verification on a normal local runtime has been completed across happy-path, negative auth, negative ownership, and partial-write-failure scenarios.
+- Auth flow UI has been polished across sign in, registration, reset password, auth bootstrap, and legal screens.
 - Startup/session restore behavior appears stable in current manual testing, though the original root cause was not conclusively reproduced.
+- Workspace shell has been refined with a clearer drawer/bottom-bar split, in-app reachability indicators, and presentation-only graph/dashboard polish.
+- Regenerating a map for the same note now replaces the prior generated map for that note instead of accumulating duplicate map rows.
 - The AI integration path is live, but the current generation logic remains MVP-level and should not yet be treated as advanced concept reasoning.

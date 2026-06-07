@@ -75,7 +75,9 @@ class MainGraphScreen extends StatelessWidget {
                 left: pos.dx - nodeRadius,
                 top: pos.dy - nodeRadius,
                 child: _MainGraphNode(
-                  title: note.title.trim().isEmpty ? 'Untitled Note' : note.title,
+                  title: note.title.trim().isEmpty
+                      ? 'Untitled Note'
+                      : note.title,
                   radius: nodeRadius,
                   showLabel: showLabels,
                   onPanUpdate: (delta) => onNodeDrag(note.id, delta),
@@ -119,19 +121,51 @@ class _MainGraphNode extends StatelessWidget {
             Container(
               width: radius * 2,
               height: radius * 2,
-              decoration: const BoxDecoration(
-                color: Color(0xFFD0D0D0),
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFFF2F0FF), Color(0xFFD7D0F7)],
+                ),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFC8BCF6).withValues(alpha: 0.2),
+                    blurRadius: 16,
+                    spreadRadius: 1,
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    blurRadius: 12,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
             ),
             if (showLabel) ...[
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Color(0xFFDDDDDD), fontSize: 14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFFE6E1FF),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -156,8 +190,8 @@ class _MainGraphEdgesPainter extends CustomPainter {
     if (noteIds.length < 2) return;
 
     final paint = Paint()
-      ..color = Colors.white24
-      ..strokeWidth = 1
+      ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.22)
+      ..strokeWidth = 1.2
       ..style = PaintingStyle.stroke;
 
     for (var i = 1; i < noteIds.length; i++) {

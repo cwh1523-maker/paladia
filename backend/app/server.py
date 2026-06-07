@@ -26,6 +26,16 @@ def create_app() -> Flask:
         request_id = str(uuid.uuid4())
         started_at = time.perf_counter()
 
+        if not _is_supabase_backend_configured():
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=500,
+                reason='missing_supabase_backend_config',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'backend Supabase configuration is missing'}), 500
+
         access_token = _extract_bearer_token()
         if access_token is None:
             _log_generation_event(
@@ -193,6 +203,12 @@ def _extract_bearer_token() -> str | None:
         return None
     token = auth_header.removeprefix('Bearer ').strip()
     return token or None
+
+
+def _is_supabase_backend_configured() -> bool:
+    supabase_url = os.getenv('SUPABASE_URL', '').strip()
+    supabase_anon_key = os.getenv('SUPABASE_ANON_KEY', '').strip()
+    return bool(supabase_url and supabase_anon_key)
 
 
 def _resolve_user_id(access_token: str) -> str | None:

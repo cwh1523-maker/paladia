@@ -84,4 +84,64 @@ void main() {
       expect(calls, ['create', 'persist:map-ok']);
     });
   });
+
+  group('MapsRepository.finalizeGeneratedMapReplacement', () {
+    const now = '2026-05-29T00:00:00.000Z';
+
+    MapModel buildMap(String id) {
+      return MapModel.fromMap({
+        'id': id,
+        'owner_id': 'owner-1',
+        'source_note_id': 'note-1',
+        'title': 'Generated Map',
+        'is_pinned': false,
+        'created_at': now,
+        'updated_at': now,
+      });
+    }
+
+    test('rolls back fresh map if superseded cleanup fails', () async {
+      final calls = <String>[];
+      final thrown = StateError('cleanup failed');
+
+      await expectLater(
+        () => MapsRepository.finalizeGeneratedMapReplacement(
+          persistFreshMap: () async {
+            calls.add('persistFresh');
+            return buildMap('map-new');
+          },
+          cleanupSupersededMaps: (mapId) async {
+            calls.add('cleanup:$mapId');
+            throw thrown;
+          },
+          rollbackFreshMap: (mapId) async {
+            calls.add('rollback:$mapId');
+          },
+        ),
+        throwsA(same(thrown)),
+      );
+
+      expect(calls, ['persistFresh', 'cleanup:map-new', 'rollback:map-new']);
+    });
+
+    test('returns fresh map when superseded cleanup succeeds', () async {
+      final calls = <String>[];
+
+      final result = await MapsRepository.finalizeGeneratedMapReplacement(
+        persistFreshMap: () async {
+          calls.add('persistFresh');
+          return buildMap('map-new');
+        },
+        cleanupSupersededMaps: (mapId) async {
+          calls.add('cleanup:$mapId');
+        },
+        rollbackFreshMap: (mapId) async {
+          calls.add('rollback:$mapId');
+        },
+      );
+
+      expect(result.id, 'map-new');
+      expect(calls, ['persistFresh', 'cleanup:map-new']);
+    });
+  });
 }
