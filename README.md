@@ -68,7 +68,9 @@ set SUPABASE_ANON_KEY=<fill>
 - Auth flow UI has been polished across sign in, registration, reset password, auth bootstrap, and legal screens.
 - Startup/session restore behavior appears stable in current manual testing, though the original root cause was not conclusively reproduced.
 - Workspace shell has been refined with a clearer drawer/bottom-bar split, in-app reachability indicators, and presentation-only graph/dashboard polish.
-- The note experience is now being reshaped into a source-centered workspace with `Sources`, `Notes`, and `Studio` ownership.
+- The note experience now uses a source-centered workspace with `Sources`, `Notes`, and `Studio` ownership.
+- The note workspace now includes a lighter bottom bar, read-vs-edit mode, and functional note actions for rename, duplicate, translate, export as PDF, and delete.
 - Generated maps now open on a dedicated map detail screen instead of competing with the main workspace chrome.
 - Regenerating a map for the same note now replaces the prior generated map for that note instead of accumulating duplicate map rows.
 - The AI integration path is live, but the current generation logic remains MVP-level and should not yet be treated as advanced concept reasoning.
+- Local note translation currently targets Android/iOS and the current mobile build baseline is now `minSdk 24`.

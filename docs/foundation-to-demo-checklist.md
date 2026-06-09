@@ -60,9 +60,11 @@ Purpose: execute the agreed priority order without scope drift.
   - note screen now uses `Sources`, `Notes`, and `Studio` ownership
   - generated outputs are note-scoped in `Studio`
   - generated maps now open in a dedicated detail screen instead of under the main workspace chrome
-- Follow-up polish findings from manual review:
-  - note metadata chips are currently duplicated across the screen
-  - the `Notes` tab gives too much vertical space to chrome before the writing area
+- Completed note workspace polish and utility batch:
+  - duplicate metadata clutter was removed and note chrome was reduced on phone screens
+  - the `Notes` tab now supports read mode and edit mode to reduce accidental touches
+  - overflow note actions now support rename, duplicate, translate, export as PDF, and delete
+  - local note translation currently targets Android/iOS and raised the Android baseline to `minSdk 24`
 - Codex environment note:
   - Flutter runtime checks may still time out inside the Codex sandbox even though they work correctly in the user's normal terminal.
 
@@ -124,10 +126,13 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [x] Decide long-term ownership of drawer vs bottom-bar actions.
 - [x] Restructure note flow around `Sources`, `Notes`, and `Studio`.
 - [x] Move generated-map viewing to a dedicated detail screen.
-- [ ] Polish note-workspace density:
+- [x] Polish note-workspace density:
   - remove duplicate metadata tags
   - recover vertical space for writing on phone screens
   - reduce note-screen chrome before backend work resumes
+- [x] Add note utility actions:
+  - read vs edit mode
+  - rename, duplicate, translate, export as PDF, delete
 - [ ] Build deferred workspace areas:
   - Search
   - Notifications

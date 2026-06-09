@@ -5,6 +5,8 @@ import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
+import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 
 enum _NoteWorkspaceTab { sources, notes, studio }
@@ -29,17 +31,28 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _notesRepository = const NotesRepository();
   final _mapsRepository = const MapsRepository();
   final _aiMapRepository = const AiMapRepository();
+  final _translationService = NoteTranslationService();
+  final _pdfExportService = const NotePdfExportService();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
 
   NoteModel? _currentNote;
   Future<List<MapModel>>? _noteMapsFuture;
+  String _savedTitle = '';
+  String _savedContent = '';
   bool _isSaving = false;
   bool _isGeneratingMap = false;
+  bool _isDeletingNote = false;
+  bool _isTranslating = false;
+  bool _isExportingPdf = false;
+  bool _isReadMode = false;
   _NoteWorkspaceTab _currentTab = _NoteWorkspaceTab.notes;
 
-  bool get _isEditing => _currentNote != null;
   bool get _hasSavedWorkspace => _currentNote != null;
+  bool get _hasUnsavedChanges {
+    return _titleController.text.trim() != _savedTitle ||
+        _contentController.text.trim() != _savedContent;
+  }
 
   String get _displayTitle {
     final title = _titleController.text.trim();
@@ -60,16 +73,49 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return content;
   }
 
+  bool get _isContentEmpty => _contentController.text.trim().isEmpty;
+
+  String get _noteModeLabel => _isReadMode ? 'Read mode' : 'Edit mode';
+
+  List<String> _topMetaLabels() {
+    switch (_currentTab) {
+      case _NoteWorkspaceTab.sources:
+        return <String>[
+          _hasSavedWorkspace ? 'Saved workspace' : 'Draft workspace',
+          'Text source',
+          '$_wordCount words',
+        ];
+      case _NoteWorkspaceTab.notes:
+        return <String>[
+          _hasUnsavedChanges
+              ? 'Unsaved changes'
+              : (_hasSavedWorkspace ? 'Saved' : 'Draft'),
+          '$_wordCount words',
+          _noteModeLabel,
+        ];
+      case _NoteWorkspaceTab.studio:
+        return <String>[
+          _hasSavedWorkspace ? 'Studio linked' : 'Save to unlock Studio',
+          _hasSavedWorkspace ? 'Ready for output' : 'Draft only',
+        ];
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _currentNote = widget.note;
+    _isReadMode = widget.note != null;
+
     final note = _currentNote;
     if (note != null) {
       _titleController.text = note.title;
       _contentController.text = note.content;
+      _savedTitle = note.title.trim();
+      _savedContent = note.content.trim();
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
     }
+
     _titleController.addListener(_handleDraftChanged);
     _contentController.addListener(_handleDraftChanged);
   }
@@ -80,6 +126,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _contentController.removeListener(_handleDraftChanged);
     _titleController.dispose();
     _contentController.dispose();
+    _translationService.dispose();
     super.dispose();
   }
 
@@ -94,6 +141,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     setState(() {
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
     });
+  }
+
+  void _dismissKeyboard() {
+    FocusScope.of(context).unfocus();
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Route<T> _buildWorkspaceRoute<T>(Widget child) {
@@ -135,9 +192,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final content = _contentController.text.trim();
 
     if (title.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Title is required.')));
+      _showMessage('Title is required.');
       return false;
     }
 
@@ -146,7 +201,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     });
 
     try {
-      final savedNote = _isEditing
+      final savedNote = _hasSavedWorkspace
           ? await _notesRepository.updateNote(
               id: _currentNote!.id,
               title: title,
@@ -158,20 +213,18 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
       setState(() {
         _currentNote = savedNote;
+        _savedTitle = savedNote.title.trim();
+        _savedContent = savedNote.content.trim();
         _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
       });
 
       if (showFeedback) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Note saved.')));
+        _showMessage('Note saved.');
       }
       return true;
     } catch (_) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Failed to save note.')));
+      _showMessage('Failed to save note.');
       return false;
     } finally {
       if (mounted) {
@@ -184,21 +237,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   Future<void> _generateNodeMap() async {
     if (_isGeneratingMap) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Map generation already in progress.')),
-      );
+      _showMessage('Map generation already in progress.');
       return;
     }
 
     final title = _titleController.text.trim();
     if (title.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Add a note title before generating a node map.'),
-        ),
-      );
+      _showMessage('Add a note title before generating a node map.');
       return;
     }
 
@@ -222,30 +267,17 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       );
       if (!mounted) return;
       _reloadNoteOutputs();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Node map generated for this workspace.'),
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () {
-              _openGeneratedMap(createdMap);
-            },
-          ),
-        ),
-      );
+      _showMessage('Node map generated for this workspace.');
       setState(() {
         _currentTab = _NoteWorkspaceTab.studio;
       });
+      await _openGeneratedMap(createdMap);
     } on AppException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      _showMessage(error.message);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to generate AI map.')),
-      );
+      _showMessage('Failed to generate AI map.');
     } finally {
       if (mounted) {
         setState(() {
@@ -257,9 +289,586 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   void _switchTab(_NoteWorkspaceTab tab) {
     if (_currentTab == tab) return;
+    _dismissKeyboard();
     setState(() {
       _currentTab = tab;
     });
+  }
+
+  void _setReadMode(bool value) {
+    _dismissKeyboard();
+    setState(() {
+      _isReadMode = value;
+    });
+  }
+
+  Future<void> _showNoteActions() async {
+    _dismissKeyboard();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        Future<void> runAction(Future<void> Function() action) async {
+          Navigator.pop(sheetContext);
+          await action();
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+          child: Container(
+            decoration: BoxDecoration(
+              color: darkPanelRaised,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      _displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Keep note actions grounded here without crowding the editor.',
+                      style: TextStyle(
+                        color: textGrey.withValues(alpha: 0.8),
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    if (_hasUnsavedChanges)
+                      _SheetActionTile(
+                        icon: Icons.save_outlined,
+                        title: 'Save now',
+                        subtitle:
+                            'Persist this draft before generating or leaving it.',
+                        onTap: _isSaving
+                            ? null
+                            : () => runAction(_saveFromMenu),
+                      ),
+                    _SheetActionTile(
+                      icon: _isReadMode
+                          ? Icons.edit_note_rounded
+                          : Icons.visibility_outlined,
+                      title: _isReadMode
+                          ? 'Switch to edit mode'
+                          : 'Switch to read mode',
+                      subtitle: _isReadMode
+                          ? 'Unlock the note fields so you can revise the source.'
+                          : 'Lock the note so scrolling and reading feel safer.',
+                      onTap: () async {
+                        Navigator.pop(sheetContext);
+                        _setReadMode(!_isReadMode);
+                      },
+                    ),
+                    _SheetActionTile(
+                      icon: Icons.translate_rounded,
+                      title: 'Translate',
+                      subtitle:
+                          'Detect the current language and create a translated copy.',
+                      onTap: _isTranslating
+                          ? null
+                          : () => runAction(_showTranslateSheet),
+                    ),
+                    _SheetActionTile(
+                      icon: Icons.picture_as_pdf_outlined,
+                      title: 'Export as PDF',
+                      subtitle:
+                          'Open the system PDF save or print flow for this note.',
+                      onTap: _isExportingPdf
+                          ? null
+                          : () => runAction(_exportCurrentNoteAsPdf),
+                    ),
+                    _SheetActionTile(
+                      icon: Icons.copy_all_outlined,
+                      title: 'Duplicate',
+                      subtitle:
+                          'Create a new note copy from the current draft.',
+                      onTap: () => runAction(_duplicateNote),
+                    ),
+                    _SheetActionTile(
+                      icon: Icons.edit_outlined,
+                      title: 'Rename',
+                      subtitle:
+                          'Change the notebook title without hunting for the header.',
+                      onTap: () => runAction(_showRenameDialog),
+                    ),
+                    const SizedBox(height: 8),
+                    _SheetActionTile(
+                      icon: Icons.delete_outline_rounded,
+                      iconColor: const Color(0xFFFF8A8A),
+                      title: _hasSavedWorkspace
+                          ? 'Delete note'
+                          : 'Discard draft',
+                      subtitle: _hasSavedWorkspace
+                          ? 'Remove the note. Saved maps will remain in the workspace history.'
+                          : 'Close this draft and drop the unsaved local text.',
+                      onTap: _isDeletingNote
+                          ? null
+                          : () => runAction(_confirmDeleteNote),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _saveFromMenu() async {
+    await _saveNote();
+  }
+
+  Future<void> _showRenameDialog() async {
+    final controller = TextEditingController(text: _displayTitle);
+
+    final nextTitle = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: darkPanel,
+          title: const Text(
+            'Rename note',
+            style: TextStyle(color: Colors.white),
+          ),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              hintText: 'Notebook title',
+              hintStyle: TextStyle(color: Colors.white38),
+            ),
+            onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryPurple,
+                foregroundColor: darkCanvas,
+              ),
+              child: const Text('Rename'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted || nextTitle == null) return;
+    if (nextTitle.isEmpty) {
+      _showMessage('Title is required.');
+      return;
+    }
+
+    _titleController.text = nextTitle;
+    _titleController.selection = TextSelection.collapsed(
+      offset: nextTitle.length,
+    );
+
+    if (_hasSavedWorkspace) {
+      await _saveNote(showFeedback: false);
+      if (!mounted) return;
+      _showMessage('Note renamed.');
+    }
+  }
+
+  Future<void> _duplicateNote() async {
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+
+    if (title.isEmpty && content.isEmpty) {
+      _showMessage('Add some note content before duplicating it.');
+      return;
+    }
+
+    try {
+      final duplicate = await _notesRepository.createNote(
+        title: title.isEmpty ? 'Untitled Notebook Copy' : '$title Copy',
+        content: content,
+      );
+      if (!mounted) return;
+      _showMessage('Duplicate created.');
+      await Navigator.push(
+        context,
+        _buildWorkspaceRoute(NoteEditorScreen(note: duplicate)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to duplicate note.');
+    }
+  }
+
+  Future<void> _confirmDeleteNote() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: darkPanel,
+          title: Text(
+            _hasSavedWorkspace ? 'Delete note?' : 'Discard draft?',
+            style: const TextStyle(color: Colors.white),
+          ),
+          content: Text(
+            _hasSavedWorkspace
+                ? 'This removes the note record. Any generated maps stay in the workspace, but they will no longer be linked to this note.'
+                : 'This closes the current draft and drops the unsaved local text.',
+            style: TextStyle(
+              color: textGrey.withValues(alpha: 0.9),
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB94B4B),
+                foregroundColor: Colors.white,
+              ),
+              child: Text(_hasSavedWorkspace ? 'Delete' : 'Discard'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    if (!_hasSavedWorkspace) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final noteId = _currentNote!.id;
+    setState(() {
+      _isDeletingNote = true;
+    });
+
+    try {
+      await _notesRepository.deleteNote(noteId);
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to delete note.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDeletingNote = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _exportCurrentNoteAsPdf() async {
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+
+    if (title.isEmpty && content.isEmpty) {
+      _showMessage('Add some note content before exporting.');
+      return;
+    }
+
+    setState(() {
+      _isExportingPdf = true;
+    });
+
+    try {
+      await _pdfExportService.exportNote(title: title, content: content);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to export note as PDF.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isExportingPdf = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _showTranslateSheet() async {
+    if (!isNoteTranslationSupportedPlatform()) {
+      _showMessage('Translate currently works on Android and iOS only.');
+      return;
+    }
+
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+    if (title.isEmpty && content.isEmpty) {
+      _showMessage('Add some note content before translating.');
+      return;
+    }
+
+    setState(() {
+      _isTranslating = true;
+    });
+
+    late final NoteLanguageDetection detection;
+    try {
+      detection = await _translationService.detectLanguage(
+        <String>[
+          if (title.isNotEmpty) title,
+          if (content.isNotEmpty) content,
+        ].join('\n\n'),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isTranslating = false;
+      });
+      _showMessage('Language detection failed.');
+      return;
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _isTranslating = false;
+    });
+
+    final selectedTarget = await showModalBottomSheet<NoteTranslationOption>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        var localSelection = NoteTranslationService.supportedTargets.first;
+
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: darkPanelRaised,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: Colors.white24,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Translate',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Current language: ${detection.label}${detection.isSupported ? '' : ' (unsupported)'}',
+                          style: TextStyle(
+                            color: textGrey.withValues(alpha: 0.82),
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: Text(
+                            'A translated copy will be created so the original note stays untouched.',
+                            style: TextStyle(
+                              color: textGrey.withValues(alpha: 0.9),
+                              fontSize: 13,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        ...NoteTranslationService.supportedTargets.map(
+                          (option) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: detection.isSupported
+                                    ? () {
+                                        setModalState(() {
+                                          localSelection = option;
+                                        });
+                                      }
+                                    : null,
+                                child: Ink(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: localSelection == option
+                                        ? primaryPurple.withValues(alpha: 0.12)
+                                        : Colors.black.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: localSelection == option
+                                          ? primaryPurple.withValues(
+                                              alpha: 0.32,
+                                            )
+                                          : Colors.white10,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          option.label,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(
+                                        localSelection == option
+                                            ? Icons.check_circle_rounded
+                                            : Icons.circle_outlined,
+                                        color: localSelection == option
+                                            ? primaryPurple
+                                            : textGrey,
+                                        size: 20,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: detection.isSupported
+                                ? () => Navigator.pop(
+                                    sheetContext,
+                                    localSelection,
+                                  )
+                                : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: primaryPurple,
+                              foregroundColor: darkCanvas,
+                              minimumSize: const Size.fromHeight(50),
+                            ),
+                            child: const Text(
+                              'Create translated copy',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || selectedTarget == null) return;
+
+    setState(() {
+      _isTranslating = true;
+    });
+
+    try {
+      final result = await _translationService.translateNote(
+        title: title,
+        content: content,
+        target: selectedTarget,
+      );
+
+      final translatedTitle = result.translatedTitle.trim().isEmpty
+          ? '$_displayTitle (${result.option.label})'
+          : result.translatedTitle.trim();
+
+      final translatedNote = await _notesRepository.createNote(
+        title: translatedTitle,
+        content: result.translatedContent,
+      );
+
+      if (!mounted) return;
+
+      _showMessage('Translated copy created in ${result.option.label}.');
+
+      await Navigator.push(
+        context,
+        _buildWorkspaceRoute(NoteEditorScreen(note: translatedNote)),
+      );
+    } on NoteTranslationException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to translate note.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isTranslating = false;
+        });
+      }
+    }
   }
 
   String _formatDate(DateTime input) {
@@ -314,10 +923,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   runSpacing: 8,
                   children: [
                     _MetaChip(
-                      label: _hasSavedWorkspace ? 'Saved workspace' : 'Draft workspace',
+                      label: _hasSavedWorkspace
+                          ? 'Saved workspace'
+                          : 'Draft workspace',
                     ),
-                    _MetaChip(label: '$_wordCount words'),
                     _MetaChip(label: 'Text note'),
+                    _MetaChip(label: '$_wordCount words'),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -388,7 +999,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 SizedBox(height: 10),
                 _FlowLine(
                   title: 'Studio',
-                  detail: 'Generate outputs like node maps from the chosen source',
+                  detail:
+                      'Generate outputs like node maps from the chosen source',
                 ),
               ],
             ),
@@ -401,32 +1013,21 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Widget _buildNotesTab() {
     return Padding(
       key: const ValueKey<String>('notes'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _MetaChip(label: _hasSavedWorkspace ? 'Saved workspace' : 'Draft workspace'),
-              _MetaChip(label: '$_wordCount words'),
-              if (_currentNote != null)
-                _MetaChip(label: 'Updated ${_formatDate(_currentNote!.updatedAt)}'),
-            ],
-          ),
-          const SizedBox(height: 18),
           Expanded(
             child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
               decoration: BoxDecoration(
                 color: darkPanel,
-                borderRadius: BorderRadius.circular(28),
+                borderRadius: BorderRadius.circular(26),
                 border: Border.all(color: Colors.white10),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.16),
-                    blurRadius: 16,
+                    blurRadius: 14,
                     offset: const Offset(0, 8),
                   ),
                 ],
@@ -434,58 +1035,91 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextField(
-                    controller: _titleController,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.4,
-                    ),
-                    decoration: const InputDecoration(
-                      hintText: 'Untitled notebook',
-                      hintStyle: TextStyle(
-                        color: Colors.white38,
+                  Row(
+                    children: [
+                      _InlineStatusBadge(
+                        label: _noteModeLabel,
+                        color: _isReadMode ? softGold : primaryPurple,
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () => _setReadMode(!_isReadMode),
+                        style: TextButton.styleFrom(
+                          foregroundColor: _isReadMode
+                              ? primaryPurple
+                              : textGrey,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                        icon: Icon(
+                          _isReadMode
+                              ? Icons.edit_note_rounded
+                              : Icons.visibility_outlined,
+                          size: 18,
+                        ),
+                        label: Text(
+                          _isReadMode ? 'Edit' : 'Read',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (_isReadMode) ...[
+                    Text(
+                      _displayTitle,
+                      style: const TextStyle(
+                        color: Colors.white,
                         fontSize: 28,
                         fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
                       ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      isCollapsed: true,
-                      contentPadding: EdgeInsets.zero,
-                      filled: false,
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Write and refine the note that powers this workspace.',
-                    style: TextStyle(
-                      color: textGrey.withValues(alpha: 0.82),
-                      fontSize: 13,
-                      height: 1.45,
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      height: 1,
+                      color: Colors.white10,
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
-                  const SizedBox(height: 18),
-                  Expanded(
-                    child: TextField(
-                      controller: _contentController,
-                      maxLines: null,
-                      expands: true,
-                      textAlignVertical: TextAlignVertical.top,
-                      keyboardType: TextInputType.multiline,
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: Scrollbar(
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: SelectableText(
+                            _isContentEmpty
+                                ? 'This note is empty. Switch to edit mode to start writing.'
+                                : _contentController.text.trim(),
+                            style: TextStyle(
+                              color: _isContentEmpty
+                                  ? textGrey.withValues(alpha: 0.72)
+                                  : textGrey,
+                              fontSize: 16,
+                              height: 1.72,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: _titleController,
                       style: const TextStyle(
-                        color: textGrey,
-                        fontSize: 16,
-                        height: 1.65,
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
                       ),
                       decoration: const InputDecoration(
-                        hintText:
-                            'Capture explanations, examples, definitions, or study points here...',
-                        hintStyle: TextStyle(color: Colors.white24, fontSize: 16),
+                        hintText: 'Untitled notebook',
+                        hintStyle: TextStyle(
+                          color: Colors.white38,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                        ),
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
@@ -494,19 +1128,64 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         contentPadding: EdgeInsets.zero,
                         filled: false,
                       ),
+                      onTapOutside: (_) => _dismissKeyboard(),
                     ),
-                  ),
+                    const SizedBox(height: 10),
+                    if (_isContentEmpty) ...[
+                      Text(
+                        'Capture explanations, definitions, examples, or study points here.',
+                        style: TextStyle(
+                          color: textGrey.withValues(alpha: 0.74),
+                          fontSize: 13,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    Expanded(
+                      child: TextField(
+                        controller: _contentController,
+                        maxLines: null,
+                        expands: true,
+                        textAlignVertical: TextAlignVertical.top,
+                        keyboardType: TextInputType.multiline,
+                        style: const TextStyle(
+                          color: textGrey,
+                          fontSize: 16,
+                          height: 1.7,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText:
+                              'Capture explanations, examples, definitions, or study points here...',
+                          hintStyle: TextStyle(
+                            color: Colors.white24,
+                            fontSize: 16,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isCollapsed: true,
+                          contentPadding: EdgeInsets.zero,
+                          filled: false,
+                        ),
+                        onTapOutside: (_) => _dismissKeyboard(),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             _hasSavedWorkspace
-                ? 'Studio uses the latest saved note content when generating outputs.'
+                ? (_currentNote == null
+                      ? 'Studio uses the latest saved note content when generating outputs.'
+                      : 'Last updated ${_formatDate(_currentNote!.updatedAt)}. Studio uses the latest saved note content when generating outputs.')
                 : 'Save once to turn this draft into a workspace that Studio can generate from.',
             style: TextStyle(
-              color: textGrey.withValues(alpha: 0.68),
+              color: textGrey.withValues(alpha: 0.7),
               fontSize: 12,
               height: 1.45,
             ),
@@ -537,9 +1216,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 subtitle:
                     'Turn this note into a visual map with cleaner concept links and saved output history.',
                 statusLabel: _hasSavedWorkspace
-                    ? (latestMap == null ? 'Ready to generate' : 'Ready to regenerate')
+                    ? (latestMap == null
+                          ? 'Ready to generate'
+                          : 'Ready to regenerate')
                     : 'Save note first',
-                primaryActionLabel: latestMap == null ? 'Generate' : 'Regenerate',
+                primaryActionLabel: latestMap == null
+                    ? 'Generate'
+                    : 'Regenerate',
                 onPrimaryAction: !_hasSavedWorkspace || _isGeneratingMap
                     ? null
                     : _generateNodeMap,
@@ -659,8 +1342,29 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     );
   }
 
+  Widget _buildSectionLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: textGrey.withValues(alpha: 0.82),
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final compactWritingChrome =
+        keyboardOpen && _currentTab == _NoteWorkspaceTab.notes && !_isReadMode;
+    final showEditButtonInHeader =
+        _currentTab == _NoteWorkspaceTab.notes && _isReadMode;
+
     return Scaffold(
       backgroundColor: darkCanvas,
       body: SafeArea(
@@ -691,30 +1395,55 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _currentTab == _NoteWorkspaceTab.sources
-                              ? 'Track what this workspace studies from'
-                              : _currentTab == _NoteWorkspaceTab.notes
-                              ? 'Write and refine the source note'
-                              : 'Generate and reopen saved outputs',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: textGrey.withValues(alpha: 0.82),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                        if (!compactWritingChrome) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            _currentTab == _NoteWorkspaceTab.sources
+                                ? 'Track what this workspace studies from'
+                                : _currentTab == _NoteWorkspaceTab.notes
+                                ? (_isReadMode
+                                      ? 'Read the source note without accidental edits'
+                                      : 'Write and refine the source note')
+                                : 'Generate and reopen saved outputs',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: textGrey.withValues(alpha: 0.82),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
+                  _HeaderIconButton(
+                    icon: Icons.more_horiz_rounded,
+                    onPressed: _showNoteActions,
+                  ),
+                  const SizedBox(width: 8),
                   TextButton(
-                    onPressed: _isSaving ? null : () => _saveNote(),
+                    onPressed: showEditButtonInHeader
+                        ? () => _setReadMode(false)
+                        : (_isSaving || !_hasUnsavedChanges
+                              ? null
+                              : () => _saveNote()),
                     style: TextButton.styleFrom(
-                      backgroundColor: primaryPurple.withValues(alpha: 0.14),
-                      foregroundColor: primaryPurple,
+                      backgroundColor: showEditButtonInHeader
+                          ? primaryPurple.withValues(alpha: 0.14)
+                          : (_hasUnsavedChanges
+                                ? primaryPurple.withValues(alpha: 0.14)
+                                : Colors.white.withValues(alpha: 0.04)),
+                      foregroundColor: showEditButtonInHeader
+                          ? primaryPurple
+                          : (_hasUnsavedChanges
+                                ? primaryPurple
+                                : textGrey.withValues(alpha: 0.72)),
+                      disabledBackgroundColor: Colors.white.withValues(
+                        alpha: 0.04,
+                      ),
+                      disabledForegroundColor: textGrey.withValues(alpha: 0.72),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
@@ -732,29 +1461,23 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                               color: primaryPurple,
                             ),
                           )
-                        : const Text(
-                            'Save',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+                        : Text(
+                            showEditButtonInHeader
+                                ? 'Edit'
+                                : (_hasUnsavedChanges ? 'Save' : 'Saved'),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _MetaChip(label: _hasSavedWorkspace ? 'Saved' : 'Draft'),
-                  _MetaChip(label: '$_wordCount words'),
-                  _MetaChip(
-                    label: _hasSavedWorkspace ? 'Studio linked' : 'Studio pending',
-                  ),
-                ],
+            if (!compactWritingChrome) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: _ContextMetaRow(labels: _topMetaLabels()),
               ),
-            ),
-            const SizedBox(height: 10),
+              const SizedBox(height: 8),
+            ],
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
@@ -769,17 +1492,22 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          padding: EdgeInsets.fromLTRB(
+            12,
+            compactWritingChrome ? 4 : 6,
+            12,
+            compactWritingChrome ? 8 : 10,
+          ),
           child: Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: darkPanelRaised,
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(color: Colors.white10),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 16,
+                  color: Colors.black.withValues(alpha: 0.2),
+                  blurRadius: compactWritingChrome ? 10 : 12,
                   offset: const Offset(0, 8),
                 ),
               ],
@@ -865,6 +1593,52 @@ class _MetaChip extends StatelessWidget {
   }
 }
 
+class _InlineStatusBadge extends StatelessWidget {
+  const _InlineStatusBadge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _ContextMetaRow extends StatelessWidget {
+  const _ContextMetaRow({required this.labels});
+
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    if (labels.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: labels.map((label) => _MetaChip(label: label)).toList(),
+    );
+  }
+}
+
 class _InfoCard extends StatelessWidget {
   const _InfoCard({
     required this.icon,
@@ -941,10 +1715,7 @@ class _InfoCard extends StatelessWidget {
               ),
             ],
           ),
-          if (child is! SizedBox) ...[
-            const SizedBox(height: 18),
-            child,
-          ],
+          if (child is! SizedBox) ...[const SizedBox(height: 18), child],
         ],
       ),
     );
@@ -978,7 +1749,8 @@ class _StudioActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasActions = primaryActionLabel != null || secondaryActionLabel != null;
+    final hasActions =
+        primaryActionLabel != null || secondaryActionLabel != null;
 
     return Container(
       width: double.infinity,
@@ -1062,7 +1834,9 @@ class _StudioActionCard extends StatelessWidget {
                             )
                           : Text(
                               primaryActionLabel!,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                     ),
                   ),
@@ -1130,7 +1904,9 @@ class _OutputCard extends StatelessWidget {
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: _NoteEditorScreenState.primaryPurple.withValues(alpha: 0.12),
+                  color: _NoteEditorScreenState.primaryPurple.withValues(
+                    alpha: 0.12,
+                  ),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Icon(
@@ -1158,7 +1934,9 @@ class _OutputCard extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.78),
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.78,
+                        ),
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1186,6 +1964,87 @@ class _OutputCard extends StatelessWidget {
   }
 }
 
+class _SheetActionTile extends StatelessWidget {
+  const _SheetActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+    this.iconColor,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = iconColor ?? _NoteEditorScreenState.primaryPurple;
+
+    return Opacity(
+      opacity: onTap == null ? 0.45 : 1,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, color: tint, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          color: _NoteEditorScreenState.textGrey.withValues(
+                            alpha: 0.82,
+                          ),
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: _NoteEditorScreenState.textGrey,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TabButton extends StatelessWidget {
   const _TabButton({
     required this.icon,
@@ -1204,15 +2063,15 @@ class _TabButton extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected
                 ? _NoteEditorScreenState.primaryPurple
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1222,16 +2081,16 @@ class _TabButton extends StatelessWidget {
                 color: isSelected
                     ? _NoteEditorScreenState.darkCanvas
                     : _NoteEditorScreenState.textGrey,
-                size: 20,
+                size: 18,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 label,
                 style: TextStyle(
                   color: isSelected
                       ? _NoteEditorScreenState.darkCanvas
                       : _NoteEditorScreenState.textGrey,
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1268,20 +2127,27 @@ class _FlowLine extends StatelessWidget {
           child: RichText(
             text: TextSpan(
               children: [
-                const TextSpan(
-                  style: TextStyle(
+                TextSpan(
+                  text: '$title: ',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                TextSpan(text: '$title: '),
+                const TextSpan(
+                  text: '',
+                  style: TextStyle(
+                    color: _NoteEditorScreenState.textGrey,
+                    fontSize: 13,
+                    height: 1.45,
+                  ),
+                ),
                 TextSpan(
                   text: detail,
-                  style: TextStyle(
-                    color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.82),
+                  style: const TextStyle(
+                    color: _NoteEditorScreenState.textGrey,
                     fontSize: 13,
-                    fontWeight: FontWeight.w500,
                     height: 1.45,
                   ),
                 ),
@@ -1292,19 +2158,4 @@ class _FlowLine extends StatelessWidget {
       ],
     );
   }
-}
-
-Widget _buildSectionLabel(String title) {
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Text(
-      title,
-      style: TextStyle(
-        color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.88),
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.0,
-      ),
-    ),
-  );
 }

@@ -28,11 +28,7 @@ class NotesRepository {
 
     final row = await supabaseClient
         .from('notes')
-        .insert({
-          'owner_id': user.id,
-          'title': title,
-          'content': content,
-        })
+        .insert({'owner_id': user.id, 'title': title, 'content': content})
         .select()
         .single();
 
@@ -46,14 +42,15 @@ class NotesRepository {
   }) async {
     final row = await supabaseClient
         .from('notes')
-        .update({
-          'title': title,
-          'content': content,
-        })
+        .update({'title': title, 'content': content})
         .eq('id', id)
         .select()
         .single();
 
     return NoteModel.fromMap(row);
+  }
+
+  Future<void> deleteNote(String id) async {
+    await supabaseClient.from('notes').delete().eq('id', id);
   }
 }

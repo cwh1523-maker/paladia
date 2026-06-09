@@ -31,8 +31,10 @@ Core loop:
 - `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
 - `note_editor_screen.dart` is now evolving into a note-centered workspace with three local modes:
   - `Sources`: current note source summary and future file-ingestion entry point
-  - `Notes`: source-note writing and editing
+  - `Notes`: source-note writing, read mode, edit mode, and note utility actions
   - `Studio`: source-scoped generated outputs and actions
+- The note workspace now includes functional local note actions for rename, duplicate, translate, export as PDF, and delete.
+- Note translation is currently an on-device mobile utility and the Android build baseline is now `minSdk 24`.
 - Generated note maps now open in a dedicated detail screen instead of rendering under the main workspace chrome.
 - Startup/session timing mitigation was added to reduce first-load empty-state issues.
 - Manual testing now suggests cold start and session restore are stable, but the original root cause was not conclusively reproduced.
@@ -113,15 +115,15 @@ Core loop:
 - Step 12 Foundation verification on normal local runtime: completed.
 - Step 13 Duplicate regenerate behavior fix: completed.
 - Step 14 Note workspace flow restructure: completed.
+- Step 15 Note workspace polish and utility actions: completed.
 
 ## Next Direction
 
-1. Polish the new note workspace visually and interaction-wise, especially metadata density, writing-space recovery, and tab-specific hierarchy.
-2. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
-3. Choose one beyond-foundation slice only:
+1. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
+2. Choose one beyond-foundation slice only:
    - `PDF import -> note -> map`, or
    - `map -> quiz generation`
-4. Continue post-foundation polish in scoped batches only.
+3. Continue post-foundation polish in scoped batches only.
 
 ## Deferred Scope
 
