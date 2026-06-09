@@ -10,6 +10,7 @@ import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
+import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/maps/presentation/main_graph_screen.dart';
 import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
 import 'package:nexus/features/maps/presentation/note_detail_graph_screen.dart';
@@ -411,47 +412,13 @@ class _MainMapScreenState extends State<MainMapScreen>
     return positions;
   }
 
-  void _openMap(MapModel map) {
-    final future = _fetchMapCanvasData(map.id);
-    setState(() {
-      _selectedMapId = map.id;
-      _selectedMapTitle = map.title;
-      _mapCanvasFuture = future;
-      _isDashboardOpen = false;
-      _loadedNodeCount = 0;
-      _loadedEdgeCount = 0;
-      _canvasStatus = null;
-    });
-
-    future
-        .then((data) {
-          if (!mounted) return;
-          setState(() {
-            _nodePositions = data.positions;
-            _loadedNodeCount = data.nodes.length;
-            _loadedEdgeCount = data.edges.length;
-            _canvasStatus = data.nodes.isEmpty
-                ? 'Selected map has no generated nodes.'
-                : 'Loaded ${data.nodes.length} nodes and ${data.edges.length} edges.';
-          });
-          _focusCanvasOnPositions(data.positions.values);
-          if (data.nodes.isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('This map has no generated nodes yet.'),
-              ),
-            );
-          }
-        })
-        .catchError((_) {
-          if (!mounted) return;
-          setState(() {
-            _canvasStatus = 'Failed to load selected map.';
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to open selected map.')),
-          );
-        });
+  Future<void> _openMap(MapModel map) async {
+    await Navigator.push(
+      context,
+      _buildWorkspaceRoute(GeneratedMapScreen(map: map)),
+    );
+    if (!mounted) return;
+    _reloadMaps();
   }
 
   void _focusCanvasOnPositions(Iterable<Offset> _) {

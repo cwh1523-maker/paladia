@@ -11,11 +11,12 @@ Nexus is a Flutter-based FYP application for visual sensemaking. It helps a stud
 ## Current Core Flow
 
 1. User signs in with email/password or Google OAuth.
-2. User creates or edits a note.
-3. Flutter sends the note payload and bearer token to the AI backend.
-4. Backend validates the token and note ownership, then returns structured map data.
-5. Flutter persists the generated map, nodes, and edges to Supabase.
-6. User reopens the note graph or generated map from the workspace and dashboard.
+2. User opens a note workspace with `Sources`, `Notes`, and `Studio` tabs.
+3. User writes or edits the source note in the `Notes` tab.
+4. Flutter sends the note payload and bearer token to the AI backend from `Studio`.
+5. Backend validates the token and note ownership, then returns structured map data.
+6. Flutter persists the generated map, nodes, and edges to Supabase.
+7. User reopens generated maps from the note workspace or main workspace, and views them on a dedicated map detail screen.
 
 ## Run
 
@@ -67,5 +68,7 @@ set SUPABASE_ANON_KEY=<fill>
 - Auth flow UI has been polished across sign in, registration, reset password, auth bootstrap, and legal screens.
 - Startup/session restore behavior appears stable in current manual testing, though the original root cause was not conclusively reproduced.
 - Workspace shell has been refined with a clearer drawer/bottom-bar split, in-app reachability indicators, and presentation-only graph/dashboard polish.
+- The note experience is now being reshaped into a source-centered workspace with `Sources`, `Notes`, and `Studio` ownership.
+- Generated maps now open on a dedicated map detail screen instead of competing with the main workspace chrome.
 - Regenerating a map for the same note now replaces the prior generated map for that note instead of accumulating duplicate map rows.
 - The AI integration path is live, but the current generation logic remains MVP-level and should not yet be treated as advanced concept reasoning.

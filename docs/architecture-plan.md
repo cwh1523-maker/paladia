@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-07
+Last updated: 2026-06-09
 
 ## Purpose
 
@@ -29,6 +29,11 @@ Core loop:
   - `MainGraphScreen`: note-title graph from notes stream
   - `NoteDetailGraphScreen`: generated map graph from `maps` + `map_nodes` + `map_edges`
 - `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
+- `note_editor_screen.dart` is now evolving into a note-centered workspace with three local modes:
+  - `Sources`: current note source summary and future file-ingestion entry point
+  - `Notes`: source-note writing and editing
+  - `Studio`: source-scoped generated outputs and actions
+- Generated note maps now open in a dedicated detail screen instead of rendering under the main workspace chrome.
 - Startup/session timing mitigation was added to reduce first-load empty-state issues.
 - Manual testing now suggests cold start and session restore are stable, but the original root cause was not conclusively reproduced.
 - Local foundation verification has now been completed on a normal runtime across:
@@ -59,6 +64,10 @@ Core loop:
    - `maps`
    - `map_nodes`
    - `map_edges`
+5. Generated maps can then be reopened from:
+   - note `Studio` outputs, or
+   - the main workspace dashboard
+6. Reopened maps render on the dedicated generated-map detail screen.
 
 ## Hardening Baseline (Completed)
 
@@ -103,11 +112,12 @@ Core loop:
 - Step 11 Auth and workspace shell polish: completed as presentation-only enhancement.
 - Step 12 Foundation verification on normal local runtime: completed.
 - Step 13 Duplicate regenerate behavior fix: completed.
+- Step 14 Note workspace flow restructure: completed.
 
 ## Next Direction
 
-1. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
-2. Decide whether generated note maps should remain in the current workspace shell or move to a dedicated note-map screen in a later UI pass.
+1. Polish the new note workspace visually and interaction-wise, especially metadata density, writing-space recovery, and tab-specific hierarchy.
+2. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
 3. Choose one beyond-foundation slice only:
    - `PDF import -> note -> map`, or
    - `map -> quiz generation`

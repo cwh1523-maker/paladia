@@ -233,6 +233,19 @@ class MapsRepository {
         .toList();
   }
 
+  Future<List<MapModel>> fetchMapsForNote(String noteId) async {
+    final rows = await supabaseClient
+        .from('maps')
+        .select()
+        .eq('source_note_id', noteId)
+        .order('updated_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapModel.fromMap)
+        .toList();
+  }
+
   Future<void> updatePinned({
     required String mapId,
     required bool isPinned,

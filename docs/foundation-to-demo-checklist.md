@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-07
+Last updated: 2026-06-09
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -56,6 +56,13 @@ Purpose: execute the agreed priority order without scope drift.
   - `flutter doctor -v` completed with Android-ready toolchain status
   - `flutter analyze` returned `No issues found!`
   - `flutter test` passed (`9` tests)
+- Completed source-centered note workspace restructure:
+  - note screen now uses `Sources`, `Notes`, and `Studio` ownership
+  - generated outputs are note-scoped in `Studio`
+  - generated maps now open in a dedicated detail screen instead of under the main workspace chrome
+- Follow-up polish findings from manual review:
+  - note metadata chips are currently duplicated across the screen
+  - the `Notes` tab gives too much vertical space to chrome before the writing area
 - Codex environment note:
   - Flutter runtime checks may still time out inside the Codex sandbox even though they work correctly in the user's normal terminal.
 
@@ -115,6 +122,12 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [x] Verify startup/session fix removes first-load empty graph/dashboard behavior on real runtime.
 - [x] Clean duplicate navigation entry points as the workspace grows.
 - [x] Decide long-term ownership of drawer vs bottom-bar actions.
+- [x] Restructure note flow around `Sources`, `Notes`, and `Studio`.
+- [x] Move generated-map viewing to a dedicated detail screen.
+- [ ] Polish note-workspace density:
+  - remove duplicate metadata tags
+  - recover vertical space for writing on phone screens
+  - reduce note-screen chrome before backend work resumes
 - [ ] Build deferred workspace areas:
   - Search
   - Notifications
