@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-09
+Last updated: 2026-06-10
 
 ## Purpose
 
@@ -34,6 +34,10 @@ Core loop:
   - `Notes`: source-note writing, read mode, edit mode, and note utility actions
   - `Studio`: source-scoped generated outputs and actions
 - The note workspace now includes functional local note actions for rename, duplicate, translate, export as PDF, and delete.
+- The note workspace interaction pass tightened the current UX without changing note/data contracts:
+  - long-note read mode now favors readability over dense chrome
+  - custom rename/delete flows now match the app direction more closely
+  - overflow action-sheet content was shortened and visually rebalanced for phone screens
 - Note translation is currently an on-device mobile utility and the Android build baseline is now `minSdk 24`.
 - Generated note maps now open in a dedicated detail screen instead of rendering under the main workspace chrome.
 - Startup/session timing mitigation was added to reduce first-load empty-state issues.
@@ -116,6 +120,7 @@ Core loop:
 - Step 13 Duplicate regenerate behavior fix: completed.
 - Step 14 Note workspace flow restructure: completed.
 - Step 15 Note workspace polish and utility actions: completed.
+- Step 16 Note workspace interaction refinement: completed.
 
 ## Next Direction
 
@@ -123,11 +128,11 @@ Core loop:
 2. Choose one beyond-foundation slice only:
    - `PDF import -> note -> map`, or
    - `map -> quiz generation`
-3. Continue post-foundation polish in scoped batches only.
+3. Continue post-foundation polish in scoped batches only, with attention on generated-map clarity and source-to-output continuity.
 
 ## Deferred Scope
 
-- PDF/presentation export.
+- Rich export beyond the current note PDF flow.
 - Sharing/collaboration.
 - Rich text or markdown editing.
 - Offline editing.

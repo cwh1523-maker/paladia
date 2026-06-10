@@ -59,18 +59,82 @@ set SUPABASE_ANON_KEY=<fill>
 - Google OAuth and profile persistence behavior: [`docs/google-auth-profile-setup.md`](C:/Users/User/StudioProjects/Nexus/docs/google-auth-profile-setup.md)
 - Database rollout notes: [`docs/database-apply-checklist.md`](C:/Users/User/StudioProjects/Nexus/docs/database-apply-checklist.md)
 
-## Current Status
+## Project Snapshot
 
-- Core auth, notes, graph persistence, and map rendering are implemented.
-- Profile flow is backed by Supabase and supports Google OAuth.
-- Foundation verification on a normal local runtime has been completed across happy-path, negative auth, negative ownership, and partial-write-failure scenarios.
-- Local verification now also includes a clean `flutter analyze` run and a passing `flutter test` suite (`9` tests passed).
-- Auth flow UI has been polished across sign in, registration, reset password, auth bootstrap, and legal screens.
-- Startup/session restore behavior appears stable in current manual testing, though the original root cause was not conclusively reproduced.
-- Workspace shell has been refined with a clearer drawer/bottom-bar split, in-app reachability indicators, and presentation-only graph/dashboard polish.
-- The note experience now uses a source-centered workspace with `Sources`, `Notes`, and `Studio` ownership.
-- The note workspace now includes a lighter bottom bar, read-vs-edit mode, and functional note actions for rename, duplicate, translate, export as PDF, and delete.
-- Generated maps now open on a dedicated map detail screen instead of competing with the main workspace chrome.
-- Regenerating a map for the same note now replaces the prior generated map for that note instead of accumulating duplicate map rows.
-- The AI integration path is live, but the current generation logic remains MVP-level and should not yet be treated as advanced concept reasoning.
-- Local note translation currently targets Android/iOS and the current mobile build baseline is now `minSdk 24`.
+### Completed Work
+
+- Core loop is implemented and verified locally: auth -> note create/edit -> AI map generation -> Supabase persistence -> map reopen from workspace.
+- Foundation verification is complete across happy path, negative auth, negative ownership, and partial-write rollback scenarios.
+- Local tooling verification is clean: `flutter analyze` passes and `flutter test` passes (`9` tests).
+- Google OAuth, profile persistence, auth bootstrap, and recovery-session cleanup are working.
+- Workspace shell and auth flow UI have been polished without changing the core data contracts.
+- Note workspace now uses `Sources`, `Notes`, and `Studio`, with read/edit mode, refined note actions, translation, PDF export, and dedicated generated-map viewing.
+- Re-generating a map for the same note now replaces the previous generated map instead of creating duplicates.
+
+### Current Architecture State
+
+- Feature-first Flutter structure remains intact: `lib/app`, `lib/core`, `lib/features`, `lib/shared`.
+- Supabase is the source of truth for auth and persisted app data.
+- `profiles` is the editable profile source of truth; provider metadata is only for seed/backfill.
+- AI backend remains validation + generation only.
+- Flutter persists `maps`, `map_nodes`, and `map_edges`.
+- `main_map_screen.dart` still orchestrates the main workspace; note-generated maps open on a dedicated detail screen.
+- Current graph direction is still dot-first visuals with zoom-conditional labels.
+
+### Important Constraints
+
+- Keep scope realistic for the FYP; avoid broad rewrites or architecture migration.
+- Preserve `--dart-define` runtime config.
+- Keep Supabase stream filtering/sorting client-side where chained `.stream(...)` filtering is unsupported.
+- Preserve current node-map identity and existing graph/backend flow.
+- Prefer scoped feature batches over parallel expansion.
+- `.codex/` should remain uncommitted.
+- Local note translation currently targets Android/iOS and the Android baseline is now `minSdk 24`.
+
+### Impacted Files
+
+- Core docs:
+  - `README.md`
+  - `docs/architecture-plan.md`
+  - `docs/foundation-to-demo-checklist.md`
+  - `backend/README.md`
+  - `AGENT.md`
+- Auth/presentation:
+  - `lib/app/app_theme.dart`
+  - `lib/features/auth/presentation/auth_gate.dart`
+  - `lib/features/auth/presentation/auth_screen.dart`
+  - `lib/features/auth/presentation/forgot_password_screen.dart`
+  - `lib/features/auth/presentation/legal_document_screen.dart`
+- Workspace/graph:
+  - `lib/features/maps/presentation/main_map_screen.dart`
+  - `lib/features/maps/presentation/main_graph_screen.dart`
+  - `lib/features/maps/presentation/note_detail_graph_screen.dart`
+  - `lib/features/maps/presentation/generated_map_screen.dart`
+- Notes/data:
+  - `lib/features/notes/presentation/note_editor_screen.dart`
+  - `lib/features/notes/data/notes_repository.dart`
+  - `lib/features/notes/data/note_translation_service.dart`
+  - `lib/features/notes/data/note_pdf_export_service.dart`
+- Map persistence/backend:
+  - `lib/features/maps/data/maps_repository.dart`
+  - `backend/app/server.py`
+  - `backend/tests/test_server.py`
+- Dependency/config:
+  - `pubspec.yaml`
+  - `pubspec.lock`
+  - `android/app/build.gradle.kts`
+
+### Next Recommended Steps
+
+- Do a final real-device pass on the refined note workspace:
+  - rename/delete dialog feel
+  - translate first-run model download flow
+  - PDF export handoff
+  - long pasted text in read mode
+- Then choose one beyond-foundation slice only:
+  - `PDF import -> note -> map`, or
+  - `map -> quiz generation`
+- Add or finish evidence/reason presentation for generated map clarity.
+- Keep using the verification gate after meaningful changes:
+  - `flutter analyze`
+  - `flutter test`

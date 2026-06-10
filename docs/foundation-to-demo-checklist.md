@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-09
+Last updated: 2026-06-10
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -65,6 +65,11 @@ Purpose: execute the agreed priority order without scope drift.
   - the `Notes` tab now supports read mode and edit mode to reduce accidental touches
   - overflow note actions now support rename, duplicate, translate, export as PDF, and delete
   - local note translation currently targets Android/iOS and raised the Android baseline to `minSdk 24`
+- Completed note workspace interaction refinement batch:
+  - long-note layout now preserves more reading space near the top of the note card
+  - custom rename and delete dialogs now better match the app styling direction
+  - overflow action-sheet labels were shortened and rebalanced for cleaner phone presentation
+  - duplicate/translate continuity was tightened so follow-up actions feel less disconnected
 - Codex environment note:
   - Flutter runtime checks may still time out inside the Codex sandbox even though they work correctly in the user's normal terminal.
 
