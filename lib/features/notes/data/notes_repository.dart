@@ -20,6 +20,7 @@ class NotesRepository {
   Future<NoteModel> createNote({
     required String title,
     required String content,
+    String? category,
   }) async {
     final user = supabaseClient.auth.currentUser;
     if (user == null) {
@@ -28,7 +29,12 @@ class NotesRepository {
 
     final row = await supabaseClient
         .from('notes')
-        .insert({'owner_id': user.id, 'title': title, 'content': content})
+        .insert({
+          'owner_id': user.id,
+          'title': title,
+          'content': content,
+          'category': category,
+        })
         .select()
         .single();
 
@@ -39,10 +45,11 @@ class NotesRepository {
     required String id,
     required String title,
     required String content,
+    String? category,
   }) async {
     final row = await supabaseClient
         .from('notes')
-        .update({'title': title, 'content': content})
+        .update({'title': title, 'content': content, 'category': category})
         .eq('id', id)
         .select()
         .single();
@@ -51,6 +58,9 @@ class NotesRepository {
   }
 
   Future<void> deleteNote(String id) async {
-    await supabaseClient.from('notes').delete().eq('id', id);
+    await supabaseClient
+        .from('notes')
+        .update({'archived_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', id);
   }
 }

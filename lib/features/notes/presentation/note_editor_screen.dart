@@ -6,10 +6,15 @@ import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
+import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
 import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 
 enum _NoteWorkspaceTab { sources, notes, studio }
+
+enum _EditorExitAction { cancel, discard, save }
+
+enum _ImportedPdfMergeMode { replace, append }
 
 class NoteEditorScreen extends StatefulWidget {
   const NoteEditorScreen({super.key, this.note, this.arrivalMessage});
@@ -22,6 +27,7 @@ class NoteEditorScreen extends StatefulWidget {
 }
 
 class _NoteEditorScreenState extends State<NoteEditorScreen> {
+  static const String _pdfCategoryPrefix = 'PDF: ';
   static const Color darkCanvas = Color(0xFF1A1918);
   static const Color darkPanel = Color(0xFF1F1F22);
   static const Color darkPanelRaised = Color(0xFF26262B);
@@ -34,6 +40,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _aiMapRepository = const AiMapRepository();
   final _translationService = NoteTranslationService();
   final _pdfExportService = const NotePdfExportService();
+  final _pdfImportService = const NotePdfImportService();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
   final ValueNotifier<_BusyOverlayState?> _busyOverlayNotifier =
@@ -43,24 +50,52 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Future<List<MapModel>>? _noteMapsFuture;
   String _savedTitle = '';
   String _savedContent = '';
+  String? _savedCategory;
+  String? _draftCategory;
+  int? _latestImportedPdfPageCount;
   bool _isSaving = false;
   bool _isGeneratingMap = false;
   bool _isDeletingNote = false;
   bool _isTranslating = false;
   bool _isExportingPdf = false;
+  bool _isImportingPdf = false;
+  bool _isExitPromptOpen = false;
   bool _isReadMode = false;
   _NoteWorkspaceTab _currentTab = _NoteWorkspaceTab.notes;
 
   bool get _hasSavedWorkspace => _currentNote != null;
   bool get _hasUnsavedChanges {
     return _titleController.text.trim() != _savedTitle ||
-        _contentController.text.trim() != _savedContent;
+        _contentController.text.trim() != _savedContent ||
+        _normalizedCategory(_draftCategory) !=
+            _normalizedCategory(_savedCategory);
+  }
+
+  bool get _isAnyBlockingAction {
+    return _isSaving ||
+        _isGeneratingMap ||
+        _isDeletingNote ||
+        _isTranslating ||
+        _isExportingPdf ||
+        _isImportingPdf ||
+        _busyOverlayNotifier.value != null;
   }
 
   String get _displayTitle {
     final title = _titleController.text.trim();
     return title.isEmpty ? 'Untitled Notebook' : title;
   }
+
+  String? get _activePdfSourceLabel {
+    final category = _normalizedCategory(_draftCategory);
+    if (category == null || !category.startsWith(_pdfCategoryPrefix)) {
+      return null;
+    }
+    final sourceLabel = category.substring(_pdfCategoryPrefix.length).trim();
+    return sourceLabel.isEmpty ? null : sourceLabel;
+  }
+
+  bool get _hasImportedPdfSource => _activePdfSourceLabel != null;
 
   int get _wordCount {
     final text = _contentController.text.trim();
@@ -83,7 +118,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       case _NoteWorkspaceTab.sources:
         return <String>[
           _hasSavedWorkspace ? 'Saved workspace' : 'Draft workspace',
-          'Text source',
+          _hasImportedPdfSource ? 'PDF source' : 'Text source',
           '$_wordCount words',
         ];
       case _NoteWorkspaceTab.notes:
@@ -115,6 +150,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _contentController.text = note.content;
       _savedTitle = note.title.trim();
       _savedContent = note.content.trim();
+      _savedCategory = note.category?.trim();
+      _draftCategory = _savedCategory;
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
     }
 
@@ -162,6 +199,17 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String? _normalizedCategory(String? input) {
+    final trimmed = input?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  String _titleFromPdfName(String fileName) {
+    final dotIndex = fileName.lastIndexOf('.');
+    final rawTitle = dotIndex > 0 ? fileName.substring(0, dotIndex) : fileName;
+    return rawTitle.trim().isEmpty ? 'Imported PDF Note' : rawTitle.trim();
   }
 
   Future<T> _runWithBusyOverlay<T>({
@@ -277,8 +325,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               id: _currentNote!.id,
               title: title,
               content: content,
+              category: _normalizedCategory(_draftCategory),
             )
-          : await _notesRepository.createNote(title: title, content: content);
+          : await _notesRepository.createNote(
+              title: title,
+              content: content,
+              category: _normalizedCategory(_draftCategory),
+            );
 
       if (!mounted) return false;
 
@@ -286,6 +339,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _currentNote = savedNote;
         _savedTitle = savedNote.title.trim();
         _savedContent = savedNote.content.trim();
+        _savedCategory = savedNote.category?.trim();
+        _draftCategory = _savedCategory;
         _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
       });
 
@@ -482,10 +537,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         icon: Icons.delete_outline_rounded,
                         iconColor: const Color(0xFFFF8A8A),
                         title: _hasSavedWorkspace
-                            ? 'Delete note'
+                            ? 'Hide note'
                             : 'Discard draft',
                         subtitle: _hasSavedWorkspace
-                            ? 'Maps stay in workspace.'
+                            ? 'Remove it from My Notes.'
                             : 'Drop unsaved text.',
                         onTap: _isDeletingNote
                             ? null
@@ -618,6 +673,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       final duplicate = await _notesRepository.createNote(
         title: title.isEmpty ? 'Untitled Notebook Copy' : '$title Copy',
         content: content,
+        category: _normalizedCategory(_draftCategory),
       );
       if (!mounted) return;
       await Navigator.push(
@@ -632,6 +688,206 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
   }
 
+  Future<void> _attemptCloseEditor() async {
+    if (!mounted) return;
+
+    if (_isAnyBlockingAction) {
+      _showMessage('Wait for the current action to finish first.');
+      return;
+    }
+
+    if (!_hasUnsavedChanges) {
+      Navigator.pop(context);
+      return;
+    }
+
+    if (_isExitPromptOpen) {
+      return;
+    }
+
+    _isExitPromptOpen = true;
+    final action = await showDialog<_EditorExitAction>(
+      context: context,
+      builder: (dialogContext) {
+        return _ActionDialog(
+          icon: Icons.exit_to_app_rounded,
+          accentColor: softGold,
+          title: 'Leave this note?',
+          content: Text(
+            'You have unsaved changes in this workspace. Save before leaving, or discard the draft changes.',
+            style: TextStyle(
+              color: textGrey.withValues(alpha: 0.88),
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            _DialogButtonSpec(
+              label: 'Cancel',
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _EditorExitAction.cancel),
+            ),
+            _DialogButtonSpec(
+              label: 'Discard',
+              isDestructive: true,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _EditorExitAction.discard),
+            ),
+            _DialogButtonSpec(
+              label: 'Save',
+              isPrimary: true,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _EditorExitAction.save),
+            ),
+          ],
+        );
+      },
+    );
+    _isExitPromptOpen = false;
+
+    if (!mounted || action == null || action == _EditorExitAction.cancel) {
+      return;
+    }
+
+    if (action == _EditorExitAction.discard) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final saved = await _saveNote(showFeedback: false);
+    if (!mounted || !saved) return;
+    Navigator.pop(context);
+  }
+
+  Future<void> _importPdfSource() async {
+    if (!isNotePdfImportSupportedPlatform()) {
+      _showMessage('PDF import currently works on Android and iOS only.');
+      return;
+    }
+
+    if (_isImportingPdf) {
+      _showMessage('PDF import is already in progress.');
+      return;
+    }
+
+    setState(() {
+      _isImportingPdf = true;
+    });
+
+    NotePdfImportResult? imported;
+    try {
+      imported = await _runWithBusyOverlay<NotePdfImportResult?>(
+        title: 'Importing PDF',
+        initialMessage: 'Choose a PDF source to bring into this note...',
+        action: (updateMessage) async {
+          return _pdfImportService.importFromPicker(onProgress: updateMessage);
+        },
+      );
+    } on NotePdfImportException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to import the PDF source.');
+      return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isImportingPdf = false;
+        });
+      }
+    }
+
+    if (!mounted || imported == null) return;
+
+    final mergeMode = await showDialog<_ImportedPdfMergeMode>(
+      context: context,
+      builder: (dialogContext) {
+        return _ActionDialog(
+          icon: Icons.picture_as_pdf_outlined,
+          accentColor: softGold,
+          title: 'Use imported PDF text',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                imported!.fileName,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${imported.pageCount} pages | ${imported.wordCount} extracted words',
+                style: TextStyle(
+                  color: textGrey.withValues(alpha: 0.82),
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Replace the current note text or append this PDF below the existing draft.',
+                style: TextStyle(
+                  color: textGrey.withValues(alpha: 0.88),
+                  fontSize: 14,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            _DialogButtonSpec(
+              label: 'Cancel',
+              onPressed: () => Navigator.pop(dialogContext),
+            ),
+            _DialogButtonSpec(
+              label: 'Replace',
+              isPrimary: true,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportedPdfMergeMode.replace),
+            ),
+            _DialogButtonSpec(
+              label: 'Append',
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportedPdfMergeMode.append),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted || mergeMode == null) return;
+
+    final nextContent = mergeMode == _ImportedPdfMergeMode.replace
+        ? imported.extractedText
+        : [
+            _contentController.text.trim(),
+            imported.extractedText,
+          ].where((segment) => segment.isNotEmpty).join('\n\n');
+
+    setState(() {
+      if (_titleController.text.trim().isEmpty) {
+        _titleController.text = _titleFromPdfName(imported!.fileName);
+      }
+      _contentController.text = nextContent;
+      _contentController.selection = TextSelection.collapsed(
+        offset: _contentController.text.length,
+      );
+      _draftCategory = '$_pdfCategoryPrefix${imported!.fileName}';
+      _latestImportedPdfPageCount = imported.pageCount;
+      _currentTab = _NoteWorkspaceTab.notes;
+      _isReadMode = false;
+    });
+
+    _showMessage(
+      'PDF text imported into this note draft. Save to keep it linked.',
+    );
+  }
+
   Future<void> _confirmDeleteNote() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -639,10 +895,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         return _ActionDialog(
           icon: Icons.delete_outline_rounded,
           accentColor: const Color(0xFFFF8A8A),
-          title: _hasSavedWorkspace ? 'Delete note?' : 'Discard draft?',
+          title: _hasSavedWorkspace ? 'Hide note?' : 'Discard draft?',
           content: Text(
             _hasSavedWorkspace
-                ? 'Maps stay in the workspace, but this note link will be removed.'
+                ? 'This note will be hidden from My Notes. Linked maps stay in the workspace.'
                 : 'This closes the draft and removes its unsaved text.',
             style: TextStyle(
               color: textGrey.withValues(alpha: 0.88),
@@ -968,6 +1224,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           final createdNote = await _notesRepository.createNote(
             title: translatedTitle,
             content: result.translatedContent,
+            category: _normalizedCategory(_draftCategory),
           );
           return createdNote;
         },
@@ -1080,11 +1337,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         children: [
           _buildSectionLabel('Active Source'),
           _InfoCard(
-            icon: Icons.description_outlined,
-            iconTint: primaryPurple,
-            title: _displayTitle,
-            subtitle:
-                'Your written note is the live study source for Studio generation today.',
+            icon: _hasImportedPdfSource
+                ? Icons.picture_as_pdf_outlined
+                : Icons.description_outlined,
+            iconTint: _hasImportedPdfSource ? softGold : primaryPurple,
+            title: _hasImportedPdfSource
+                ? _activePdfSourceLabel!
+                : _displayTitle,
+            subtitle: _hasImportedPdfSource
+                ? 'This imported PDF currently feeds the note draft that Studio will use after the next save.'
+                : 'Your written note is the live study source for Studio generation today.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1097,7 +1359,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           ? 'Saved workspace'
                           : 'Draft workspace',
                     ),
-                    _MetaChip(label: 'Text note'),
+                    _MetaChip(
+                      label: _hasImportedPdfSource ? 'PDF source' : 'Text note',
+                    ),
+                    if (_latestImportedPdfPageCount != null)
+                      _MetaChip(label: '${_latestImportedPdfPageCount!} pages'),
                     _MetaChip(label: '$_wordCount words'),
                   ],
                 ),
@@ -1118,11 +1384,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           const SizedBox(height: 18),
           _buildSectionLabel('Attached Files'),
           _InfoCard(
-            icon: Icons.upload_file_outlined,
+            icon: _hasImportedPdfSource
+                ? Icons.picture_as_pdf_outlined
+                : Icons.upload_file_outlined,
             iconTint: softGold,
-            title: 'File uploads come next',
-            subtitle:
-                'PDFs, slides, case files, and other sources will live here later without changing your Studio flow.',
+            title: _hasImportedPdfSource ? 'Imported PDF ready' : 'Import PDF',
+            subtitle: _hasImportedPdfSource
+                ? 'Review the extracted text in Notes, then save so Studio can generate from the updated source.'
+                : 'Bring a study PDF into this workspace, then refine the extracted text before generating a map.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1134,14 +1403,72 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: Colors.white10),
                   ),
-                  child: const Text(
-                    'No uploaded files yet. For now, keep building and testing the note-based source flow first.',
-                    style: TextStyle(
+                  child: Text(
+                    _hasImportedPdfSource
+                        ? 'Current source: ${_activePdfSourceLabel!}. Use Replace to swap the note with a new PDF extraction or append another source below the existing content.'
+                        : 'Pick a PDF to extract readable text into this note. The note remains editable so the imported source does not lock your writing flow.',
+                    style: const TextStyle(
                       color: textGrey,
                       fontSize: 13,
                       height: 1.45,
                     ),
                   ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: _isImportingPdf ? null : _importPdfSource,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryPurple,
+                        foregroundColor: darkCanvas,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: _isImportingPdf
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: darkCanvas,
+                              ),
+                            )
+                          : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                      label: Text(
+                        _hasImportedPdfSource
+                            ? 'Import another PDF'
+                            : 'Import PDF',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (_hasImportedPdfSource)
+                      OutlinedButton(
+                        onPressed: () => _switchTab(_NoteWorkspaceTab.notes),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        child: const Text(
+                          'Review in Notes',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -1343,6 +1670,33 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_hasImportedPdfSource) ...[
+                _buildSectionLabel('Active Source'),
+                _InfoCard(
+                  icon: Icons.picture_as_pdf_outlined,
+                  iconTint: softGold,
+                  title: _activePdfSourceLabel!,
+                  subtitle:
+                      'Studio generation will use the latest saved note text derived from this imported PDF source.',
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      const _MetaChip(label: 'PDF source'),
+                      if (_latestImportedPdfPageCount != null)
+                        _MetaChip(
+                          label: '${_latestImportedPdfPageCount!} pages',
+                        ),
+                      _MetaChip(
+                        label: _hasUnsavedChanges
+                            ? 'Save before generate'
+                            : 'Ready for generate',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
               _buildSectionLabel('Generate'),
               _StudioActionCard(
                 icon: Icons.account_tree_rounded,
@@ -1498,169 +1852,180 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final compactWritingChrome =
         keyboardOpen && _currentTab == _NoteWorkspaceTab.notes && !_isReadMode;
 
-    return Scaffold(
-      backgroundColor: darkCanvas,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Row(
-                children: [
-                  _HeaderIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (!compactWritingChrome &&
-                            _currentTab != _NoteWorkspaceTab.notes) ...[
-                          const SizedBox(height: 2),
+    return PopScope(
+      canPop: !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        await _attemptCloseEditor();
+      },
+      child: Scaffold(
+        backgroundColor: darkCanvas,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Row(
+                  children: [
+                    _HeaderIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      onPressed: _attemptCloseEditor,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            _currentTab == _NoteWorkspaceTab.sources
-                                ? 'Source material'
-                                : 'Studio outputs',
+                            _displayTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: textGrey.withValues(alpha: 0.82),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
+                          if (!compactWritingChrome &&
+                              _currentTab != _NoteWorkspaceTab.notes) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              _currentTab == _NoteWorkspaceTab.sources
+                                  ? 'Source material'
+                                  : 'Studio outputs',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: textGrey.withValues(alpha: 0.82),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  _HeaderIconButton(
-                    icon: Icons.more_horiz_rounded,
-                    onPressed: _showNoteActions,
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: _isSaving || !_hasUnsavedChanges
-                        ? null
-                        : () => _saveNote(),
-                    style: TextButton.styleFrom(
-                      backgroundColor: _hasUnsavedChanges
-                          ? primaryPurple.withValues(alpha: 0.14)
-                          : Colors.white.withValues(alpha: 0.04),
-                      foregroundColor: _hasUnsavedChanges
-                          ? primaryPurple
-                          : textGrey.withValues(alpha: 0.72),
-                      disabledBackgroundColor: Colors.white.withValues(
-                        alpha: 0.04,
-                      ),
-                      disabledForegroundColor: textGrey.withValues(alpha: 0.72),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    child: _isSaving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: primaryPurple,
+                    const SizedBox(width: 10),
+                    _HeaderIconButton(
+                      icon: Icons.more_horiz_rounded,
+                      onPressed: _showNoteActions,
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _isSaving || !_hasUnsavedChanges
+                          ? null
+                          : () => _saveNote(),
+                      style: TextButton.styleFrom(
+                        backgroundColor: _hasUnsavedChanges
+                            ? primaryPurple.withValues(alpha: 0.14)
+                            : Colors.white.withValues(alpha: 0.04),
+                        foregroundColor: _hasUnsavedChanges
+                            ? primaryPurple
+                            : textGrey.withValues(alpha: 0.72),
+                        disabledBackgroundColor: Colors.white.withValues(
+                          alpha: 0.04,
+                        ),
+                        disabledForegroundColor: textGrey.withValues(
+                          alpha: 0.72,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: _isSaving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: primaryPurple,
+                              ),
+                            )
+                          : Text(
+                              _hasUnsavedChanges ? 'Save' : 'Saved',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          )
-                        : Text(
-                            _hasUnsavedChanges ? 'Save' : 'Saved',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!compactWritingChrome) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: _ContextMetaRow(labels: _topMetaLabels()),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: _buildBody(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              12,
+              compactWritingChrome ? 4 : 6,
+              12,
+              compactWritingChrome ? 8 : 10,
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: darkPanelRaised,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    blurRadius: compactWritingChrome ? 10 : 12,
+                    offset: const Offset(0, 8),
                   ),
                 ],
               ),
-            ),
-            if (!compactWritingChrome) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                child: _ContextMetaRow(labels: _topMetaLabels()),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _TabButton(
+                      icon: Icons.folder_open_outlined,
+                      label: 'Sources',
+                      isSelected: _currentTab == _NoteWorkspaceTab.sources,
+                      onTap: () => _switchTab(_NoteWorkspaceTab.sources),
+                    ),
+                  ),
+                  Expanded(
+                    child: _TabButton(
+                      icon: Icons.edit_note_rounded,
+                      label: 'Notes',
+                      isSelected: _currentTab == _NoteWorkspaceTab.notes,
+                      onTap: () => _switchTab(_NoteWorkspaceTab.notes),
+                    ),
+                  ),
+                  Expanded(
+                    child: _TabButton(
+                      icon: Icons.auto_awesome_outlined,
+                      label: 'Studio',
+                      isSelected: _currentTab == _NoteWorkspaceTab.studio,
+                      onTap: () => _switchTab(_NoteWorkspaceTab.studio),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-            ],
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: _buildBody(),
-              ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            12,
-            compactWritingChrome ? 4 : 6,
-            12,
-            compactWritingChrome ? 8 : 10,
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: darkPanelRaised,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white10),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  blurRadius: compactWritingChrome ? 10 : 12,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _TabButton(
-                    icon: Icons.folder_open_outlined,
-                    label: 'Sources',
-                    isSelected: _currentTab == _NoteWorkspaceTab.sources,
-                    onTap: () => _switchTab(_NoteWorkspaceTab.sources),
-                  ),
-                ),
-                Expanded(
-                  child: _TabButton(
-                    icon: Icons.edit_note_rounded,
-                    label: 'Notes',
-                    isSelected: _currentTab == _NoteWorkspaceTab.notes,
-                    onTap: () => _switchTab(_NoteWorkspaceTab.notes),
-                  ),
-                ),
-                Expanded(
-                  child: _TabButton(
-                    icon: Icons.auto_awesome_outlined,
-                    label: 'Studio',
-                    isSelected: _currentTab == _NoteWorkspaceTab.studio,
-                    onTap: () => _switchTab(_NoteWorkspaceTab.studio),
-                  ),
-                ),
-              ],
             ),
           ),
         ),

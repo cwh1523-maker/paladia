@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
@@ -52,7 +52,14 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text('My Notes', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+        title: const Text(
+          'My Notes',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         centerTitle: false,
         actions: [
           IconButton(
@@ -62,16 +69,36 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
           PopupMenuButton<String>(
             icon: const Icon(Icons.filter_list, color: Colors.white),
             color: darkPanel,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             onSelected: (value) {
               setState(() {
                 _currentSort = value;
               });
             },
             itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-              const PopupMenuItem<String>(value: 'Last Edited', child: Text('Last Edited', style: TextStyle(color: Colors.white))),
-              const PopupMenuItem<String>(value: 'Date Created', child: Text('Date Created', style: TextStyle(color: Colors.white))),
-              const PopupMenuItem<String>(value: 'Alphabetical (A-Z)', child: Text('Alphabetical (A-Z)', style: TextStyle(color: Colors.white))),
+              const PopupMenuItem<String>(
+                value: 'Last Edited',
+                child: Text(
+                  'Last Edited',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'Date Created',
+                child: Text(
+                  'Date Created',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'Alphabetical (A-Z)',
+                child: Text(
+                  'Alphabetical (A-Z)',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
             ],
           ),
           const SizedBox(width: 8),
@@ -84,8 +111,17 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
-                child: Text('Sorted by: $_currentSort', style: TextStyle(color: textGrey.withValues(alpha: 0.6), fontSize: 12)),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 8.0,
+                  horizontal: 8.0,
+                ),
+                child: Text(
+                  'Sorted by: $_currentSort',
+                  style: TextStyle(
+                    color: textGrey.withValues(alpha: 0.6),
+                    fontSize: 12,
+                  ),
+                ),
               ),
               Expanded(
                 child: FutureBuilder<List<NoteModel>>(
@@ -141,7 +177,9 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
       return sorted;
     }
     if (_currentSort == 'Alphabetical (A-Z)') {
-      sorted.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      sorted.sort(
+        (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+      );
       return sorted;
     }
     sorted.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -165,6 +203,18 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
     ];
     final date = input.toLocal();
     return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  String _formatCategoryLabel(String? category) {
+    final value = category?.trim();
+    if (value == null || value.isEmpty) {
+      return 'Uncategorized';
+    }
+    if (value.startsWith('PDF: ')) {
+      final fileName = value.substring(5).trim();
+      return fileName.isEmpty ? 'PDF source' : 'PDF | $fileName';
+    }
+    return value;
   }
 
   Widget _buildNoteCard(NoteModel note) {
@@ -217,29 +267,50 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                 children: [
                   Text(
                     note.title,
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      Text(
-                        note.category ?? 'Uncategorized',
-                        style: TextStyle(color: primaryPurple.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.w500),
+                      Flexible(
+                        child: Text(
+                          _formatCategoryLabel(note.category),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: primaryPurple.withValues(alpha: 0.8),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
+                      const SizedBox(width: 4),
                       Text(
                         ' • ${_formatDate(note.updatedAt)}',
-                        style: TextStyle(color: textGrey.withValues(alpha: 0.5), fontSize: 12),
+                        style: TextStyle(
+                          color: textGrey.withValues(alpha: 0.5),
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
-            if (note.isPinned) const Icon(Icons.push_pin_rounded, color: primaryPurple, size: 20),
+            if (note.isPinned)
+              const Icon(
+                Icons.push_pin_rounded,
+                color: primaryPurple,
+                size: 20,
+              ),
           ],
         ),
       ),
     );
   }
 }
-
