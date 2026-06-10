@@ -184,7 +184,9 @@ class NoteTranslationService {
     required String title,
     required String content,
     required NoteTranslationOption target,
+    void Function(String message)? onProgress,
   }) async {
+    onProgress?.call('Checking the note language...');
     final combined = <String>[
       if (title.trim().isNotEmpty) title.trim(),
       if (content.trim().isNotEmpty) content.trim(),
@@ -202,11 +204,15 @@ class NoteTranslationService {
       title,
       sourceLanguage: sourceLanguage,
       target: target,
+      onProgress: onProgress,
+      progressLabel: 'Translating note title...',
     );
     final translatedContent = await _translateSegment(
       content,
       sourceLanguage: sourceLanguage,
       target: target,
+      onProgress: onProgress,
+      progressLabel: 'Translating note content...',
     );
 
     return NoteTranslationResult(
@@ -221,6 +227,8 @@ class NoteTranslationService {
     String text, {
     required TranslateLanguage sourceLanguage,
     required NoteTranslationOption target,
+    required String progressLabel,
+    void Function(String message)? onProgress,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
@@ -233,10 +241,16 @@ class NoteTranslationService {
         text,
         sourceLanguage: sourceLanguage,
         targetLanguage: target.baseLanguage,
+        onProgress: onProgress,
+        progressLabel: progressLabel,
       );
     }
 
-    output = await _postProcessTranslation(output, target: target);
+    output = await _postProcessTranslation(
+      output,
+      target: target,
+      onProgress: onProgress,
+    );
     return output;
   }
 
@@ -244,12 +258,15 @@ class NoteTranslationService {
     String text, {
     required TranslateLanguage sourceLanguage,
     required TranslateLanguage targetLanguage,
+    required String progressLabel,
+    void Function(String message)? onProgress,
   }) async {
     final sourceCode = sourceLanguage.bcpCode;
     final targetCode = targetLanguage.bcpCode;
 
     final sourceReady = await _modelManager.isModelDownloaded(sourceCode);
     if (!sourceReady) {
+      onProgress?.call('Preparing the source language model...');
       final downloaded = await _modelManager.downloadModel(sourceCode);
       if (!downloaded) {
         throw const NoteTranslationException(
@@ -260,6 +277,7 @@ class NoteTranslationService {
 
     final targetReady = await _modelManager.isModelDownloaded(targetCode);
     if (!targetReady) {
+      onProgress?.call('Downloading the target language model...');
       final downloaded = await _modelManager.downloadModel(targetCode);
       if (!downloaded) {
         throw const NoteTranslationException(
@@ -274,6 +292,7 @@ class NoteTranslationService {
     );
 
     try {
+      onProgress?.call(progressLabel);
       return await translator.translateText(text);
     } finally {
       translator.close();
@@ -283,15 +302,20 @@ class NoteTranslationService {
   Future<String> _postProcessTranslation(
     String text, {
     required NoteTranslationOption target,
+    void Function(String message)? onProgress,
   }) async {
     switch (target.language) {
       case NoteTranslationLanguage.chineseSimplified:
+        onProgress?.call('Applying Simplified Chinese cleanup...');
         return ChineseConverter.convert(text, T2S());
       case NoteTranslationLanguage.chineseTraditional:
+        onProgress?.call('Applying Traditional Chinese cleanup...');
         return ChineseConverter.convert(text, S2TW());
       case NoteTranslationLanguage.englishUs:
+        onProgress?.call('Adjusting the English variant...');
         return _applyEnglishVariant(text, toUk: false);
       case NoteTranslationLanguage.englishUk:
+        onProgress?.call('Adjusting the English variant...');
         return _applyEnglishVariant(text, toUk: true);
       case NoteTranslationLanguage.bahasaMalaysia:
       case NoteTranslationLanguage.japanese:

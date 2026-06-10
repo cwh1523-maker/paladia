@@ -8,7 +8,9 @@ class NotePdfExportService {
   Future<void> exportNote({
     required String title,
     required String content,
+    void Function(String message)? onProgress,
   }) async {
+    onProgress?.call('Loading export fonts...');
     final text = content.trim().isEmpty
         ? 'No note content yet.'
         : content.trim();
@@ -23,6 +25,7 @@ class NotePdfExportService {
       subject: 'Study note export',
     );
 
+    onProgress?.call('Building the PDF pages...');
     document.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -80,6 +83,7 @@ class NotePdfExportService {
     );
 
     final bytes = await document.save();
+    onProgress?.call('Opening the system export dialog...');
     await Printing.layoutPdf(
       name: '${_slugify(displayTitle)}.pdf',
       onLayout: (_) async => bytes,
