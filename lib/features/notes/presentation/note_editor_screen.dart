@@ -3318,7 +3318,7 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Enter a page number between 1 and ${widget.pages.length}.',
+                'Enter a page number between 1 and ${widget.pages.length}. ${widget.readablePageCount} readable pages were extracted from this source.',
                 style: TextStyle(
                   color: _NoteEditorScreenState.textGrey.withValues(
                     alpha: 0.88,
@@ -3421,8 +3421,11 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final stageColor = const Color(0xFF211F1C);
-    final folioColor = const Color(0xFF181717);
+    final readerStage = const Color(0xFF171513);
+    final documentSurface = const Color(0xFF1D1A17);
+    final documentBorder = _NoteEditorScreenState.softGold.withValues(
+      alpha: 0.12,
+    );
     final text = _currentPage.text.trim();
     final displayText = text.isEmpty
         ? 'This page does not contain readable extracted text.'
@@ -3439,7 +3442,7 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
         bottomNavigationBar: SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
             decoration: BoxDecoration(
               color: const Color(0xFF171615),
               border: Border(
@@ -3488,62 +3491,65 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () => _close(action: _SourceReaderAction.append),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _NoteEditorScreenState.primaryPurple,
-                      foregroundColor: _NoteEditorScreenState.darkCanvas,
-                      minimumSize: const Size.fromHeight(52),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 15,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                    ),
-                    icon: const Icon(Icons.playlist_add_rounded, size: 18),
-                    label: const Text(
-                      'Append Page to Notes',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _close(action: _SourceReaderAction.replace),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(52),
-                      side: BorderSide(
-                        color: _NoteEditorScreenState.softGold.withValues(
-                          alpha: 0.26,
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () =>
+                            _close(action: _SourceReaderAction.append),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _NoteEditorScreenState.primaryPurple,
+                          foregroundColor: _NoteEditorScreenState.darkCanvas,
+                          minimumSize: const Size.fromHeight(46),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        icon: const Icon(Icons.playlist_add_rounded, size: 17),
+                        label: const Text(
+                          'Append to Notes',
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 15,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _close(action: _SourceReaderAction.replace),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(46),
+                          side: BorderSide(
+                            color: _NoteEditorScreenState.softGold.withValues(
+                              alpha: 0.26,
+                            ),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        icon: Icon(
+                          Icons.swap_horiz_rounded,
+                          color: _NoteEditorScreenState.softGold,
+                          size: 17,
+                        ),
+                        label: const Text(
+                          'Replace Notes',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
                     ),
-                    icon: Icon(
-                      Icons.swap_horiz_rounded,
-                      color: _NoteEditorScreenState.softGold,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'Replace Notes with Page',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
+                  ],
                 ),
               ],
             ),
@@ -3614,8 +3620,25 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                           _MetaChip(
                             label: '${_currentPage.wordCount} page words',
                           ),
-                          _MetaChip(
-                            label: '${widget.readablePageCount} readable pages',
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.04),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: Colors.white10),
+                            ),
+                            child: Text(
+                              'Document view',
+                              style: TextStyle(
+                                color: _NoteEditorScreenState.textGrey
+                                    .withValues(alpha: 0.84),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -3623,22 +3646,11 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                       Expanded(
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                stageColor,
-                                stageColor.withValues(alpha: 0.94),
-                              ],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
+                            color: readerStage,
                             borderRadius: BorderRadius.circular(28),
-                            border: Border.all(
-                              color: _NoteEditorScreenState.softGold.withValues(
-                                alpha: 0.12,
-                              ),
-                            ),
+                            border: Border.all(color: Colors.white10),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(alpha: 0.18),
@@ -3650,39 +3662,6 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 12,
-                                    height: 12,
-                                    decoration: BoxDecoration(
-                                      color: _NoteEditorScreenState.softGold,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  const Text(
-                                    'Reading Space',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.2,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Raw PDF text stays here. Use the dock below to move selected pages into Notes.',
-                                style: TextStyle(
-                                  color: _NoteEditorScreenState.textGrey
-                                      .withValues(alpha: 0.82),
-                                  fontSize: 13,
-                                  height: 1.45,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
                               Expanded(
                                 child: Container(
                                   width: double.infinity,
@@ -3693,13 +3672,18 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                                     18,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: folioColor,
+                                    color: documentSurface,
                                     borderRadius: BorderRadius.circular(24),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.08,
+                                    border: Border.all(color: documentBorder),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.14,
+                                        ),
+                                        blurRadius: 16,
+                                        offset: const Offset(0, 8),
                                       ),
-                                    ),
+                                    ],
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -3707,6 +3691,17 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                                     children: [
                                       Row(
                                         children: [
+                                          Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              color: _NoteEditorScreenState
+                                                  .softGold,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
                                           Text(
                                             'Page ${_currentPage.number}',
                                             style: TextStyle(
@@ -3714,30 +3709,29 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                                                   .softGold,
                                               fontSize: 12,
                                               fontWeight: FontWeight.w700,
-                                              letterSpacing: 0.5,
+                                              letterSpacing: 0.45,
                                             ),
                                           ),
                                           const Spacer(),
-                                          Icon(
-                                            Icons.chrome_reader_mode_outlined,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.55,
+                                          Text(
+                                            'PDF extract',
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.42,
+                                              ),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 0.3,
                                             ),
-                                            size: 17,
                                           ),
                                         ],
                                       ),
                                       const SizedBox(height: 12),
-                                      Container(
-                                        width: 44,
-                                        height: 2,
-                                        decoration: BoxDecoration(
-                                          color: _NoteEditorScreenState.softGold
-                                              .withValues(alpha: 0.52),
-                                          borderRadius: BorderRadius.circular(
-                                            999,
-                                          ),
+                                      Divider(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.08,
                                         ),
+                                        height: 1,
                                       ),
                                       const SizedBox(height: 16),
                                       Expanded(
@@ -3756,8 +3750,8 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                                                   alpha: 0.96,
                                                 ),
                                                 fontSize: 16,
-                                                height: 1.72,
-                                                letterSpacing: 0.1,
+                                                height: 1.76,
+                                                letterSpacing: 0.08,
                                               ),
                                             ),
                                           ),
@@ -3840,8 +3834,8 @@ class _ReaderDockButton extends StatelessWidget {
           alpha: 0.42,
         ),
         disabledBackgroundColor: Colors.white.withValues(alpha: 0.03),
-        minimumSize: const Size.fromHeight(52),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        minimumSize: const Size.fromHeight(46),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         side: BorderSide(
           color: Colors.white.withValues(alpha: disabled ? 0.05 : 0.1),
@@ -3891,8 +3885,8 @@ class _ReaderPageFinderButton extends StatelessWidget {
         backgroundColor: _NoteEditorScreenState.softGold.withValues(
           alpha: 0.08,
         ),
-        minimumSize: const Size.fromHeight(52),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        minimumSize: const Size.fromHeight(46),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         side: BorderSide(
           color: _NoteEditorScreenState.softGold.withValues(alpha: 0.18),
