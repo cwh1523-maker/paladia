@@ -1,8 +1,13 @@
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
 
 class NotesRepository {
   const NotesRepository();
+
+  static const _mapsRepository = MapsRepository();
+  static const _pdfStorageService = NotePdfStorageService();
 
   Future<List<NoteModel>> fetchNotes() async {
     final rows = await supabaseClient
@@ -21,6 +26,7 @@ class NotesRepository {
     required String title,
     required String content,
     String? category,
+    NotePdfSourceRef? pdfSource,
   }) async {
     final user = supabaseClient.auth.currentUser;
     if (user == null) {
@@ -34,6 +40,10 @@ class NotesRepository {
           'title': title,
           'content': content,
           'category': category,
+          'pdf_source_bucket': pdfSource?.bucket,
+          'pdf_source_path': pdfSource?.path,
+          'pdf_source_file_name': pdfSource?.fileName,
+          'pdf_source_page_count': pdfSource?.pageCount,
         })
         .select()
         .single();
@@ -46,10 +56,19 @@ class NotesRepository {
     required String title,
     required String content,
     String? category,
+    NotePdfSourceRef? pdfSource,
   }) async {
     final row = await supabaseClient
         .from('notes')
-        .update({'title': title, 'content': content, 'category': category})
+        .update({
+          'title': title,
+          'content': content,
+          'category': category,
+          'pdf_source_bucket': pdfSource?.bucket,
+          'pdf_source_path': pdfSource?.path,
+          'pdf_source_file_name': pdfSource?.fileName,
+          'pdf_source_page_count': pdfSource?.pageCount,
+        })
         .eq('id', id)
         .select()
         .single();
@@ -58,6 +77,26 @@ class NotesRepository {
   }
 
   Future<void> deleteNote(String id) async {
+    final sourceRow = await supabaseClient
+        .from('notes')
+        .select('pdf_source_bucket,pdf_source_path')
+        .eq('id', id)
+        .maybeSingle();
+
+    final pdfSourceBucket = (sourceRow?['pdf_source_bucket'] as String?)
+        ?.trim();
+    final pdfSourcePath = (sourceRow?['pdf_source_path'] as String?)?.trim();
+    if (pdfSourceBucket != null &&
+        pdfSourceBucket.isNotEmpty &&
+        pdfSourcePath != null &&
+        pdfSourcePath.isNotEmpty) {
+      await _pdfStorageService.deleteStoredSource(
+        bucket: pdfSourceBucket,
+        path: pdfSourcePath,
+      );
+    }
+
+    await _mapsRepository.deleteMapsForNote(id);
     await supabaseClient
         .from('notes')
         .update({'archived_at': DateTime.now().toUtc().toIso8601String()})

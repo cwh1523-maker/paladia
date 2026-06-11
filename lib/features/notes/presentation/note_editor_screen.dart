@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
@@ -7,6 +9,7 @@ import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
 import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
+import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
 import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 
@@ -23,6 +26,57 @@ class _SourceReaderResult {
 
   final int selectedPageIndex;
   final _SourceReaderAction? action;
+}
+
+class _DraftPdfSource {
+  const _DraftPdfSource({
+    required this.fileName,
+    this.pageCount,
+    this.storageBucket,
+    this.storagePath,
+    this.pendingUpload = false,
+  });
+
+  final String fileName;
+  final int? pageCount;
+  final String? storageBucket;
+  final String? storagePath;
+  final bool pendingUpload;
+
+  bool get isStored =>
+      storageBucket != null &&
+      storageBucket!.trim().isNotEmpty &&
+      storagePath != null &&
+      storagePath!.trim().isNotEmpty;
+
+  NotePdfSourceRef? get persistedRef {
+    if (!isStored) {
+      return null;
+    }
+
+    return NotePdfSourceRef(
+      bucket: storageBucket!.trim(),
+      path: storagePath!.trim(),
+      fileName: fileName,
+      pageCount: pageCount,
+    );
+  }
+
+  _DraftPdfSource copyWith({
+    String? fileName,
+    int? pageCount,
+    String? storageBucket,
+    String? storagePath,
+    bool? pendingUpload,
+  }) {
+    return _DraftPdfSource(
+      fileName: fileName ?? this.fileName,
+      pageCount: pageCount ?? this.pageCount,
+      storageBucket: storageBucket ?? this.storageBucket,
+      storagePath: storagePath ?? this.storagePath,
+      pendingUpload: pendingUpload ?? this.pendingUpload,
+    );
+  }
 }
 
 class NoteEditorScreen extends StatefulWidget {
@@ -50,6 +104,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _translationService = NoteTranslationService();
   final _pdfExportService = const NotePdfExportService();
   final _pdfImportService = const NotePdfImportService();
+  final _pdfStorageService = const NotePdfStorageService();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
   final ValueNotifier<_BusyOverlayState?> _busyOverlayNotifier =
@@ -61,6 +116,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   String _savedContent = '';
   String? _savedCategory;
   String? _draftCategory;
+  _DraftPdfSource? _savedPdfSource;
+  _DraftPdfSource? _draftPdfSource;
   NotePdfImportResult? _activeImportedPdf;
   String? _autoImportedPdfTitle;
   int? _latestImportedPdfPageCount;
@@ -81,7 +138,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return _titleController.text.trim() != _savedTitle ||
         _contentController.text.trim() != _savedContent ||
         _normalizedCategory(_draftCategory) !=
-            _normalizedCategory(_savedCategory);
+            _normalizedCategory(_savedCategory) ||
+        !_samePdfDraft(_draftPdfSource, _savedPdfSource);
   }
 
   bool get _isAnyBlockingAction {
@@ -100,6 +158,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   String? get _activePdfSourceLabel {
+    final draftSource = _draftPdfSource;
+    if (draftSource != null && draftSource.fileName.trim().isNotEmpty) {
+      return draftSource.fileName.trim();
+    }
+
     final category = _normalizedCategory(_draftCategory);
     if (category == null || !category.startsWith(_pdfCategoryPrefix)) {
       return null;
@@ -129,8 +192,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     if (selectedPage != null && selectedPage.text.trim().isNotEmpty) {
       return selectedPage.text;
     }
+    if (_draftPdfSource?.isStored == true) {
+      return 'Saved PDF source available. Open the reader to load the stored document back into this workspace.';
+    }
     if (_hasImportedPdfSource) {
-      return 'PDF source linked. Re-import the file on this device if you need the full in-app reader again.';
+      return 'PDF source linked. Save the note after import so the reader can reopen it from secure storage later.';
     }
     return _contentPreview;
   }
@@ -150,6 +216,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   bool get _isContentEmpty => _contentController.text.trim().isEmpty;
+
+  bool get _hasStoredPdfSource => _draftPdfSource?.isStored == true;
 
   List<String> _topMetaLabels() {
     switch (_currentTab) {
@@ -192,6 +260,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _savedContent = note.content.trim();
       _savedCategory = note.category?.trim();
       _draftCategory = _savedCategory;
+      _savedPdfSource = _draftPdfSource = _draftPdfSourceFromNote(note);
       final existingPdfSourceLabel = _activePdfSourceLabel;
       if (existingPdfSourceLabel != null &&
           _savedTitle == _titleFromPdfName(existingPdfSourceLabel)) {
@@ -257,6 +326,50 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool _samePdfDraft(_DraftPdfSource? left, _DraftPdfSource? right) {
+    if (identical(left, right)) {
+      return true;
+    }
+    if (left == null || right == null) {
+      return left == right;
+    }
+
+    return left.fileName == right.fileName &&
+        left.pageCount == right.pageCount &&
+        left.storageBucket == right.storageBucket &&
+        left.storagePath == right.storagePath &&
+        left.pendingUpload == right.pendingUpload;
+  }
+
+  _DraftPdfSource? _draftPdfSourceFromNote(NoteModel note) {
+    final persistedSource = note.pdfSource;
+    if (persistedSource != null) {
+      return _DraftPdfSource(
+        fileName: persistedSource.fileName,
+        pageCount: persistedSource.pageCount,
+        storageBucket: persistedSource.bucket,
+        storagePath: persistedSource.path,
+      );
+    }
+
+    final legacySourceLabel = _extractLegacyPdfLabel(note.category);
+    if (legacySourceLabel == null) {
+      return null;
+    }
+
+    return _DraftPdfSource(fileName: legacySourceLabel);
+  }
+
+  String? _extractLegacyPdfLabel(String? category) {
+    final normalized = _normalizedCategory(category);
+    if (normalized == null || !normalized.startsWith(_pdfCategoryPrefix)) {
+      return null;
+    }
+
+    final sourceLabel = normalized.substring(_pdfCategoryPrefix.length).trim();
+    return sourceLabel.isEmpty ? null : sourceLabel;
   }
 
   String? _normalizedCategory(String? input) {
@@ -341,6 +454,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     setState(() {
       _activeImportedPdf = imported;
+      _draftPdfSource = _DraftPdfSource(
+        fileName: imported.fileName,
+        pageCount: imported.pageCount,
+        pendingUpload: true,
+      );
       _selectedImportedPdfPageIndex = imported.pages.indexWhere(
         (page) => page.text.trim().isNotEmpty,
       );
@@ -380,11 +498,63 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Future<void> _openSourceReader() async {
-    final imported = _activeImportedPdf;
+    var imported = _activeImportedPdf;
     if (imported == null || imported.pages.isEmpty) {
-      _showMessage(
-        'Re-import the PDF on this device to open the full source reader.',
-      );
+      final storedSource = _draftPdfSource;
+      if (storedSource?.persistedRef == null) {
+        _showMessage(
+          'Save the imported PDF source first, or re-import it on this device if this is an older linked note.',
+        );
+        return;
+      }
+
+      try {
+        final downloadedImport = await _runWithBusyOverlay<NotePdfImportResult>(
+          title: 'Loading Source Reader',
+          initialMessage:
+              'Downloading the saved PDF source so this workspace can reopen the reader.',
+          action: (updateMessage) async {
+            final downloadedFile = await _pdfStorageService
+                .downloadSourceToCache(
+                  storedSource!.persistedRef!,
+                  onProgress: updateMessage,
+                );
+            updateMessage(
+              'PDF downloaded.\n${storedSource.fileName}\nRebuilding the reader now.',
+            );
+            return _pdfImportService.importFromPath(
+              fileName: storedSource.fileName,
+              path: downloadedFile.path,
+              onProgress: updateMessage,
+            );
+          },
+        );
+        imported = downloadedImport;
+      } on NotePdfStorageException catch (error) {
+        if (!mounted) return;
+        _showMessage(error.message);
+        return;
+      } on NotePdfImportException catch (error) {
+        if (!mounted) return;
+        _showMessage(error.message);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        _showMessage('Failed to reopen the saved PDF source.');
+        return;
+      }
+
+      if (!mounted) return;
+      final downloadedImport = imported;
+      setState(() {
+        _activeImportedPdf = downloadedImport;
+        _latestImportedPdfPageCount = downloadedImport.pageCount;
+      });
+    }
+
+    final activeImport = imported;
+    if (activeImport.pages.isEmpty) {
+      _showMessage('The saved PDF source could not be loaded.');
       return;
     }
 
@@ -393,9 +563,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _buildWorkspaceRoute(
         _SourceReaderScreen(
           sourceLabel: _activePdfSourceLabel ?? 'PDF source',
-          pages: imported.pages,
+          pages: activeImport.pages,
           initialPageIndex: _selectedImportedPdfPageIndex,
-          readablePageCount: imported.nonEmptyPageCount,
+          readablePageCount: activeImport.nonEmptyPageCount,
         ),
       ),
     );
@@ -547,21 +717,75 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _isSaving = true;
     });
 
+    NotePdfSourceRef? uploadedPdfSource;
+    final previousPdfSource = _savedPdfSource?.persistedRef;
+
     try {
+      var pdfSourceForSave = _draftPdfSource?.persistedRef;
+      if (_draftPdfSource?.pendingUpload == true) {
+        final imported = _activeImportedPdf;
+        if (imported == null || imported.localFilePath.trim().isEmpty) {
+          _showMessage(
+            'Re-import the PDF source before saving so it can be stored for the reader.',
+          );
+          return false;
+        }
+
+        final localPdfFile = File(imported.localFilePath);
+        if (!await localPdfFile.exists()) {
+          _showMessage(
+            'The selected PDF is no longer available on this device. Re-import it before saving.',
+          );
+          return false;
+        }
+
+        uploadedPdfSource = await _runWithBusyOverlay<NotePdfSourceRef>(
+          title: 'Saving PDF Source',
+          initialMessage:
+              'Uploading the PDF source to secure storage so this workspace can reopen it later.',
+          action: (updateMessage) {
+            return _pdfStorageService.uploadSource(
+              file: localPdfFile,
+              fileName: imported.fileName,
+              pageCount: imported.pageCount,
+              noteId: _currentNote?.id,
+              onProgress: updateMessage,
+            );
+          },
+        );
+        pdfSourceForSave = uploadedPdfSource;
+      }
+
       final savedNote = _hasSavedWorkspace
           ? await _notesRepository.updateNote(
               id: _currentNote!.id,
               title: title,
               content: content,
               category: _normalizedCategory(_draftCategory),
+              pdfSource: pdfSourceForSave,
             )
           : await _notesRepository.createNote(
               title: title,
               content: content,
               category: _normalizedCategory(_draftCategory),
+              pdfSource: pdfSourceForSave,
             );
 
       if (!mounted) return false;
+
+      if (previousPdfSource != null &&
+          uploadedPdfSource != null &&
+          (previousPdfSource.bucket != uploadedPdfSource.bucket ||
+              previousPdfSource.path != uploadedPdfSource.path)) {
+        try {
+          await _pdfStorageService.deleteStoredSource(
+            bucket: previousPdfSource.bucket,
+            path: previousPdfSource.path,
+          );
+        } catch (_) {
+          // Keep the note save successful even if old-source cleanup fails.
+        }
+      }
 
       setState(() {
         _currentNote = savedNote;
@@ -569,6 +793,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _savedContent = savedNote.content.trim();
         _savedCategory = savedNote.category?.trim();
         _draftCategory = _savedCategory;
+        _savedPdfSource = _draftPdfSourceFromNote(savedNote);
+        _draftPdfSource = _savedPdfSource;
+        _latestImportedPdfPageCount = _savedPdfSource?.pageCount;
         _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
       });
 
@@ -577,6 +804,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       }
       return true;
     } catch (_) {
+      if (uploadedPdfSource != null) {
+        try {
+          await _pdfStorageService.deleteStoredSource(
+            bucket: uploadedPdfSource.bucket,
+            path: uploadedPdfSource.path,
+          );
+        } catch (_) {
+          // Preserve the original save failure for the caller path.
+        }
+      }
       if (!mounted) return false;
       _showMessage('Failed to save note.');
       return false;
@@ -769,10 +1006,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         icon: Icons.delete_outline_rounded,
                         iconColor: const Color(0xFFFF8A8A),
                         title: _hasSavedWorkspace
-                            ? 'Hide note'
+                            ? 'Delete note'
                             : 'Discard draft',
                         subtitle: _hasSavedWorkspace
-                            ? 'Remove it from My Notes.'
+                            ? 'Remove the note and its generated maps.'
                             : 'Drop unsaved text.',
                         onTap: _isDeletingNote
                             ? null
@@ -1111,10 +1348,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         return _ActionDialog(
           icon: Icons.delete_outline_rounded,
           accentColor: const Color(0xFFFF8A8A),
-          title: _hasSavedWorkspace ? 'Hide note?' : 'Discard draft?',
+          title: _hasSavedWorkspace ? 'Delete note?' : 'Discard draft?',
           content: Text(
             _hasSavedWorkspace
-                ? 'This note will be hidden from My Notes. Linked maps stay in the workspace.'
+                ? 'This removes the note from My Notes and deletes generated maps created from it.'
                 : 'This closes the draft and removes its unsaved text.',
             style: TextStyle(
               color: textGrey.withValues(alpha: 0.88),
@@ -1606,7 +1843,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             iconTint: softGold,
             title: _hasImportedPdfSource ? 'Imported PDF ready' : 'Import PDF',
             subtitle: _hasImportedPdfSource
-                ? 'Review the extracted text in Notes, then save so Studio can generate from the updated source.'
+                ? 'Review the extracted text in Notes, then save so the PDF source stays reopenable from storage.'
                 : 'Bring a study PDF into this workspace, then refine the extracted text before generating a map.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1788,15 +2025,27 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               _InfoCard(
                 icon: Icons.picture_as_pdf_outlined,
                 iconTint: softGold,
-                title: 'PDF source linked',
-                subtitle:
-                    'This source label is saved, but the in-app page reader needs the file to be imported again on this device.',
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _isImportingPdf ? null : _importPdfSource,
-                    child: const Text('Re-import PDF'),
-                  ),
+                title: _hasStoredPdfSource
+                    ? 'Saved PDF source'
+                    : 'PDF source linked',
+                subtitle: _hasStoredPdfSource
+                    ? 'This source is stored in the backend now. Open the reader to download it back into this workspace when needed.'
+                    : 'This source label exists from the older flow. Re-import and save once if you want the reader to reopen it from storage later.',
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    TextButton(
+                      onPressed: _hasStoredPdfSource ? _openSourceReader : null,
+                      child: const Text('Open Reader'),
+                    ),
+                    TextButton(
+                      onPressed: _isImportingPdf ? null : _importPdfSource,
+                      child: Text(
+                        _hasStoredPdfSource ? 'Replace PDF' : 'Re-import PDF',
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],

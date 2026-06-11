@@ -271,8 +271,10 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                       color: Colors.white,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
+                      height: 1.28,
                     ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 6),
                   Row(

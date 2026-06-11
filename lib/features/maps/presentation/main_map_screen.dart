@@ -6,9 +6,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nexus/core/config/ai_config.dart';
-import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
-import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/maps/presentation/main_graph_screen.dart';
@@ -356,62 +354,6 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
-  Future<MapCanvasData> _fetchMapCanvasData(String mapId) async {
-    final results = await Future.wait<dynamic>([
-      _mapsRepository.fetchMapNodes(mapId),
-      _mapsRepository.fetchMapEdges(mapId),
-    ]);
-
-    final nodes = results[0] as List<MapNodeModel>;
-    final edges = results[1] as List<MapEdgeModel>;
-    final positions = _normalizeNodePositions(nodes);
-
-    return MapCanvasData(nodes: nodes, edges: edges, positions: positions);
-  }
-
-  Map<String, Offset> _normalizeNodePositions(List<MapNodeModel> nodes) {
-    if (nodes.isEmpty) return const {};
-
-    final viewport = MediaQuery.sizeOf(context);
-    final safeLeft = 110.0;
-    final safeRight = math.max(safeLeft + 1, viewport.width - 110.0);
-    final safeTop = 240.0;
-    final safeBottom = math.max(safeTop + 1, viewport.height - 260.0);
-
-    var minX = nodes.first.x;
-    var minY = nodes.first.y;
-    var maxX = nodes.first.x;
-    var maxY = nodes.first.y;
-
-    for (final node in nodes) {
-      minX = math.min(minX, node.x);
-      minY = math.min(minY, node.y);
-      maxX = math.max(maxX, node.x);
-      maxY = math.max(maxY, node.y);
-    }
-
-    final width = maxX - minX;
-    final height = maxY - minY;
-
-    final positions = <String, Offset>{};
-    for (var i = 0; i < nodes.length; i++) {
-      final node = nodes[i];
-      final nx = width < 1
-          ? (nodes.length == 1 ? 0.5 : i / (nodes.length - 1))
-          : ((node.x - minX) / width).clamp(0.0, 1.0).toDouble();
-      final ny = height < 1
-          ? (nodes.length == 1 ? 0.5 : (0.2 + (0.6 * (i / (nodes.length - 1)))))
-          : ((node.y - minY) / height).clamp(0.0, 1.0).toDouble();
-
-      positions[node.id] = Offset(
-        safeLeft + ((safeRight - safeLeft) * nx),
-        safeTop + ((safeBottom - safeTop) * ny),
-      );
-    }
-
-    return positions;
-  }
-
   Future<void> _openMap(MapModel map) async {
     await Navigator.push(
       context,
@@ -419,10 +361,6 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
     if (!mounted) return;
     _reloadMaps();
-  }
-
-  void _focusCanvasOnPositions(Iterable<Offset> _) {
-    _transformController.value = Matrix4.identity();
   }
 
   void _handleNodeDrag(String nodeId, Offset delta) {
@@ -457,10 +395,153 @@ class _MainMapScreenState extends State<MainMapScreen>
       _reloadMaps();
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to update map pin.')),
-      );
+      _showWorkspaceMessage('Could not update the map pin.', isError: true);
     }
+  }
+
+  void _showWorkspaceMessage(String message, {bool isError = false}) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: Duration(milliseconds: isError ? 2200 : 1400),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+        backgroundColor: isError
+            ? const Color(0xFF7A2D35)
+            : const Color(0xFF26262B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteMap(MapModel map) async {
+    final title = map.title.trim().isEmpty ? 'Generated Node Map' : map.title;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1F1F22),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: const BorderSide(color: Colors.white10),
+          ),
+          icon: Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: Colors.redAccent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.redAccent.withValues(alpha: 0.24),
+              ),
+            ),
+            child: const Icon(
+              Icons.delete_outline_rounded,
+              color: Colors.redAccent,
+            ),
+          ),
+          title: const Text(
+            'Delete map?',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+          ),
+          content: Text(
+            'This removes "$title" and its generated nodes and links. The source note stays unchanged.',
+            style: TextStyle(
+              color: const Color(0xFFC0BFBD).withValues(alpha: 0.88),
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text(
+                'Delete',
+                style: TextStyle(color: Colors.redAccent),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _mapsRepository.deleteMap(map.id);
+      if (!mounted) return;
+      if (_selectedMapId == map.id) {
+        _returnToWorkspace(openDashboard: true);
+      } else {
+        _reloadMaps();
+      }
+      _showWorkspaceMessage('Map removed from the workspace.');
+    } catch (_) {
+      if (!mounted) return;
+      _showWorkspaceMessage('Could not delete the map.', isError: true);
+    }
+  }
+
+  Widget _buildMapActionsButton(
+    MapModel map, {
+    required Color primaryPurple,
+    required Color textGrey,
+  }) {
+    return PopupMenuButton<String>(
+      tooltip: 'Map actions',
+      color: const Color(0xFF242326),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.more_horiz_rounded, color: textGrey, size: 20),
+      onSelected: (value) {
+        if (value == 'pin') {
+          _togglePin(map);
+          return;
+        }
+        if (value == 'delete') {
+          _confirmDeleteMap(map);
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          value: 'pin',
+          child: Row(
+            children: [
+              Icon(
+                map.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                color: primaryPurple,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                map.isPinned ? 'Unpin map' : 'Pin map',
+                style: const TextStyle(color: Colors.white),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'delete',
+          child: Row(
+            children: [
+              Icon(
+                Icons.delete_outline_rounded,
+                color: Colors.redAccent,
+                size: 18,
+              ),
+              SizedBox(width: 10),
+              Text('Delete map', style: TextStyle(color: Colors.redAccent)),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _signOut(BuildContext context) async {
@@ -1429,15 +1510,10 @@ class _MainMapScreenState extends State<MainMapScreen>
                                           ),
                                         ),
                                         onTap: () => _openMap(map),
-                                        trailing: IconButton(
-                                          style: _workspaceIconButtonStyle(
-                                            active: true,
-                                          ),
-                                          icon: Icon(
-                                            Icons.push_pin_rounded,
-                                            color: primaryPurple,
-                                          ),
-                                          onPressed: () => _togglePin(map),
+                                        trailing: _buildMapActionsButton(
+                                          map,
+                                          primaryPurple: primaryPurple,
+                                          textGrey: textGrey,
                                         ),
                                       ),
                                     )
@@ -1468,14 +1544,14 @@ class _MainMapScreenState extends State<MainMapScreen>
                             ),
                             const SizedBox(height: 12),
                             SizedBox(
-                              height: 112,
+                              height: 128,
                               child: ListView.builder(
                                 scrollDirection: Axis.horizontal,
                                 itemCount: recentMaps.length,
                                 itemBuilder: (context, index) {
                                   final map = recentMaps[index];
                                   return SizedBox(
-                                    width: 168,
+                                    width: 176,
                                     child: Card(
                                       margin: EdgeInsets.only(
                                         right: index == recentMaps.length - 1
@@ -1517,27 +1593,11 @@ class _MainMapScreenState extends State<MainMapScreen>
                                                     color: textGrey,
                                                     size: 18,
                                                   ),
-                                                  IconButton(
-                                                    style:
-                                                        _workspaceIconButtonStyle(
-                                                          active: map.isPinned,
-                                                        ),
-                                                    padding: EdgeInsets.zero,
-                                                    constraints:
-                                                        const BoxConstraints(),
-                                                    icon: Icon(
-                                                      map.isPinned
-                                                          ? Icons
-                                                                .push_pin_rounded
-                                                          : Icons
-                                                                .push_pin_outlined,
-                                                      color: map.isPinned
-                                                          ? primaryPurple
-                                                          : textGrey,
-                                                      size: 18,
-                                                    ),
-                                                    onPressed: () =>
-                                                        _togglePin(map),
+                                                  _buildMapActionsButton(
+                                                    map,
+                                                    primaryPurple:
+                                                        primaryPurple,
+                                                    textGrey: textGrey,
                                                   ),
                                                 ],
                                               ),
@@ -1548,6 +1608,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                                   color: Colors.white,
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w600,
+                                                  height: 1.22,
                                                 ),
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,

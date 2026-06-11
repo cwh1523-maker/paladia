@@ -18,12 +18,14 @@ class NotePdfPage {
 class NotePdfImportResult {
   const NotePdfImportResult({
     required this.fileName,
+    required this.localFilePath,
     required this.pageCount,
     required this.extractedText,
     required this.pages,
   });
 
   final String fileName;
+  final String localFilePath;
   final int pageCount;
   final String extractedText;
   final List<NotePdfPage> pages;
@@ -57,7 +59,6 @@ class NotePdfImportService {
     }
 
     final file = picked.files.single;
-    final compactFileName = _compactFileName(file.name);
     final path = file.path;
     if (path == null || path.trim().isEmpty) {
       throw const NotePdfImportException(
@@ -65,6 +66,19 @@ class NotePdfImportService {
       );
     }
 
+    return importFromPath(
+      fileName: file.name,
+      path: path,
+      onProgress: onProgress,
+    );
+  }
+
+  Future<NotePdfImportResult> importFromPath({
+    required String fileName,
+    required String path,
+    void Function(String message)? onProgress,
+  }) async {
+    final compactFileName = _compactFileName(fileName);
     onProgress?.call('Reading selected PDF...\n$compactFileName');
     try {
       final document = await PDFDoc.fromPath(path);
@@ -102,7 +116,8 @@ class NotePdfImportService {
       }
 
       return NotePdfImportResult(
-        fileName: file.name,
+        fileName: fileName,
+        localFilePath: path,
         pageCount: document.length,
         extractedText: normalizedText,
         pages: pages,

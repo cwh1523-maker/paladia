@@ -69,6 +69,8 @@ set SUPABASE_ANON_KEY=<fill>
 - Google OAuth, profile persistence, auth bootstrap, and recovery-session cleanup are working.
 - Workspace shell and auth flow UI have been polished without changing the core data contracts.
 - Note workspace now uses `Sources`, `Notes`, and `Studio`, with read/edit mode, refined note actions, translation, PDF export, and dedicated generated-map viewing.
+- PDF import is implemented for mobile-supported platforms through the vendored `third_party/pdf_text` package path, with source-only linking, full extract append/replace, page-level reading, page-level append/replace into the note draft, and storage-backed source reopening after save.
+- The source reader has been refined into a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, and clearer loading copy for long PDF names.
 - Re-generating a map for the same note now replaces the previous generated map instead of creating duplicates.
 
 ### Current Architecture State
@@ -79,6 +81,7 @@ set SUPABASE_ANON_KEY=<fill>
 - AI backend remains validation + generation only.
 - Flutter persists `maps`, `map_nodes`, and `map_edges`.
 - `main_map_screen.dart` still orchestrates the main workspace; note-generated maps open on a dedicated detail screen.
+- PDF handling remains local/UI-side note preparation, with Supabase Storage used only to persist a saved source file for later reopening on the same account.
 - Current graph direction is still dot-first visuals with zoom-conditional labels.
 
 ### Important Constraints
@@ -113,6 +116,7 @@ set SUPABASE_ANON_KEY=<fill>
 - Notes/data:
   - `lib/features/notes/presentation/note_editor_screen.dart`
   - `lib/features/notes/data/notes_repository.dart`
+  - `lib/features/notes/data/note_pdf_import_service.dart`
   - `lib/features/notes/data/note_translation_service.dart`
   - `lib/features/notes/data/note_pdf_export_service.dart`
 - Map persistence/backend:
@@ -122,19 +126,21 @@ set SUPABASE_ANON_KEY=<fill>
 - Dependency/config:
   - `pubspec.yaml`
   - `pubspec.lock`
+  - `analysis_options.yaml`
   - `android/app/build.gradle.kts`
+  - `third_party/pdf_text/...`
 
 ### Next Recommended Steps
 
-- Do a final real-device pass on the refined note workspace:
-  - rename/delete dialog feel
-  - translate first-run model download flow
-  - PDF export handoff
-  - long pasted text in read mode
-- Then choose one beyond-foundation slice only:
-  - `PDF import -> note -> map`, or
-  - `map -> quiz generation`
-- Add or finish evidence/reason presentation for generated map clarity.
+- Decide whether to do one more focused source-reader polish pass before broader UI follow-up:
+  - push the reader further toward a professional PDF-viewer feel
+  - trim dock density if needed after device review
+  - keep reviewing jump-to-page and page-navigation ergonomics on a real device
+- Then do the two queued note-workspace visual follow-up passes:
+  - compress Notes tab chrome so the editor gets more vertical space
+  - finish visual differentiation across `Sources`, `Notes`, and `Studio`
+- Keep the dedicated Maps Library/management screen deferred for now; revisit it only if the workspace drawer becomes too crowded in real usage.
+- After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
 - Keep using the verification gate after meaningful changes:
-  - `flutter analyze`
+  - `flutter analyze lib/features/notes`
   - `flutter test`

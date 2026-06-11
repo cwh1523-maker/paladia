@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-10
+Last updated: 2026-06-11
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -70,6 +70,35 @@ Purpose: execute the agreed priority order without scope drift.
   - custom rename and delete dialogs now better match the app styling direction
   - overflow action-sheet labels were shortened and rebalanced for cleaner phone presentation
   - duplicate/translate continuity was tightened so follow-up actions feel less disconnected
+- Completed PDF import and source reader batch:
+  - PDF import is Android-compatible through the vendored `third_party/pdf_text` package path
+  - source-only PDF linking is supported
+  - full PDF extract can replace or append note content
+  - in-app page reading is supported from `Sources`
+  - page-level append/replace into `Notes` is supported
+  - imported-PDF title sync only auto-follows the PDF while the note title is still system-derived
+  - `Studio` generation is gated behind saving the current workspace
+  - unsaved-exit protection covers note/source changes
+- Completed source reader document-viewer refinement:
+  - dedicated full-screen reader
+  - fixed page navigation/actions
+  - jump-to-page
+  - scroll reset on page change
+  - tighter bottom control dock
+  - cleaner loading overlay messaging for long PDF names
+- Completed map cleanup and drawer density fix:
+  - deleting a saved note now deletes generated maps created from that note
+  - map dashboard entries now expose a direct delete action
+  - long recent-map titles are constrained so dashboard cards do not overflow
+  - long note titles are clamped in `My Notes` so one item does not bloat the list
+- Completed saved-source persistence pass:
+  - saved PDF sources now upload to private Supabase Storage so the reader can reopen them later for the same signed-in user
+  - deleting a note now also removes its stored PDF source object
+  - source metadata is persisted on the note row without moving PDF extraction into the Flask backend
+  - map delete feedback now uses a shorter, cleaner workspace snackbar
+- Latest focused verification stayed clean:
+  - `flutter analyze lib/features/notes lib/features/maps`
+  - `flutter test`
 - Codex environment note:
   - Flutter runtime checks may still time out inside the Codex sandbox even though they work correctly in the user's normal terminal.
 
@@ -138,6 +167,19 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [x] Add note utility actions:
   - read vs edit mode
   - rename, duplicate, translate, export as PDF, delete
+- [x] Add PDF import and source handling:
+  - source-only PDF linking
+  - full extract replace/append
+  - in-app page reading
+  - page-level append/replace into notes
+  - save gating before Studio generation
+  - unsaved-exit protection
+- [x] Refine source reader toward a document-viewer flow:
+  - full-screen reader
+  - fixed page navigation/actions
+  - jump-to-page
+  - page-change scroll reset
+  - compact bottom dock
 - [ ] Build deferred workspace areas:
   - Search
   - Notifications
@@ -145,10 +187,21 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 ## 4) Build One Beyond-Foundation Slice (Choose One Only)
 
-- [ ] Option A: `PDF import -> note -> map` end-to-end.
+- [x] Option A: `PDF import -> note -> map` local note-preparation flow.
 - [ ] Option B: `map -> quiz generation` end-to-end.
 - [ ] Add minimal tests for chosen slice.
-- [ ] Do not start the other slice until first slice is stable.
+- [ ] Do not start the other slice until the note/PDF workflow is stable after device review.
+
+## 4A) Current Note/PDF Polish Queue
+
+- [ ] Decide whether one more focused source-reader polish pass is needed:
+  - push the reader further toward a professional PDF-viewer feel
+  - trim dock density if real-device review still feels crowded
+  - review jump-to-page and page-navigation ergonomics on device
+- [ ] Compress `Notes` tab chrome so the editor gets more vertical space.
+- [ ] Finish visual differentiation across `Sources`, `Notes`, and `Studio`.
+- [ ] Revisit a dedicated Maps library/management screen only if the workspace drawer becomes too crowded in real usage.
+- [ ] After the note workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
 
 ## 5) Demo Hardening (Final Month)
 

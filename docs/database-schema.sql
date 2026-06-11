@@ -103,6 +103,10 @@ create table if not exists public.notes (
   title text not null,
   content text not null default '',
   category text,
+  pdf_source_bucket text,
+  pdf_source_path text,
+  pdf_source_file_name text,
+  pdf_source_page_count integer,
   is_pinned boolean not null default false,
   archived_at timestamptz,
   created_at timestamptz not null default timezone('utc'::text, now()),
@@ -158,6 +162,8 @@ create table if not exists public.map_edges (
 create index if not exists profiles_email_idx on public.profiles(email);
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
 create index if not exists notes_owner_pinned_idx on public.notes(owner_id, is_pinned);
+create index if not exists notes_pdf_source_path_idx on public.notes(pdf_source_path)
+  where pdf_source_path is not null;
 create index if not exists maps_owner_updated_idx on public.maps(owner_id, updated_at desc);
 create index if not exists maps_source_note_idx on public.maps(source_note_id);
 create index if not exists map_nodes_map_idx on public.map_nodes(map_id);
@@ -193,6 +199,11 @@ for each row execute function private.set_updated_at();
 
 -- Data API access. RLS policies below still decide which rows are visible.
 grant usage on schema public to authenticated;
+
+insert into storage.buckets (id, name, public)
+values ('note-pdf-sources', 'note-pdf-sources', false)
+on conflict (id) do update
+set public = excluded.public;
 
 revoke all on public.profiles from anon, authenticated;
 revoke all on public.notes from anon, authenticated;
@@ -446,6 +457,40 @@ using (
     where maps.id = map_edges.map_id
       and maps.owner_id = (select auth.uid())
   )
+);
+
+-- Storage policies for saved PDF note sources.
+drop policy if exists "note_pdf_sources_select_own" on storage.objects;
+create policy "note_pdf_sources_select_own"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id = 'note-pdf-sources'
+  and owner_id = (select auth.uid()::text)
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+);
+
+drop policy if exists "note_pdf_sources_insert_own" on storage.objects;
+create policy "note_pdf_sources_insert_own"
+on storage.objects
+for insert
+to authenticated
+with check (
+  bucket_id = 'note-pdf-sources'
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
+  and lower(storage.extension(name)) = 'pdf'
+);
+
+drop policy if exists "note_pdf_sources_delete_own" on storage.objects;
+create policy "note_pdf_sources_delete_own"
+on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id = 'note-pdf-sources'
+  and owner_id = (select auth.uid()::text)
+  and (storage.foldername(name))[1] = (select auth.uid()::text)
 );
 
 commit;

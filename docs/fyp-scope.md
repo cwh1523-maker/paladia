@@ -1,6 +1,6 @@
 # Nexus FYP Scope
 
-Last updated: 2026-06-02
+Last updated: 2026-06-11
 
 ## Purpose
 
@@ -78,7 +78,7 @@ Includes:
 First version:
 
 - Plain text or basic rich text is acceptable.
-- PDF upload can be added after notes and maps work.
+- PDF import is now implemented as local/UI-side note preparation rather than a backend document pipeline.
 
 Later utilities:
 
@@ -273,7 +273,7 @@ Minimum quality bar:
 
 Only build these after MVP works:
 
-- PDF upload and extraction.
+- Broader document ingestion beyond the current local PDF import/source reader.
 - Better rich-text editing.
 - AI verdict comparison with uploaded conclusions.
 - Lecture transcript output choices.

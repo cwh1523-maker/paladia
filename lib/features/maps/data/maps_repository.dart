@@ -185,20 +185,34 @@ class MapsRepository {
         },
         rollbackMap: _rollbackGeneratedMap,
       ),
-      cleanupSupersededMaps: (_) => _deleteMaps(
-        supersededMaps.map((map) => map.id).toList(),
-      ),
+      cleanupSupersededMaps: (_) =>
+          _deleteMaps(supersededMaps.map((map) => map.id).toList()),
       rollbackFreshMap: _rollbackGeneratedMap,
     );
   }
 
+  Future<void> _deleteGeneratedMapRows(String mapId) async {
+    await supabaseClient.from('map_edges').delete().eq('map_id', mapId);
+    await supabaseClient.from('map_nodes').delete().eq('map_id', mapId);
+    await supabaseClient.from('maps').delete().eq('id', mapId);
+  }
+
   Future<void> _rollbackGeneratedMap(String mapId) async {
     try {
-      await supabaseClient.from('map_edges').delete().eq('map_id', mapId);
-      await supabaseClient.from('map_nodes').delete().eq('map_id', mapId);
-      await supabaseClient.from('maps').delete().eq('id', mapId);
+      await _deleteGeneratedMapRows(mapId);
     } catch (_) {
       // Best-effort cleanup; preserve original failure from caller path.
+    }
+  }
+
+  Future<void> deleteMap(String mapId) async {
+    await _deleteGeneratedMapRows(mapId);
+  }
+
+  Future<void> deleteMapsForNote(String noteId) async {
+    final maps = await _fetchMapsForNote(noteId);
+    for (final map in maps) {
+      await _deleteGeneratedMapRows(map.id);
     }
   }
 
@@ -289,10 +303,7 @@ class MapsRepository {
   }) async {
     await supabaseClient
         .from('map_nodes')
-        .update({
-          'x': x,
-          'y': y,
-        })
+        .update({'x': x, 'y': y})
         .eq('id', nodeId);
   }
 }
