@@ -6,6 +6,8 @@ import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 
+typedef MapNodeSelected = void Function(MapNodeModel node, MapCanvasData data);
+
 class NoteDetailGraphScreen extends StatelessWidget {
   const NoteDetailGraphScreen({
     super.key,
@@ -14,6 +16,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
     required this.nodePositions,
     required this.canvasSize,
     required this.onNodeDrag,
+    this.onNodeSelected,
   });
 
   final String? selectedMapId;
@@ -21,6 +24,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
   final Map<String, Offset> nodePositions;
   final double canvasSize;
   final void Function(String nodeId, Offset delta) onNodeDrag;
+  final MapNodeSelected? onNodeSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +73,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
                 child: _GraphNode(
                   node: node,
                   radius: 16,
-                  onTap: () {},
+                  onTap: () => onNodeSelected?.call(node, data),
                   onPanUpdate: (delta) => onNodeDrag(node.id, delta),
                 ),
               );

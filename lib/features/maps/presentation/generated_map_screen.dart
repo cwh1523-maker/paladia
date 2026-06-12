@@ -7,6 +7,7 @@ import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
+import 'package:nexus/features/maps/presentation/map_evidence_details.dart';
 import 'package:nexus/features/maps/presentation/note_detail_graph_screen.dart';
 
 class GeneratedMapScreen extends StatefulWidget {
@@ -166,6 +167,18 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     });
   }
 
+  void _showNodeEvidenceSheet(MapNodeModel node, MapCanvasData data) {
+    final details = buildMapEvidenceDetails(selectedNode: node, data: data);
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _NodeEvidenceSheet(details: details),
+    );
+  }
+
   String _relativeTime(DateTime input) {
     final now = DateTime.now();
     final difference = now.difference(input.toLocal());
@@ -246,6 +259,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                 nodePositions: _nodePositions,
                 canvasSize: _canvasSize,
                 onNodeDrag: _handleNodeDrag,
+                onNodeSelected: _showNodeEvidenceSheet,
               ),
             ),
           ),
@@ -326,6 +340,222 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _NodeEvidenceSheet extends StatelessWidget {
+  const _NodeEvidenceSheet({required this.details});
+
+  final MapEvidenceDetails details;
+
+  static const Color _sheetSurface = Color(0xFF242220);
+  static const Color _textMuted = Color(0xFFC0BFBD);
+  static const Color _accent = Color(0xFFC8BCF6);
+
+  @override
+  Widget build(BuildContext context) {
+    final node = details.selectedNode;
+    final body = node.body?.trim();
+
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: _sheetSurface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  node.label.trim().isEmpty ? 'Untitled node' : node.label.trim(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  body == null || body.isEmpty
+                      ? 'No node description saved.'
+                      : body,
+                  style: const TextStyle(
+                    color: _textMuted,
+                    fontSize: 14,
+                    height: 1.45,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                _EvidenceBlock(
+                  title: 'Node evidence',
+                  evidence: node.evidence,
+                  fallback: 'No node evidence saved for this node.',
+                ),
+                const SizedBox(height: 22),
+                const Text(
+                  'Related connections',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (details.connections.isEmpty)
+                  const Text(
+                    'No related connections saved for this node.',
+                    style: TextStyle(
+                      color: _textMuted,
+                      fontSize: 14,
+                      height: 1.4,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  )
+                else
+                  ...details.connections.map(_ConnectionEvidenceItem.new),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConnectionEvidenceItem extends StatelessWidget {
+  const _ConnectionEvidenceItem(this.connection);
+
+  final MapEvidenceConnection connection;
+
+  @override
+  Widget build(BuildContext context) {
+    final connectedLabel = connection.connectedNode.label.trim().isEmpty
+        ? 'Untitled node'
+        : connection.connectedNode.label.trim();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${connection.directionLabel} $connectedLabel',
+                style: const TextStyle(
+                  color: _NodeEvidenceSheet._textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                connection.displayLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  height: 1.3,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              _EvidenceBlock(
+                title: 'Edge evidence',
+                evidence: connection.edge.evidence,
+                fallback: 'No edge evidence saved for this connection.',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EvidenceBlock extends StatelessWidget {
+  const _EvidenceBlock({
+    required this.title,
+    required this.evidence,
+    required this.fallback,
+  });
+
+  final String title;
+  final String? evidence;
+  final String fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = evidence?.trim();
+    final hasEvidence = value != null && value.isNotEmpty;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: hasEvidence
+            ? _NodeEvidenceSheet._accent.withValues(alpha: 0.1)
+            : Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: hasEvidence
+              ? _NodeEvidenceSheet._accent.withValues(alpha: 0.32)
+              : Colors.white10,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                color: hasEvidence
+                    ? _NodeEvidenceSheet._accent
+                    : _NodeEvidenceSheet._textMuted,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              hasEvidence ? value : fallback,
+              style: TextStyle(
+                color: hasEvidence ? Colors.white : _NodeEvidenceSheet._textMuted,
+                fontSize: 14,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
