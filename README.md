@@ -70,7 +70,7 @@ set SUPABASE_ANON_KEY=<fill>
 - Workspace shell and auth flow UI have been polished without changing the core data contracts.
 - Note workspace now uses `Sources`, `Notes`, and `Studio`, with read/edit mode, refined note actions, translation, PDF export, and dedicated generated-map viewing.
 - PDF import is implemented for mobile-supported platforms through the vendored `third_party/pdf_text` package path, with source-only linking, full extract append/replace, page-level reading, page-level append/replace into the note draft, and storage-backed source reopening after save.
-- The source reader has been refined into a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, and clearer loading copy for long PDF names.
+- The source reader has been refined into a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, clearer loading copy for long PDF names, durable same-device reader cache, and reader/import state sync after background completion.
 - Re-generating a map for the same note now replaces the previous generated map instead of creating duplicates.
 
 ### Current Architecture State
@@ -81,7 +81,7 @@ set SUPABASE_ANON_KEY=<fill>
 - AI backend remains validation + generation only.
 - Flutter persists `maps`, `map_nodes`, and `map_edges`.
 - `main_map_screen.dart` still orchestrates the main workspace; note-generated maps open on a dedicated detail screen.
-- PDF handling remains local/UI-side note preparation, with Supabase Storage used only to persist a saved source file for later reopening on the same account.
+- PDF handling remains local/UI-side note preparation, with Supabase Storage used only to persist a saved source file and app-local cache used to speed later reader reopening on the same device/account.
 - Current graph direction is still dot-first visuals with zoom-conditional labels.
 
 ### Important Constraints
@@ -129,6 +129,7 @@ set SUPABASE_ANON_KEY=<fill>
   - `analysis_options.yaml`
   - `android/app/build.gradle.kts`
   - `third_party/pdf_text/...`
+  - `lib/features/notes/data/note_pdf_local_cache_paths.dart`
 
 ### Next Recommended Steps
 

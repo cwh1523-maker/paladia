@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class NotePdfStorageException implements Exception {
@@ -81,6 +82,14 @@ class NotePdfStorageService {
     NotePdfSourceRef source, {
     void Function(String message)? onProgress,
   }) async {
+    final cacheFile = await NotePdfLocalCachePaths.cachedPdfFile(source.path);
+    if (await cacheFile.exists()) {
+      onProgress?.call(
+        'Using saved local PDF copy...\n${_compactFileName(source.fileName)}',
+      );
+      return cacheFile;
+    }
+
     onProgress?.call(
       'Loading saved PDF source...\n${_compactFileName(source.fileName)}',
     );
@@ -89,14 +98,6 @@ class NotePdfStorageService {
       final bytes = await supabaseClient.storage
           .from(source.bucket)
           .download(source.path, queryParams: {'download': source.fileName});
-      final cacheDir = Directory(
-        '${Directory.systemTemp.path}${Platform.pathSeparator}nexus_pdf_sources',
-      );
-      await cacheDir.create(recursive: true);
-
-      final cacheFile = File(
-        '${cacheDir.path}${Platform.pathSeparator}${_cacheKeyForPath(source.path)}.pdf',
-      );
       await cacheFile.writeAsBytes(bytes, flush: true);
       return cacheFile;
     } catch (_) {
@@ -116,6 +117,12 @@ class NotePdfStorageService {
       throw const NotePdfStorageException(
         'Failed to remove the PDF source from storage.',
       );
+    } finally {
+      try {
+        await NotePdfLocalCachePaths.clearArtifacts(path);
+      } catch (_) {
+        // Best-effort local cleanup only.
+      }
     }
   }
 
@@ -136,10 +143,6 @@ class NotePdfStorageService {
     final sanitized = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final collapsed = sanitized.replaceAll(RegExp(r'_+'), '_');
     return collapsed.isEmpty ? 'source.pdf' : collapsed;
-  }
-
-  String _cacheKeyForPath(String path) {
-    return path.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
   }
 
   String _compactFileName(String fileName) {

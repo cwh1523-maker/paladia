@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-11
+Last updated: 2026-06-12
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -96,6 +96,12 @@ Purpose: execute the agreed priority order without scope drift.
   - deleting a note now also removes its stored PDF source object
   - source metadata is persisted on the note row without moving PDF extraction into the Flask backend
   - map delete feedback now uses a shorter, cleaner workspace snackbar
+- Completed durable reader-cache and completion-state sync pass:
+  - saved PDF reader artifacts now cache in app-local storage for more reliable same-device reopen
+  - reopening a saved note can restore reader-ready state from durable local cache instead of waiting for fresh in-memory extraction
+  - closing import/loading status no longer leaves the workspace ambiguous when processing later finishes
+  - app-styled completion notices now guide the user back to `Open Reader` or `Review import`
+  - background-finished imports do not auto-apply themselves to the source or notes until the user explicitly reviews the result
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -194,10 +200,6 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 ## 4A) Current Note/PDF Polish Queue
 
-- [ ] Decide whether one more focused source-reader polish pass is needed:
-  - push the reader further toward a professional PDF-viewer feel
-  - trim dock density if real-device review still feels crowded
-  - review jump-to-page and page-navigation ergonomics on device
 - [ ] Compress `Notes` tab chrome so the editor gets more vertical space.
 - [ ] Finish visual differentiation across `Sources`, `Notes`, and `Studio`.
 - [ ] Revisit a dedicated Maps library/management screen only if the workspace drawer becomes too crowded in real usage.

@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
 import 'package:pdf_text/pdf_text.dart';
 
 class NotePdfPage {
@@ -41,13 +44,17 @@ class NotePdfImportResult {
   }
 }
 
+class NotePdfFileSelection {
+  const NotePdfFileSelection({required this.fileName, required this.path});
+
+  final String fileName;
+  final String path;
+}
+
 class NotePdfImportService {
   const NotePdfImportService();
 
-  Future<NotePdfImportResult?> importFromPicker({
-    void Function(String message)? onProgress,
-  }) async {
-    onProgress?.call('Opening the PDF picker...');
+  Future<NotePdfFileSelection?> pickPdfFile() async {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['pdf'],
@@ -66,9 +73,21 @@ class NotePdfImportService {
       );
     }
 
+    return NotePdfFileSelection(fileName: file.name, path: path);
+  }
+
+  Future<NotePdfImportResult?> importFromPicker({
+    void Function(String message)? onProgress,
+  }) async {
+    onProgress?.call('Opening the PDF picker...');
+    final pickedFile = await pickPdfFile();
+    if (pickedFile == null) {
+      return null;
+    }
+
     return importFromPath(
-      fileName: file.name,
-      path: path,
+      fileName: pickedFile.fileName,
+      path: pickedFile.path,
       onProgress: onProgress,
     );
   }
@@ -127,6 +146,93 @@ class NotePdfImportService {
         rethrow;
       }
       throw const NotePdfImportException('Failed to read text from that PDF.');
+    }
+  }
+
+  Future<NotePdfImportResult?> readCachedExtraction({
+    required String cacheKey,
+    required String localFilePath,
+  }) async {
+    final cacheFile = await NotePdfLocalCachePaths.parsedCacheFile(cacheKey);
+    if (!await cacheFile.exists()) {
+      return null;
+    }
+
+    try {
+      final raw =
+          jsonDecode(await cacheFile.readAsString()) as Map<String, dynamic>;
+      final rawPages = raw['pages'];
+      if (rawPages is! List) {
+        return null;
+      }
+
+      final pages = rawPages
+          .whereType<Map>()
+          .map(
+            (page) => NotePdfPage(
+              number: (page['number'] as num?)?.toInt() ?? 0,
+              text: (page['text'] as String? ?? '').trim(),
+            ),
+          )
+          .where((page) => page.number > 0)
+          .toList(growable: false);
+      if (pages.isEmpty) {
+        return null;
+      }
+
+      final extractedText =
+          ((raw['extractedText'] as String?) ?? '').trim().isNotEmpty
+          ? (raw['extractedText'] as String).trim()
+          : pages
+                .where((page) => page.text.trim().isNotEmpty)
+                .map((page) => page.text.trim())
+                .join('\n\n');
+      if (extractedText.isEmpty) {
+        return null;
+      }
+
+      final cachedFileName = (raw['fileName'] as String?)?.trim();
+      return NotePdfImportResult(
+        fileName: cachedFileName == null || cachedFileName.isEmpty
+            ? 'Saved PDF source'
+            : cachedFileName,
+        localFilePath: localFilePath,
+        pageCount: (raw['pageCount'] as num?)?.toInt() ?? pages.length,
+        extractedText: extractedText,
+        pages: pages,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writeCachedExtraction({
+    required String cacheKey,
+    required NotePdfImportResult result,
+  }) async {
+    try {
+      final cacheFile = await NotePdfLocalCachePaths.parsedCacheFile(cacheKey);
+      await cacheFile.writeAsString(
+        jsonEncode({
+          'fileName': result.fileName,
+          'pageCount': result.pageCount,
+          'extractedText': result.extractedText,
+          'pages': result.pages
+              .map((page) => {'number': page.number, 'text': page.text})
+              .toList(growable: false),
+        }),
+        flush: true,
+      );
+    } catch (_) {
+      // Local cache failures should not block the reader flow.
+    }
+  }
+
+  Future<void> clearCachedExtraction({required String cacheKey}) async {
+    try {
+      await NotePdfLocalCachePaths.clearArtifacts(cacheKey);
+    } catch (_) {
+      // Best-effort cleanup only.
     }
   }
 

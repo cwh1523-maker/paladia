@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
 import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
+import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
 import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
 import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
@@ -26,6 +28,28 @@ class _SourceReaderResult {
 
   final int selectedPageIndex;
   final _SourceReaderAction? action;
+}
+
+class _BusyOverlayCancelled implements Exception {
+  const _BusyOverlayCancelled();
+}
+
+class _WorkspaceNoticeState {
+  const _WorkspaceNoticeState({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 }
 
 class _DraftPdfSource {
@@ -119,9 +143,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   _DraftPdfSource? _savedPdfSource;
   _DraftPdfSource? _draftPdfSource;
   NotePdfImportResult? _activeImportedPdf;
+  NotePdfImportResult? _pendingBackgroundImportedPdf;
   String? _autoImportedPdfTitle;
   int? _latestImportedPdfPageCount;
   int _selectedImportedPdfPageIndex = 0;
+  int _pdfImportOperationToken = 0;
+  int _sourceReaderLoadToken = 0;
   bool _isSaving = false;
   bool _isGeneratingMap = false;
   bool _isDeletingNote = false;
@@ -132,6 +159,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   bool _isReadMode = false;
   bool _isApplyingSystemTitle = false;
   _NoteWorkspaceTab _currentTab = _NoteWorkspaceTab.notes;
+  _WorkspaceNoticeState? _workspaceNotice;
 
   bool get _hasSavedWorkspace => _currentNote != null;
   bool get _hasUnsavedChanges {
@@ -175,6 +203,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   bool get _hasLoadedImportedPdf => _activeImportedPdf != null;
 
+  bool get _hasPendingBackgroundImport => _pendingBackgroundImportedPdf != null;
+
   NotePdfPage? get _selectedImportedPdfPage {
     final imported = _activeImportedPdf;
     if (imported == null || imported.pages.isEmpty) {
@@ -191,6 +221,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final selectedPage = _selectedImportedPdfPage;
     if (selectedPage != null && selectedPage.text.trim().isNotEmpty) {
       return selectedPage.text;
+    }
+    if (_hasPendingBackgroundImport && !_hasImportedPdfSource) {
+      return 'A processed PDF is ready in Attached Files. Review it to link the source or move extracted text into Notes.';
     }
     if (_draftPdfSource?.isStored == true) {
       return 'Saved PDF source available. Open the reader to load the stored document back into this workspace.';
@@ -225,7 +258,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         return <String>[
           _hasSavedWorkspace ? 'Saved workspace' : 'Draft workspace',
           _hasImportedPdfSource ? 'PDF source' : 'Text source',
-          _hasImportedPdfSource && _selectedImportedPdfPage != null
+          _hasPendingBackgroundImport && !_hasImportedPdfSource
+              ? 'Import ready'
+              : _hasImportedPdfSource && _selectedImportedPdfPage != null
               ? 'Page ${_selectedImportedPdfPage!.number}'
               : '$_wordCount words',
         ];
@@ -267,6 +302,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _autoImportedPdfTitle = _savedTitle;
       }
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
+      unawaited(_hydrateStoredReaderCache());
     }
 
     _titleController.addListener(_handleTitleChanged);
@@ -308,6 +344,145 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     if (autoTitle != null && _titleController.text.trim() != autoTitle) {
       _autoImportedPdfTitle = null;
     }
+  }
+
+  Future<void> _hydrateStoredReaderCache() async {
+    final persistedSource = _draftPdfSource?.persistedRef;
+    if (persistedSource == null || _activeImportedPdf != null) {
+      return;
+    }
+
+    final cachedPdfFile = await NotePdfLocalCachePaths.cachedPdfFile(
+      persistedSource.path,
+    );
+    final cachedImport = await _pdfImportService.readCachedExtraction(
+      cacheKey: persistedSource.path,
+      localFilePath: cachedPdfFile.path,
+    );
+    if (!mounted || cachedImport == null) {
+      return;
+    }
+
+    final currentPersistedSource = _draftPdfSource?.persistedRef;
+    if (currentPersistedSource == null ||
+        currentPersistedSource.path != persistedSource.path) {
+      return;
+    }
+
+    _loadImportedPdfIntoWorkspace(cachedImport);
+  }
+
+  void _loadImportedPdfIntoWorkspace(NotePdfImportResult imported) {
+    final firstReadableIndex = imported.pages.indexWhere(
+      (page) => page.text.trim().isNotEmpty,
+    );
+    final nextSelectedIndex = imported.pages.isEmpty
+        ? 0
+        : (firstReadableIndex >= 0 ? firstReadableIndex : 0);
+
+    setState(() {
+      _activeImportedPdf = imported;
+      _latestImportedPdfPageCount = imported.pageCount;
+      _selectedImportedPdfPageIndex = nextSelectedIndex;
+    });
+  }
+
+  Future<_ImportedPdfAction?> _promptImportedPdfAction(
+    NotePdfImportResult imported,
+  ) {
+    return showDialog<_ImportedPdfAction>(
+      context: context,
+      builder: (dialogContext) {
+        return _ActionDialog(
+          icon: Icons.picture_as_pdf_outlined,
+          accentColor: softGold,
+          title: 'Use imported PDF source',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                imported.fileName,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${imported.pageCount} pages | ${imported.wordCount} extracted words',
+                style: TextStyle(
+                  color: textGrey.withValues(alpha: 0.84),
+                  fontSize: 13,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Keep the PDF in Sources only, or move the full extract into Notes now.',
+                style: TextStyle(
+                  color: textGrey.withValues(alpha: 0.9),
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            _DialogButtonSpec(
+              label: 'Source Only',
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportedPdfAction.sourceOnly),
+            ),
+            _DialogButtonSpec(
+              label: 'Replace Notes',
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportedPdfAction.replace),
+            ),
+            _DialogButtonSpec(
+              label: 'Append to Notes',
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _ImportedPdfAction.append),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showWorkspaceNotice(_WorkspaceNoticeState notice) {
+    if (!mounted) return;
+    setState(() {
+      _workspaceNotice = notice;
+    });
+  }
+
+  void _dismissWorkspaceNotice() {
+    if (!mounted || _workspaceNotice == null) {
+      return;
+    }
+    setState(() {
+      _workspaceNotice = null;
+    });
+  }
+
+  Future<void> _reviewPendingBackgroundImport() async {
+    final imported = _pendingBackgroundImportedPdf;
+    if (imported == null) {
+      return;
+    }
+
+    _dismissWorkspaceNotice();
+    final action = await _promptImportedPdfAction(imported);
+    if (!mounted || action == null) {
+      return;
+    }
+
+    setState(() {
+      _pendingBackgroundImportedPdf = null;
+    });
+    _applyImportedPdfToWorkspace(imported, action: action);
   }
 
   void _reloadNoteOutputs() {
@@ -451,9 +626,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     required _ImportedPdfAction action,
   }) {
     final shouldAdoptTitle = _shouldAutoAdoptPdfTitle(imported.fileName);
+    _dismissWorkspaceNotice();
 
     setState(() {
       _activeImportedPdf = imported;
+      _pendingBackgroundImportedPdf = null;
       _draftPdfSource = _DraftPdfSource(
         fileName: imported.fileName,
         pageCount: imported.pageCount,
@@ -498,6 +675,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Future<void> _openSourceReader() async {
+    _dismissWorkspaceNotice();
     var imported = _activeImportedPdf;
     if (imported == null || imported.pages.isEmpty) {
       final storedSource = _draftPdfSource;
@@ -508,28 +686,79 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         return;
       }
 
+      final requestToken = ++_sourceReaderLoadToken;
       try {
+        final persistedSource = storedSource!.persistedRef!;
         final downloadedImport = await _runWithBusyOverlay<NotePdfImportResult>(
           title: 'Loading Source Reader',
           initialMessage:
               'Downloading the saved PDF source so this workspace can reopen the reader.',
+          allowCancel: true,
+          cancelLabel: 'Close status',
+          onBackgroundCompleteAfterClose: (completedImport) {
+            if (!mounted || requestToken != _sourceReaderLoadToken) {
+              return;
+            }
+            final currentPersistedSource = _draftPdfSource?.persistedRef;
+            if (currentPersistedSource == null ||
+                currentPersistedSource.path != persistedSource.path) {
+              return;
+            }
+
+            _loadImportedPdfIntoWorkspace(completedImport);
+            _showWorkspaceNotice(
+              _WorkspaceNoticeState(
+                icon: Icons.menu_book_rounded,
+                iconTint: softGold,
+                title: 'Reader ready',
+                message:
+                    '${persistedSource.fileName} finished preparing. You can open the extracted reader now.',
+                actionLabel: 'Open Reader',
+                onAction: () {
+                  _dismissWorkspaceNotice();
+                  unawaited(_openSourceReader());
+                },
+              ),
+            );
+          },
           action: (updateMessage) async {
             final downloadedFile = await _pdfStorageService
                 .downloadSourceToCache(
-                  storedSource!.persistedRef!,
+                  persistedSource,
                   onProgress: updateMessage,
                 );
+            final cachedImport = await _pdfImportService.readCachedExtraction(
+              cacheKey: persistedSource.path,
+              localFilePath: downloadedFile.path,
+            );
+            if (cachedImport != null) {
+              updateMessage(
+                'Using saved local reader data.\n${storedSource.fileName}',
+              );
+              return cachedImport;
+            }
             updateMessage(
               'PDF downloaded.\n${storedSource.fileName}\nRebuilding the reader now.',
             );
-            return _pdfImportService.importFromPath(
+            final rebuiltImport = await _pdfImportService.importFromPath(
               fileName: storedSource.fileName,
               path: downloadedFile.path,
               onProgress: updateMessage,
             );
+            await _pdfImportService.writeCachedExtraction(
+              cacheKey: persistedSource.path,
+              result: rebuiltImport,
+            );
+            return rebuiltImport;
           },
         );
         imported = downloadedImport;
+      } on _BusyOverlayCancelled {
+        if (!mounted) return;
+        _showMessage(
+          'Loading status closed. PDF processing may still finish in the background.',
+        );
+        return;
       } on NotePdfStorageException catch (error) {
         if (!mounted) return;
         _showMessage(error.message);
@@ -615,11 +844,54 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     required String initialMessage,
     required Future<T> Function(void Function(String message) updateMessage)
     action,
+    bool allowCancel = false,
+    String cancelLabel = 'Cancel',
+    void Function(T value)? onBackgroundCompleteAfterClose,
   }) async {
-    _busyOverlayNotifier.value = _BusyOverlayState(
-      title: title,
-      message: initialMessage,
-    );
+    final resultCompleter = Completer<T>();
+    BuildContext? overlayDialogContext;
+    var dismissRequestedBeforeBuild = false;
+    var overlayClosed = false;
+    var operationActive = true;
+
+    void closeOverlay() {
+      if (overlayClosed) {
+        return;
+      }
+      overlayClosed = true;
+      _busyOverlayNotifier.value = null;
+      if (overlayDialogContext != null) {
+        Navigator.of(overlayDialogContext!, rootNavigator: true).pop();
+      } else {
+        dismissRequestedBeforeBuild = true;
+      }
+    }
+
+    void cancelOverlay() {
+      if (!allowCancel || !operationActive) {
+        return;
+      }
+      operationActive = false;
+      if (!resultCompleter.isCompleted) {
+        resultCompleter.completeError(const _BusyOverlayCancelled());
+      }
+      closeOverlay();
+    }
+
+    void updateOverlay(String message) {
+      if (!operationActive) {
+        return;
+      }
+      _busyOverlayNotifier.value = _BusyOverlayState(
+        title: title,
+        message: message,
+        canCancel: allowCancel,
+        cancelLabel: cancelLabel,
+        onCancel: allowCancel ? cancelOverlay : null,
+      );
+    }
+
+    updateOverlay(initialMessage);
 
     final dialogFuture = showGeneralDialog<void>(
       context: context,
@@ -627,6 +899,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       barrierLabel: title,
       barrierColor: Colors.black.withValues(alpha: 0.62),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        overlayDialogContext = dialogContext;
+        if (dismissRequestedBeforeBuild) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!dialogContext.mounted) {
+              return;
+            }
+            Navigator.of(dialogContext, rootNavigator: true).pop();
+          });
+        }
         return PopScope(
           canPop: false,
           child: ValueListenableBuilder<_BusyOverlayState?>(
@@ -654,18 +935,28 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       },
     );
 
-    try {
-      return await action((message) {
-        _busyOverlayNotifier.value = _BusyOverlayState(
-          title: title,
-          message: message,
-        );
-      });
-    } finally {
-      _busyOverlayNotifier.value = null;
-      if (mounted) {
-        Navigator.of(context, rootNavigator: true).pop();
+    unawaited(() async {
+      try {
+        final value = await action((message) {
+          updateOverlay(message);
+        });
+        if (operationActive && !resultCompleter.isCompleted) {
+          resultCompleter.complete(value);
+        } else if (!operationActive) {
+          onBackgroundCompleteAfterClose?.call(value);
+        }
+      } catch (error, stackTrace) {
+        if (operationActive && !resultCompleter.isCompleted) {
+          resultCompleter.completeError(error, stackTrace);
+        }
+      } finally {
+        closeOverlay();
       }
+    }());
+
+    try {
+      return await resultCompleter.future;
+    } finally {
       await dialogFuture.catchError((_) {});
     }
   }
@@ -719,6 +1010,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     NotePdfSourceRef? uploadedPdfSource;
     final previousPdfSource = _savedPdfSource?.persistedRef;
+    NotePdfImportResult? importedPdfForCache;
 
     try {
       var pdfSourceForSave = _draftPdfSource?.persistedRef;
@@ -732,6 +1024,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         }
 
         final localPdfFile = File(imported.localFilePath);
+        importedPdfForCache = imported;
         if (!await localPdfFile.exists()) {
           _showMessage(
             'The selected PDF is no longer available on this device. Re-import it before saving.',
@@ -782,6 +1075,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             bucket: previousPdfSource.bucket,
             path: previousPdfSource.path,
           );
+          await _pdfImportService.clearCachedExtraction(
+            cacheKey: previousPdfSource.path,
+          );
         } catch (_) {
           // Keep the note save successful even if old-source cleanup fails.
         }
@@ -798,6 +1094,20 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _latestImportedPdfPageCount = _savedPdfSource?.pageCount;
         _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
       });
+
+      if (uploadedPdfSource != null && importedPdfForCache != null) {
+        final importedSourceFile = File(importedPdfForCache.localFilePath);
+        if (await importedSourceFile.exists()) {
+          await NotePdfLocalCachePaths.storePdfCopy(
+            cacheKey: uploadedPdfSource.path,
+            sourceFile: importedSourceFile,
+          );
+        }
+        await _pdfImportService.writeCachedExtraction(
+          cacheKey: uploadedPdfSource.path,
+          result: importedPdfForCache,
+        );
+      }
 
       if (showFeedback) {
         _showMessage('Note saved.');
@@ -1244,16 +1554,56 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _isImportingPdf = true;
     });
 
-    NotePdfImportResult? imported;
+    NotePdfFileSelection? selectedPdf;
+    late final NotePdfImportResult imported;
+    final requestToken = ++_pdfImportOperationToken;
     try {
-      imported = await _runWithBusyOverlay<NotePdfImportResult?>(
+      selectedPdf = await _pdfImportService.pickPdfFile();
+      if (selectedPdf == null) {
+        return;
+      }
+
+      imported = await _runWithBusyOverlay<NotePdfImportResult>(
         title: 'Importing PDF',
         initialMessage:
-            'Choose a PDF source to bring into this note. Larger PDFs can take a little longer on mobile.',
+            'Preparing the selected PDF for this workspace. Larger PDFs can take a little longer on mobile.',
+        allowCancel: true,
+        cancelLabel: 'Close status',
+        onBackgroundCompleteAfterClose: (completedImport) {
+          if (!mounted || requestToken != _pdfImportOperationToken) {
+            return;
+          }
+          setState(() {
+            _pendingBackgroundImportedPdf = completedImport;
+          });
+          _showWorkspaceNotice(
+            _WorkspaceNoticeState(
+              icon: Icons.picture_as_pdf_outlined,
+              iconTint: softGold,
+              title: 'Import ready',
+              message:
+                  '${completedImport.fileName} finished processing. Review it now to choose how it enters this workspace.',
+              actionLabel: 'Review import',
+              onAction: () {
+                unawaited(_reviewPendingBackgroundImport());
+              },
+            ),
+          );
+        },
         action: (updateMessage) async {
-          return _pdfImportService.importFromPicker(onProgress: updateMessage);
+          return _pdfImportService.importFromPath(
+            fileName: selectedPdf!.fileName,
+            path: selectedPdf.path,
+            onProgress: updateMessage,
+          );
         },
       );
+    } on _BusyOverlayCancelled {
+      if (!mounted) return;
+      _showMessage(
+        'Import status closed. PDF processing may still finish in the background.',
+      );
+      return;
     } on NotePdfImportException catch (error) {
       if (!mounted) return;
       _showMessage(error.message);
@@ -1270,71 +1620,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       }
     }
 
-    if (!mounted || imported == null) return;
+    if (!mounted) return;
 
-    final action = await showDialog<_ImportedPdfAction>(
-      context: context,
-      builder: (dialogContext) {
-        return _ActionDialog(
-          icon: Icons.picture_as_pdf_outlined,
-          accentColor: softGold,
-          title: 'Use imported PDF source',
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                imported!.fileName,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${imported.pageCount} pages | ${imported.wordCount} extracted words',
-                style: TextStyle(
-                  color: textGrey.withValues(alpha: 0.82),
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Keep the PDF as a readable source in this workspace, or move the full extracted text into Notes if you really need the whole document there.',
-                style: TextStyle(
-                  color: textGrey.withValues(alpha: 0.88),
-                  fontSize: 14,
-                  height: 1.45,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            _DialogButtonSpec(
-              label: 'Cancel',
-              onPressed: () => Navigator.pop(dialogContext),
-            ),
-            _DialogButtonSpec(
-              label: 'Source only',
-              isPrimary: true,
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _ImportedPdfAction.sourceOnly),
-            ),
-            _DialogButtonSpec(
-              label: 'Replace Notes',
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _ImportedPdfAction.replace),
-            ),
-            _DialogButtonSpec(
-              label: 'Append to Notes',
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _ImportedPdfAction.append),
-            ),
-          ],
-        );
-      },
-    );
+    final action = await _promptImportedPdfAction(imported);
 
     if (!mounted || action == null) return;
 
@@ -1382,12 +1670,18 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
 
     final noteId = _currentNote!.id;
+    final persistedPdfSource = _savedPdfSource?.persistedRef;
     setState(() {
       _isDeletingNote = true;
     });
 
     try {
       await _notesRepository.deleteNote(noteId);
+      if (persistedPdfSource != null) {
+        await _pdfImportService.clearCachedExtraction(
+          cacheKey: persistedPdfSource.path,
+        );
+      }
       if (!mounted) return;
       Navigator.pop(context);
     } catch (_) {
@@ -1782,6 +2076,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Widget _buildSourcesTab() {
+    final pendingBackgroundImport = _pendingBackgroundImportedPdf;
+    final hasPendingBackgroundImport = pendingBackgroundImport != null;
+
     return SingleChildScrollView(
       key: const ValueKey<String>('sources'),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -1837,14 +2134,20 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           const SizedBox(height: 18),
           _buildSectionLabel('Attached Files'),
           _InfoCard(
-            icon: _hasImportedPdfSource
+            icon: hasPendingBackgroundImport
+                ? Icons.download_done_rounded
+                : _hasImportedPdfSource
                 ? Icons.picture_as_pdf_outlined
                 : Icons.upload_file_outlined,
             iconTint: softGold,
-            title: _hasImportedPdfSource ? 'Imported PDF ready' : 'Import PDF',
-            subtitle: _hasImportedPdfSource
-                ? 'Review the extracted text in Notes, then save so the PDF source stays reopenable from storage.'
-                : 'Bring a study PDF into this workspace, then refine the extracted text before generating a map.',
+            title: hasPendingBackgroundImport
+                ? 'Background import ready'
+                : (_hasImportedPdfSource ? 'Imported PDF ready' : 'Import PDF'),
+            subtitle: hasPendingBackgroundImport
+                ? 'This PDF finished processing after you closed the status window. Review it now to choose how it enters this workspace.'
+                : (_hasImportedPdfSource
+                      ? 'Review the extracted text in Notes, then save so the PDF source stays reopenable from storage.'
+                      : 'Bring a study PDF into this workspace, then refine the extracted text before generating a map.'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1857,9 +2160,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     border: Border.all(color: Colors.white10),
                   ),
                   child: Text(
-                    _hasImportedPdfSource
-                        ? 'Current source: ${_activePdfSourceLabel!}. Keep the PDF here as source material, then move only the pages or chunks you want into Notes.'
-                        : 'Pick a PDF to link it into this workspace. Notes stays editable, so imported source text does not have to become one giant note body.',
+                    hasPendingBackgroundImport
+                        ? '${pendingBackgroundImport.fileName} is ready to review. Your current source stays unchanged until you choose whether to keep it in Sources only, replace Notes, or append into Notes.'
+                        : (_hasImportedPdfSource
+                              ? 'Current source: ${_activePdfSourceLabel!}. Keep the PDF here as source material, then move only the pages or chunks you want into Notes.'
+                              : 'Pick a PDF to link it into this workspace. Notes stays editable, so imported source text does not have to become one giant note body.'),
                     style: const TextStyle(
                       color: textGrey,
                       fontSize: 13,
@@ -1867,13 +2172,35 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     ),
                   ),
                 ),
+                if (hasPendingBackgroundImport) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _MetaChip(
+                        label: '${pendingBackgroundImport.pageCount} pages',
+                      ),
+                      _MetaChip(
+                        label:
+                            '${pendingBackgroundImport.nonEmptyPageCount} readable pages',
+                      ),
+                      _MetaChip(
+                        label:
+                            '${pendingBackgroundImport.wordCount} extracted words',
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
                   children: [
                     ElevatedButton.icon(
-                      onPressed: _isImportingPdf ? null : _importPdfSource,
+                      onPressed: hasPendingBackgroundImport
+                          ? _reviewPendingBackgroundImport
+                          : (_isImportingPdf ? null : _importPdfSource),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primaryPurple,
                         foregroundColor: darkCanvas,
@@ -1896,7 +2223,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             )
                           : const Icon(Icons.picture_as_pdf_outlined, size: 18),
                       label: Text(
-                        _isImportingPdf
+                        hasPendingBackgroundImport
+                            ? 'Review import'
+                            : _isImportingPdf
                             ? 'Importing PDF...'
                             : (_hasImportedPdfSource
                                   ? 'Import another PDF'
@@ -1904,7 +2233,26 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    if (_hasImportedPdfSource)
+                    if (hasPendingBackgroundImport)
+                      OutlinedButton(
+                        onPressed: _isImportingPdf ? null : _importPdfSource,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        child: const Text(
+                          'Import another PDF',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      )
+                    else if (_hasImportedPdfSource)
                       OutlinedButton(
                         onPressed: () => _switchTab(_NoteWorkspaceTab.notes),
                         style: OutlinedButton.styleFrom(
@@ -2086,16 +2434,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Widget _buildNotesTab() {
     return Padding(
       key: const ValueKey<String>('notes'),
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Container(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               decoration: BoxDecoration(
                 color: darkPanel,
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: Colors.white10),
                 boxShadow: [
                   BoxShadow(
@@ -2116,14 +2464,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       onEditTap: () => _setReadMode(false),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   if (_hasImportedPdfSource) ...[
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                       decoration: BoxDecoration(
                         color: softGold.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color: softGold.withValues(alpha: 0.16),
                         ),
@@ -2134,9 +2482,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           Icon(
                             Icons.picture_as_pdf_outlined,
                             color: softGold,
-                            size: 18,
+                            size: 16,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               _isContentEmpty
@@ -2144,7 +2492,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   : 'This note is the refined study layer. Keep the full PDF in Sources, and use Notes for the parts you actually want to sharpen.',
                               style: TextStyle(
                                 color: textGrey.withValues(alpha: 0.9),
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 height: 1.45,
                               ),
                             ),
@@ -2152,7 +2500,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                   ],
                   if (_isReadMode) ...[
                     Text(
@@ -2161,18 +2509,18 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: _hasImportedPdfSource ? 22 : 26,
+                        fontSize: _hasImportedPdfSource ? 20 : 24,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Container(
                       width: double.infinity,
                       height: 1,
                       color: Colors.white10,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Expanded(
                       child: Scrollbar(
                         thumbVisibility: true,
@@ -2187,7 +2535,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       controller: _titleController,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 28,
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
                       ),
@@ -2195,7 +2543,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         hintText: 'Untitled notebook',
                         hintStyle: TextStyle(
                           color: Colors.white38,
-                          fontSize: 28,
+                          fontSize: 24,
                           fontWeight: FontWeight.w700,
                         ),
                         border: InputBorder.none,
@@ -2216,11 +2564,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             : 'Start writing here.',
                         style: TextStyle(
                           color: textGrey.withValues(alpha: 0.74),
-                          fontSize: 13,
+                          fontSize: 12.5,
                           height: 1.45,
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                     ],
                     Expanded(
                       child: TextField(
@@ -2265,7 +2613,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 : 'Save once to unlock Studio.',
             style: TextStyle(
               color: textGrey.withValues(alpha: 0.7),
-              fontSize: 12,
+              fontSize: 11.5,
               height: 1.45,
             ),
           ),
@@ -2499,116 +2847,130 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         backgroundColor: darkCanvas,
         body: SafeArea(
           bottom: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Row(
-                  children: [
-                    _HeaderIconButton(
-                      icon: Icons.arrow_back_rounded,
-                      onPressed: _attemptCloseEditor,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _displayTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      children: [
+                        _HeaderIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          onPressed: _attemptCloseEditor,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (!compactWritingChrome &&
+                                  _currentTab != _NoteWorkspaceTab.notes) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  _currentTab == _NoteWorkspaceTab.sources
+                                      ? 'Source material'
+                                      : 'Studio outputs',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: textGrey.withValues(alpha: 0.82),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        _HeaderIconButton(
+                          icon: Icons.more_horiz_rounded,
+                          onPressed: _showNoteActions,
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _isSaving || !_hasUnsavedChanges
+                              ? null
+                              : () => _saveNote(),
+                          style: TextButton.styleFrom(
+                            backgroundColor: _hasUnsavedChanges
+                                ? primaryPurple.withValues(alpha: 0.14)
+                                : Colors.white.withValues(alpha: 0.04),
+                            foregroundColor: _hasUnsavedChanges
+                                ? primaryPurple
+                                : textGrey.withValues(alpha: 0.72),
+                            disabledBackgroundColor: Colors.white.withValues(
+                              alpha: 0.04,
+                            ),
+                            disabledForegroundColor: textGrey.withValues(
+                              alpha: 0.72,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          if (!compactWritingChrome &&
-                              _currentTab != _NoteWorkspaceTab.notes) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              _currentTab == _NoteWorkspaceTab.sources
-                                  ? 'Source material'
-                                  : 'Studio outputs',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: textGrey.withValues(alpha: 0.82),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                          child: _isSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: primaryPurple,
+                                  ),
+                                )
+                              : Text(
+                                  _hasUnsavedChanges ? 'Save' : 'Saved',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    _HeaderIconButton(
-                      icon: Icons.more_horiz_rounded,
-                      onPressed: _showNoteActions,
+                  ),
+                  if (!compactWritingChrome) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                      child: _ContextMetaRow(labels: _topMetaLabels()),
                     ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: _isSaving || !_hasUnsavedChanges
-                          ? null
-                          : () => _saveNote(),
-                      style: TextButton.styleFrom(
-                        backgroundColor: _hasUnsavedChanges
-                            ? primaryPurple.withValues(alpha: 0.14)
-                            : Colors.white.withValues(alpha: 0.04),
-                        foregroundColor: _hasUnsavedChanges
-                            ? primaryPurple
-                            : textGrey.withValues(alpha: 0.72),
-                        disabledBackgroundColor: Colors.white.withValues(
-                          alpha: 0.04,
-                        ),
-                        disabledForegroundColor: textGrey.withValues(
-                          alpha: 0.72,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: _isSaving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: primaryPurple,
-                              ),
-                            )
-                          : Text(
-                              _hasUnsavedChanges ? 'Save' : 'Saved',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                    ),
+                    const SizedBox(height: 8),
                   ],
-                ),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _buildBody(),
+                    ),
+                  ),
+                ],
               ),
-              if (!compactWritingChrome) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: _ContextMetaRow(labels: _topMetaLabels()),
+              if (_workspaceNotice != null)
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 14,
+                  child: _WorkspaceNoticeCard(
+                    notice: _workspaceNotice!,
+                    onDismiss: _dismissWorkspaceNotice,
+                  ),
                 ),
-                const SizedBox(height: 8),
-              ],
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: _buildBody(),
-                ),
-              ),
             ],
           ),
         ),
@@ -2705,7 +3067,7 @@ class _ModeToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(999),
@@ -2750,7 +3112,7 @@ class _ModeToggleChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
         child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: isSelected
                 ? _NoteEditorScreenState.primaryPurple
@@ -2896,6 +3258,118 @@ class _InfoCard extends StatelessWidget {
           ),
           if (child is! SizedBox) ...[const SizedBox(height: 18), child],
         ],
+      ),
+    );
+  }
+}
+
+class _WorkspaceNoticeCard extends StatelessWidget {
+  const _WorkspaceNoticeCard({required this.notice, required this.onDismiss});
+
+  final _WorkspaceNoticeState notice;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        decoration: BoxDecoration(
+          color: _NoteEditorScreenState.darkPanelRaised,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white10),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.24),
+              blurRadius: 18,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: notice.iconTint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: notice.iconTint.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  child: Icon(notice.icon, color: notice.iconTint, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        notice.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        notice.message,
+                        style: TextStyle(
+                          color: _NoteEditorScreenState.textGrey.withValues(
+                            alpha: 0.88,
+                          ),
+                          fontSize: 12.5,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: onDismiss,
+                  style: IconButton.styleFrom(
+                    foregroundColor: _NoteEditorScreenState.textGrey,
+                    backgroundColor: Colors.white.withValues(alpha: 0.04),
+                    minimumSize: const Size(36, 36),
+                  ),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
+            ),
+            if (notice.actionLabel != null && notice.onAction != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: notice.onAction,
+                  style: TextButton.styleFrom(
+                    backgroundColor: _NoteEditorScreenState.primaryPurple,
+                    foregroundColor: _NoteEditorScreenState.darkCanvas,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: Text(
+                    notice.actionLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -3382,10 +3856,19 @@ class _DialogActionButton extends StatelessWidget {
 }
 
 class _BusyOverlayState {
-  const _BusyOverlayState({required this.title, required this.message});
+  const _BusyOverlayState({
+    required this.title,
+    required this.message,
+    this.canCancel = false,
+    this.cancelLabel = 'Cancel',
+    this.onCancel,
+  });
 
   final String title;
   final String message;
+  final bool canCancel;
+  final String cancelLabel;
+  final VoidCallback? onCancel;
 }
 
 class _BusyOverlayCard extends StatelessWidget {
@@ -3484,6 +3967,32 @@ class _BusyOverlayCard extends StatelessWidget {
                   ),
                   fontSize: 12.5,
                   height: 1.4,
+                ),
+              ),
+            ],
+            if (state.canCancel && state.onCancel != null) ...[
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: state.onCancel,
+                style: TextButton.styleFrom(
+                  foregroundColor: _NoteEditorScreenState.softGold,
+                  backgroundColor: Colors.white.withValues(alpha: 0.04),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: _NoteEditorScreenState.softGold.withValues(
+                        alpha: 0.16,
+                      ),
+                    ),
+                  ),
+                ),
+                child: Text(
+                  state.cancelLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -3676,9 +4185,8 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
       alpha: 0.12,
     );
     final text = _currentPage.text.trim();
-    final displayText = text.isEmpty
-        ? 'This page does not contain readable extracted text.'
-        : text;
+    final hasReadableText = text.isNotEmpty;
+    final displayText = text;
 
     return PopScope(
       canPop: false,
@@ -3691,7 +4199,7 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
         bottomNavigationBar: SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
             decoration: BoxDecoration(
               color: const Color(0xFF171615),
               border: Border(
@@ -3700,8 +4208,8 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.26),
-                  blurRadius: 18,
-                  offset: const Offset(0, -8),
+                  blurRadius: 14,
+                  offset: const Offset(0, -6),
                 ),
               ],
             ),
@@ -3750,13 +4258,13 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _NoteEditorScreenState.primaryPurple,
                           foregroundColor: _NoteEditorScreenState.darkCanvas,
-                          minimumSize: const Size.fromHeight(46),
+                          minimumSize: const Size.fromHeight(42),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
+                            horizontal: 12,
+                            vertical: 10,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(16),
                           ),
                         ),
                         icon: const Icon(Icons.playlist_add_rounded, size: 17),
@@ -3773,18 +4281,18 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                             _close(action: _SourceReaderAction.replace),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(46),
+                          minimumSize: const Size.fromHeight(42),
                           side: BorderSide(
                             color: _NoteEditorScreenState.softGold.withValues(
                               alpha: 0.26,
                             ),
                           ),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
+                            horizontal: 12,
+                            vertical: 10,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(16),
                           ),
                         ),
                         icon: Icon(
@@ -3810,7 +4318,7 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                 child: Row(
                   children: [
                     _HeaderIconButton(
@@ -3828,20 +4336,20 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Source reader',
+                            'Document reader',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: _NoteEditorScreenState.textGrey.withValues(
                                 alpha: 0.82,
                               ),
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -3858,21 +4366,21 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                        spacing: 6,
+                        runSpacing: 6,
                         children: [
                           _MetaChip(
                             label: '${_currentPage.wordCount} page words',
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
+                              horizontal: 10,
+                              vertical: 8,
                             ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.04),
@@ -3880,31 +4388,33 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                               border: Border.all(color: Colors.white10),
                             ),
                             child: Text(
-                              'Document view',
+                              hasReadableText
+                                  ? 'Extracted page view'
+                                  : 'Unreadable page',
                               style: TextStyle(
                                 color: _NoteEditorScreenState.textGrey
                                     .withValues(alpha: 0.84),
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       Expanded(
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                           decoration: BoxDecoration(
                             color: readerStage,
-                            borderRadius: BorderRadius.circular(28),
+                            borderRadius: BorderRadius.circular(24),
                             border: Border.all(color: Colors.white10),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(alpha: 0.18),
-                                blurRadius: 18,
-                                offset: const Offset(0, 10),
+                                blurRadius: 14,
+                                offset: const Offset(0, 8),
                               ),
                             ],
                           ),
@@ -3915,22 +4425,22 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                                 child: Container(
                                   width: double.infinity,
                                   padding: const EdgeInsets.fromLTRB(
-                                    18,
-                                    18,
-                                    18,
-                                    18,
+                                    16,
+                                    16,
+                                    16,
+                                    16,
                                   ),
                                   decoration: BoxDecoration(
                                     color: documentSurface,
-                                    borderRadius: BorderRadius.circular(24),
+                                    borderRadius: BorderRadius.circular(20),
                                     border: Border.all(color: documentBorder),
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black.withValues(
                                           alpha: 0.14,
                                         ),
-                                        blurRadius: 16,
-                                        offset: const Offset(0, 8),
+                                        blurRadius: 12,
+                                        offset: const Offset(0, 6),
                                       ),
                                     ],
                                   ),
@@ -3958,53 +4468,110 @@ class _SourceReaderScreenState extends State<_SourceReaderScreen> {
                                                   .softGold,
                                               fontSize: 12,
                                               fontWeight: FontWeight.w700,
-                                              letterSpacing: 0.45,
                                             ),
                                           ),
                                           const Spacer(),
                                           Text(
-                                            'PDF extract',
+                                            hasReadableText
+                                                ? 'Extracted text'
+                                                : 'No readable text',
                                             style: TextStyle(
                                               color: Colors.white.withValues(
                                                 alpha: 0.42,
                                               ),
-                                              fontSize: 11.5,
+                                              fontSize: 11,
                                               fontWeight: FontWeight.w600,
-                                              letterSpacing: 0.3,
                                             ),
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 10),
                                       Divider(
                                         color: Colors.white.withValues(
                                           alpha: 0.08,
                                         ),
                                         height: 1,
                                       ),
-                                      const SizedBox(height: 16),
+                                      const SizedBox(height: 14),
                                       Expanded(
-                                        child: Scrollbar(
-                                          controller: _scrollController,
-                                          thumbVisibility: true,
-                                          child: SingleChildScrollView(
-                                            controller: _scrollController,
-                                            padding: const EdgeInsets.only(
-                                              right: 6,
-                                            ),
-                                            child: SelectableText(
-                                              displayText,
-                                              style: TextStyle(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.96,
+                                        child: hasReadableText
+                                            ? Scrollbar(
+                                                controller: _scrollController,
+                                                thumbVisibility: true,
+                                                child: SingleChildScrollView(
+                                                  controller: _scrollController,
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        right: 6,
+                                                      ),
+                                                  child: SelectableText(
+                                                    displayText,
+                                                    style: TextStyle(
+                                                      color: Colors.white
+                                                          .withValues(
+                                                            alpha: 0.96,
+                                                          ),
+                                                      fontSize: 15.5,
+                                                      height: 1.72,
+                                                    ),
+                                                  ),
                                                 ),
-                                                fontSize: 16,
-                                                height: 1.76,
-                                                letterSpacing: 0.08,
+                                              )
+                                            : Center(
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 16,
+                                                      ),
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .text_snippet_outlined,
+                                                        color: Colors.white
+                                                            .withValues(
+                                                              alpha: 0.38,
+                                                            ),
+                                                        size: 28,
+                                                      ),
+                                                      const SizedBox(
+                                                        height: 10,
+                                                      ),
+                                                      Text(
+                                                        'This page does not contain readable extracted text.',
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: TextStyle(
+                                                          color:
+                                                              _NoteEditorScreenState
+                                                                  .textGrey
+                                                                  .withValues(
+                                                                    alpha: 0.88,
+                                                                  ),
+                                                          fontSize: 13,
+                                                          height: 1.45,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 6),
+                                                      Text(
+                                                        'Move to another page or jump directly to a page with readable text.',
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: TextStyle(
+                                                          color: Colors.white
+                                                              .withValues(
+                                                                alpha: 0.5,
+                                                              ),
+                                                          fontSize: 11.5,
+                                                          height: 1.45,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                          ),
-                                        ),
                                       ),
                                     ],
                                   ),
@@ -4035,10 +4602,10 @@ class _ReaderPageBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: _NoteEditorScreenState.softGold.withValues(alpha: 0.16),
         ),
@@ -4047,7 +4614,7 @@ class _ReaderPageBadge extends StatelessWidget {
         'Page $currentPage/$totalPages',
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 12,
+          fontSize: 11.5,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -4083,9 +4650,9 @@ class _ReaderDockButton extends StatelessWidget {
           alpha: 0.42,
         ),
         disabledBackgroundColor: Colors.white.withValues(alpha: 0.03),
-        minimumSize: const Size.fromHeight(46),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        minimumSize: const Size.fromHeight(42),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         side: BorderSide(
           color: Colors.white.withValues(alpha: disabled ? 0.05 : 0.1),
         ),
@@ -4096,7 +4663,10 @@ class _ReaderDockButton extends StatelessWidget {
             ? [
                 Text(
                   label,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Icon(icon, size: 16),
@@ -4106,7 +4676,10 @@ class _ReaderDockButton extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   label,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
                 ),
               ],
       ),
@@ -4134,9 +4707,9 @@ class _ReaderPageFinderButton extends StatelessWidget {
         backgroundColor: _NoteEditorScreenState.softGold.withValues(
           alpha: 0.08,
         ),
-        minimumSize: const Size.fromHeight(46),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        minimumSize: const Size.fromHeight(42),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         side: BorderSide(
           color: _NoteEditorScreenState.softGold.withValues(alpha: 0.18),
         ),
@@ -4157,7 +4730,7 @@ class _ReaderPageFinderButton extends StatelessWidget {
                 label,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -4167,7 +4740,7 @@ class _ReaderPageFinderButton extends StatelessWidget {
                   color: _NoteEditorScreenState.textGrey.withValues(
                     alpha: 0.78,
                   ),
-                  fontSize: 11.5,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),

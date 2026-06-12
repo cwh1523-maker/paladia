@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-11
+Last updated: 2026-06-12
 
 ## Purpose
 
@@ -44,8 +44,10 @@ Core loop:
   - save gating before `Studio` generation
   - unsaved-exit protection
 - Saved PDF sources are persisted through Supabase Storage in a private per-user bucket, while extracted note content and source metadata stay on the `notes` row.
+- Parsed reader state is cached locally on-device so saved PDF sources can reopen faster and the `Sources` UI can recover reader-ready state across later sessions on the same device.
 - PDF text extraction uses the vendored `third_party/pdf_text` package path and mobile-supported platform checks.
 - The source reader now uses a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, a tighter bottom control dock, and clearer loading overlay messaging for long PDF names.
+- If a user closes import/loading status early, the underlying parse may still finish; the workspace now surfaces app-styled completion notices and updates the `Sources` UI to reflect the completed state instead of silently reverting to the saved-only view.
 - The note workspace interaction pass tightened the current UX without changing note/data contracts:
   - long-note read mode now favors readability over dense chrome
   - custom rename/delete flows now match the app direction more closely
@@ -100,6 +102,7 @@ Core loop:
 9. Backend startup guidance now correctly distinguishes PowerShell env syntax from `cmd.exe` syntax to avoid false auth/config failures during local verification.
 10. PDF import and source reader work are kept local to Flutter note preparation so the backend remains validation + generation only.
 11. Saved source-file persistence uses Supabase Storage directly from Flutter and does not expand the Flask backend contract.
+12. True parse cancellation is still not implemented because the vendored `pdf_text` path exposes no cancellation hook; the current UX closes foreground status honestly while ignoring any late result unless it is intentionally reattached through the workspace state flow.
 
 ## Architecture Rules
 
@@ -137,16 +140,17 @@ Core loop:
 - Step 16 Note workspace interaction refinement: completed.
 - Step 17 PDF import to note workflow: completed.
 - Step 18 Source reader document-viewer refinement: completed.
+- Step 19 Saved-source storage and reopen flow: completed.
+- Step 20 Durable local reader cache and background-completion state sync: completed.
 
 ## Next Direction
 
-1. Decide whether to do one more focused source-reader polish pass before broader UI follow-up.
-2. Complete the two queued note-workspace visual passes:
+1. Complete the two queued note-workspace visual passes:
    - compress `Notes` tab chrome so the editor gets more vertical space
    - finish visual differentiation across `Sources`, `Notes`, and `Studio`
-3. Keep a dedicated Maps library/management screen deferred unless real usage shows the workspace drawer is no longer sufficient.
-4. After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
-5. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
+2. Keep a dedicated Maps library/management screen deferred unless real usage shows the workspace drawer is no longer sufficient.
+3. After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
+4. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
 
 ## Deferred Scope
 
