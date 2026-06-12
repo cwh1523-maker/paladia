@@ -15,6 +15,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
     required this.mapCanvasFuture,
     required this.nodePositions,
     required this.canvasSize,
+    this.selectedNodeId,
     required this.onNodeDrag,
     this.onNodeSelected,
   });
@@ -23,6 +24,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
   final Future<MapCanvasData>? mapCanvasFuture;
   final Map<String, Offset> nodePositions;
   final double canvasSize;
+  final String? selectedNodeId;
   final void Function(String nodeId, Offset delta) onNodeDrag;
   final MapNodeSelected? onNodeSelected;
 
@@ -73,6 +75,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
                 child: _GraphNode(
                   node: node,
                   radius: 16,
+                  isSelected: node.id == selectedNodeId,
                   onTap: () => onNodeSelected?.call(node, data),
                   onPanUpdate: (delta) => onNodeDrag(node.id, delta),
                 ),
@@ -89,12 +92,14 @@ class _GraphNode extends StatelessWidget {
   const _GraphNode({
     required this.node,
     required this.radius,
+    required this.isSelected,
     required this.onTap,
     required this.onPanUpdate,
   });
 
   final MapNodeModel node;
   final double radius;
+  final bool isSelected;
   final VoidCallback onTap;
   final ValueChanged<Offset> onPanUpdate;
 
@@ -112,16 +117,33 @@ class _GraphNode extends StatelessWidget {
             Container(
               width: (radius + 4) * 2,
               height: (radius + 4) * 2,
-              decoration: const BoxDecoration(color: Color(0xFFC8BCF6), shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: isSelected ? Colors.white : const Color(0xFFC8BCF6),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isSelected ? const Color(0xFFC8BCF6) : Colors.transparent,
+                  width: 2,
+                ),
+                boxShadow: [
+                  if (isSelected)
+                    BoxShadow(
+                      color: const Color(0xFFC8BCF6).withValues(alpha: 0.42),
+                      blurRadius: 14,
+                      spreadRadius: 2,
+                    ),
+                ],
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
+                  color: Colors.white.withValues(alpha: isSelected ? 0.14 : 0.08),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.white24),
+                  border: Border.all(
+                    color: isSelected ? const Color(0xFFC8BCF6) : Colors.white24,
+                  ),
                 ),
                 child: Text(
                   node.label,

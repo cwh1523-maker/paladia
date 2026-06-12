@@ -34,6 +34,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
   int _loadedNodeCount = 0;
   int _loadedEdgeCount = 0;
   String? _canvasStatus;
+  String? _selectedEvidenceNodeId;
   double _currentScale = 1.0;
   Timer? _persistDebounce;
 
@@ -169,6 +170,9 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
   void _showNodeEvidenceSheet(MapNodeModel node, MapCanvasData data) {
     final details = buildMapEvidenceDetails(selectedNode: node, data: data);
+    setState(() {
+      _selectedEvidenceNodeId = node.id;
+    });
 
     showModalBottomSheet<void>(
       context: context,
@@ -176,7 +180,14 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _NodeEvidenceSheet(details: details),
-    );
+    ).whenComplete(() {
+      if (!mounted || _selectedEvidenceNodeId != node.id) {
+        return;
+      }
+      setState(() {
+        _selectedEvidenceNodeId = null;
+      });
+    });
   }
 
   String _relativeTime(DateTime input) {
@@ -258,6 +269,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                 mapCanvasFuture: _mapCanvasFuture,
                 nodePositions: _nodePositions,
                 canvasSize: _canvasSize,
+                selectedNodeId: _selectedEvidenceNodeId,
                 onNodeDrag: _handleNodeDrag,
                 onNodeSelected: _showNodeEvidenceSheet,
               ),
