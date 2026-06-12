@@ -79,6 +79,35 @@ class MapsRepository {
     }
   }
 
+  @visibleForTesting
+  static Map<String, dynamic>? buildGeneratedEdgeRow({
+    required String mapId,
+    required GeneratedMapEdgeInput edge,
+    required Map<String, String> nodeIdMap,
+  }) {
+    final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
+    final targetNodeId = nodeIdMap[edge.targetClientNodeId];
+    if (sourceNodeId == null || targetNodeId == null) {
+      return null;
+    }
+    if (sourceNodeId == targetNodeId) {
+      return null;
+    }
+
+    final evidence = edge.evidence?.trim();
+
+    return {
+      'map_id': mapId,
+      'source_node_id': sourceNodeId,
+      'target_node_id': targetNodeId,
+      'label': edge.label,
+      'edge_type': edge.edgeType,
+      'metadata': {
+        if (evidence != null && evidence.isNotEmpty) 'evidence': evidence,
+      },
+    };
+  }
+
   Future<MapModel> createMapFromNote({
     required String noteId,
     required String title,
@@ -162,21 +191,14 @@ class MapsRepository {
 
           final edgeRows = <Map<String, dynamic>>[];
           for (final edge in edges) {
-            final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
-            final targetNodeId = nodeIdMap[edge.targetClientNodeId];
-            if (sourceNodeId == null || targetNodeId == null) {
-              continue;
+            final row = buildGeneratedEdgeRow(
+              mapId: createdMapId,
+              edge: edge,
+              nodeIdMap: nodeIdMap,
+            );
+            if (row != null) {
+              edgeRows.add(row);
             }
-            if (sourceNodeId == targetNodeId) {
-              continue;
-            }
-            edgeRows.add({
-              'map_id': createdMapId,
-              'source_node_id': sourceNodeId,
-              'target_node_id': targetNodeId,
-              'label': edge.label,
-              'edge_type': edge.edgeType,
-            });
           }
 
           if (edgeRows.isNotEmpty) {

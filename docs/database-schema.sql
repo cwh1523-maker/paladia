@@ -144,6 +144,7 @@ create table if not exists public.map_edges (
   target_node_id uuid not null,
   label text,
   edge_type text not null default 'related',
+  metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
   constraint map_edges_source_node_same_map
@@ -157,6 +158,9 @@ create table if not exists public.map_edges (
   constraint map_edges_no_self_loop
     check (source_node_id <> target_node_id)
 );
+
+alter table public.map_edges
+  add column if not exists metadata jsonb not null default '{}'::jsonb;
 
 -- Helpful indexes for ownership filtering and map loading.
 create index if not exists profiles_email_idx on public.profiles(email);

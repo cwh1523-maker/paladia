@@ -144,4 +144,78 @@ void main() {
       expect(calls, ['persistFresh', 'cleanup:map-new']);
     });
   });
+
+  group('MapsRepository.buildGeneratedEdgeRow', () {
+    const nodeIdMap = {
+      'client-a': 'node-a',
+      'client-b': 'node-b',
+    };
+
+    test('persists trimmed edge evidence into metadata', () {
+      final row = MapsRepository.buildGeneratedEdgeRow(
+        mapId: 'map-1',
+        nodeIdMap: nodeIdMap,
+        edge: const GeneratedMapEdgeInput(
+          sourceClientNodeId: 'client-a',
+          targetClientNodeId: 'client-b',
+          label: 'supports',
+          edgeType: 'supports',
+          evidence: '  Same source summary section.  ',
+        ),
+      );
+
+      expect(row, isNotNull);
+      expect(row!['map_id'], 'map-1');
+      expect(row['source_node_id'], 'node-a');
+      expect(row['target_node_id'], 'node-b');
+      expect(row['label'], 'supports');
+      expect(row['edge_type'], 'supports');
+      expect(row['metadata'], {'evidence': 'Same source summary section.'});
+    });
+
+    test('keeps metadata empty when edge evidence is absent', () {
+      final row = MapsRepository.buildGeneratedEdgeRow(
+        mapId: 'map-1',
+        nodeIdMap: nodeIdMap,
+        edge: const GeneratedMapEdgeInput(
+          sourceClientNodeId: 'client-a',
+          targetClientNodeId: 'client-b',
+          label: null,
+          edgeType: 'related',
+          evidence: '   ',
+        ),
+      );
+
+      expect(row, isNotNull);
+      expect(row!['metadata'], isEmpty);
+    });
+
+    test('skips edges with missing or self-loop node ids', () {
+      final missingNodeRow = MapsRepository.buildGeneratedEdgeRow(
+        mapId: 'map-1',
+        nodeIdMap: nodeIdMap,
+        edge: const GeneratedMapEdgeInput(
+          sourceClientNodeId: 'client-a',
+          targetClientNodeId: 'missing-client',
+          label: null,
+          edgeType: 'related',
+          evidence: null,
+        ),
+      );
+      final selfLoopRow = MapsRepository.buildGeneratedEdgeRow(
+        mapId: 'map-1',
+        nodeIdMap: const {'client-a': 'node-a', 'client-b': 'node-a'},
+        edge: const GeneratedMapEdgeInput(
+          sourceClientNodeId: 'client-a',
+          targetClientNodeId: 'client-b',
+          label: null,
+          edgeType: 'related',
+          evidence: null,
+        ),
+      );
+
+      expect(missingNodeRow, isNull);
+      expect(selfLoopRow, isNull);
+    });
+  });
 }
