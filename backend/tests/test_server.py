@@ -1,7 +1,11 @@
 import unittest
 from unittest.mock import patch
 
-from app.server import create_app
+from app.server import (
+    _generate_map_deterministic,
+    _normalize_generated_map_payload,
+    create_app,
+)
 
 
 class GenerateMapFromNoteEndpointTests(unittest.TestCase):
@@ -137,6 +141,123 @@ class GenerateMapFromNoteEndpointTests(unittest.TestCase):
         self.assertIn('edges', data)
         self.assertGreaterEqual(len(data['nodes']), 1)
         self.assertGreaterEqual(len(data['edges']), 0)
+
+
+class MapGenerationHelperTests(unittest.TestCase):
+    def test_deterministic_generation_returns_valid_map_shape(self):
+        generated = _generate_map_deterministic(
+            title='Photosynthesis',
+            content='Plants convert light into energy. Chlorophyll captures sunlight.',
+        )
+
+        self.assertEqual(generated['map_title'], 'Photosynthesis Map')
+        self.assertGreaterEqual(len(generated['nodes']), 1)
+        self.assertIn('edges', generated)
+        first_node = generated['nodes'][0]
+        self.assertEqual(first_node['id'], 'n0')
+        self.assertEqual(first_node['node_type'], 'core')
+        self.assertEqual(first_node['evidence'], first_node['body'])
+
+    def test_normalize_accepts_valid_payload_and_preserves_evidence(self):
+        normalized = _normalize_generated_map_payload(
+            {
+                'map_title': 'Cell Biology Map',
+                'nodes': [
+                    {
+                        'id': 'a',
+                        'label': 'Cell membrane',
+                        'body': 'Controls movement in and out of the cell.',
+                        'node_type': 'core',
+                        'evidence': 'The membrane controls transport.',
+                        'metadata': {'source_page': 2},
+                        'x': 12,
+                        'y': 24,
+                    },
+                    {
+                        'id': 'b',
+                        'label': 'Diffusion',
+                        'evidence': 'Diffusion moves particles down a gradient.',
+                    },
+                ],
+                'edges': [
+                    {
+                        'source_id': 'a',
+                        'target_id': 'b',
+                        'label': 'explains',
+                        'edge_type': 'supports',
+                        'evidence': 'Diffusion is a membrane transport process.',
+                        'metadata': {'confidence': 'medium'},
+                    },
+                ],
+            },
+            fallback_title='Cell Biology',
+        )
+
+        self.assertEqual(normalized['map_title'], 'Cell Biology Map')
+        self.assertEqual(normalized['nodes'][0]['evidence'], 'The membrane controls transport.')
+        self.assertEqual(normalized['nodes'][0]['metadata'], {'source_page': 2})
+        self.assertEqual(normalized['edges'][0]['evidence'], 'Diffusion is a membrane transport process.')
+        self.assertEqual(normalized['edges'][0]['metadata'], {'confidence': 'medium'})
+
+    def test_normalize_rejects_payload_without_valid_nodes(self):
+        with self.assertRaises(ValueError):
+            _normalize_generated_map_payload(
+                {
+                    'map_title': 'Invalid Map',
+                    'nodes': [{'id': 'a', 'label': '   '}],
+                    'edges': [],
+                },
+                fallback_title='Invalid',
+            )
+
+    def test_normalize_handles_malformed_optional_values(self):
+        normalized = _normalize_generated_map_payload(
+            {
+                'map_title': '   ',
+                'nodes': [
+                    {
+                        'id': 123,
+                        'label': 'Valid node',
+                        'body': 456,
+                        'node_type': '',
+                        'evidence': 789,
+                        'x': 'bad',
+                        'y': True,
+                    },
+                ],
+                'edges': 'not-a-list',
+            },
+            fallback_title='Fallback',
+        )
+
+        self.assertEqual(normalized['map_title'], 'Fallback Map')
+        self.assertEqual(normalized['nodes'][0]['id'], 'n0')
+        self.assertEqual(normalized['nodes'][0]['body'], None)
+        self.assertEqual(normalized['nodes'][0]['node_type'], 'concept')
+        self.assertNotIn('evidence', normalized['nodes'][0])
+        self.assertEqual(normalized['nodes'][0]['x'], 0.0)
+        self.assertEqual(normalized['nodes'][0]['y'], 0.0)
+        self.assertEqual(normalized['edges'], [])
+
+    def test_normalize_drops_edges_that_reference_unknown_nodes_or_self_loops(self):
+        normalized = _normalize_generated_map_payload(
+            {
+                'map_title': 'Safe Edges',
+                'nodes': [
+                    {'id': 'a', 'label': 'A'},
+                    {'id': 'b', 'label': 'B'},
+                ],
+                'edges': [
+                    {'source_id': 'a', 'target_id': 'b', 'label': 'valid'},
+                    {'source_id': 'a', 'target_id': 'missing', 'label': 'invalid'},
+                    {'source_id': 'a', 'target_id': 'a', 'label': 'self'},
+                ],
+            },
+            fallback_title='Safe',
+        )
+
+        self.assertEqual(len(normalized['edges']), 1)
+        self.assertEqual(normalized['edges'][0]['label'], 'valid')
 
 
 if __name__ == '__main__':

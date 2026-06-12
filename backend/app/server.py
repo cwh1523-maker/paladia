@@ -131,52 +131,14 @@ def create_app() -> Flask:
             )
             return jsonify({'error': 'ownership check failed'}), 500
 
-        # MVP fallback: deterministic extraction from note text.
-        # Replace this with Gemini structured generation in the next iteration.
-        segments = [
-            segment.strip()
-            for segment in re.split(r'[\n\r]+|(?<=[.!?])\s+', content)
-            if segment.strip()
-        ]
-
-        seed_points = segments[:6] if segments else [title]
-
-        nodes = []
-        for index, sentence in enumerate(seed_points):
-            node_id = f'n{index}'
-            short_label = sentence[:48].strip()
-            if len(sentence) > 48:
-                short_label += '...'
-            nodes.append(
-                {
-                    'id': node_id,
-                    'label': short_label or f'Concept {index + 1}',
-                    'body': sentence,
-                    'node_type': 'core' if index == 0 else 'concept',
-                    'evidence': sentence,
-                    'x': float((index % 3) * 220),
-                    'y': float((index // 3) * 180),
-                }
-            )
-
-        edges = []
-        for index in range(1, len(nodes)):
-            edges.append(
-                {
-                    'source_id': 'n0',
-                    'target_id': f'n{index}',
-                    'label': 'supports',
-                    'edge_type': 'related',
-                    'evidence': nodes[index]['body'],
-                }
-            )
+        generated_map = _generate_map_deterministic(title=title, content=content)
 
         response = (
             jsonify(
                 {
-                    'map_title': f'{title} Map',
-                    'nodes': nodes,
-                    'edges': edges,
+                    'map_title': generated_map['map_title'],
+                    'nodes': generated_map['nodes'],
+                    'edges': generated_map['edges'],
                 }
             ),
             200,
@@ -189,12 +151,172 @@ def create_app() -> Flask:
             status_code=200,
             reason='ok',
             elapsed_ms=_elapsed_ms(started_at),
-            node_count=len(nodes),
-            edge_count=len(edges),
+            node_count=len(generated_map['nodes']),
+            edge_count=len(generated_map['edges']),
         )
         return response
 
     return app
+
+
+def _generate_map_deterministic(*, title: str, content: str) -> dict[str, Any]:
+    segments = [
+        segment.strip()
+        for segment in re.split(r'[\n\r]+|(?<=[.!?])\s+', content)
+        if segment.strip()
+    ]
+
+    seed_points = segments[:6] if segments else [title]
+
+    nodes = []
+    for index, sentence in enumerate(seed_points):
+        node_id = f'n{index}'
+        short_label = sentence[:48].strip()
+        if len(sentence) > 48:
+            short_label += '...'
+        nodes.append(
+            {
+                'id': node_id,
+                'label': short_label or f'Concept {index + 1}',
+                'body': sentence,
+                'node_type': 'core' if index == 0 else 'concept',
+                'evidence': sentence,
+                'x': float((index % 3) * 220),
+                'y': float((index // 3) * 180),
+            }
+        )
+
+    edges = []
+    for index in range(1, len(nodes)):
+        edges.append(
+            {
+                'source_id': 'n0',
+                'target_id': f'n{index}',
+                'label': 'supports',
+                'edge_type': 'related',
+                'evidence': nodes[index]['body'],
+            }
+        )
+
+    return _normalize_generated_map_payload(
+        {
+            'map_title': f'{title} Map',
+            'nodes': nodes,
+            'edges': edges,
+        },
+        fallback_title=title,
+    )
+
+
+def _normalize_generated_map_payload(
+    payload: dict[str, Any],
+    *,
+    fallback_title: str,
+) -> dict[str, Any]:
+    map_title = _string_or_none(payload.get('map_title')) or f'{fallback_title} Map'
+    raw_nodes = payload.get('nodes')
+    raw_edges = payload.get('edges')
+    if not isinstance(raw_nodes, list):
+        raise ValueError('generated map payload must include a nodes list')
+    if not isinstance(raw_edges, list):
+        raw_edges = []
+
+    nodes: list[dict[str, Any]] = []
+    used_node_ids: set[str] = set()
+    for index, raw_node in enumerate(raw_nodes):
+        if not isinstance(raw_node, dict):
+            continue
+
+        label = _string_or_none(raw_node.get('label'))
+        if label is None:
+            continue
+
+        node_id = _string_or_none(raw_node.get('id')) or f'n{index}'
+        if node_id in used_node_ids:
+            node_id = _next_available_node_id(used_node_ids, index)
+        used_node_ids.add(node_id)
+
+        node = {
+            'id': node_id,
+            'label': label,
+            'body': _string_or_none(raw_node.get('body')),
+            'node_type': _string_or_none(raw_node.get('node_type')) or 'concept',
+            'x': _number_or_default(raw_node.get('x'), 0.0),
+            'y': _number_or_default(raw_node.get('y'), 0.0),
+        }
+        evidence = _string_or_none(raw_node.get('evidence'))
+        if evidence is not None:
+            node['evidence'] = evidence
+        metadata = _dict_or_none(raw_node.get('metadata'))
+        if metadata is not None:
+            node['metadata'] = metadata
+        nodes.append(node)
+
+    if not nodes:
+        raise ValueError('generated map payload must include at least one valid node')
+
+    valid_node_ids = {node['id'] for node in nodes}
+    edges: list[dict[str, Any]] = []
+    for raw_edge in raw_edges:
+        if not isinstance(raw_edge, dict):
+            continue
+
+        source_id = _string_or_none(raw_edge.get('source_id'))
+        target_id = _string_or_none(raw_edge.get('target_id'))
+        if source_id not in valid_node_ids or target_id not in valid_node_ids:
+            continue
+        if source_id == target_id:
+            continue
+
+        edge = {
+            'source_id': source_id,
+            'target_id': target_id,
+            'label': _string_or_none(raw_edge.get('label')),
+            'edge_type': _string_or_none(raw_edge.get('edge_type')) or 'related',
+        }
+        evidence = _string_or_none(raw_edge.get('evidence'))
+        if evidence is not None:
+            edge['evidence'] = evidence
+        metadata = _dict_or_none(raw_edge.get('metadata'))
+        if metadata is not None:
+            edge['metadata'] = metadata
+        edges.append(edge)
+
+    return {
+        'map_title': map_title,
+        'nodes': nodes,
+        'edges': edges,
+    }
+
+
+def _string_or_none(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _number_or_default(value: Any, default: float) -> float:
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    return default
+
+
+def _dict_or_none(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    return dict(value)
+
+
+def _next_available_node_id(used_node_ids: set[str], seed_index: int) -> str:
+    next_index = seed_index
+    while True:
+        candidate = f'n{next_index}'
+        if candidate not in used_node_ids:
+            return candidate
+        next_index += 1
 
 
 def _extract_bearer_token() -> str | None:
