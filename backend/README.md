@@ -55,6 +55,103 @@ $env:LLM_BASE_URL="https://<provider-host>/v1/chat/completions"
 
 Leave these unset, or set `LLM_PROVIDER=disabled`, to use deterministic generation only. The backend does not require an LLM API key to run.
 
+## Manual real-provider smoke test
+
+Purpose: verify the optional provider path without making normal tests depend on a paid API, network access, or provider availability.
+
+Do not commit provider API keys, bearer tokens, or local `.env` files.
+
+### 1) Baseline fallback check
+
+Start the backend without any `LLM_*` variables:
+
+```powershell
+cd backend
+$env:SUPABASE_URL="https://<project-ref>.supabase.co"
+$env:SUPABASE_ANON_KEY="<your-anon-key>"
+Remove-Item Env:\LLM_PROVIDER -ErrorAction SilentlyContinue
+Remove-Item Env:\LLM_API_KEY -ErrorAction SilentlyContinue
+Remove-Item Env:\LLM_MODEL -ErrorAction SilentlyContinue
+Remove-Item Env:\LLM_BASE_URL -ErrorAction SilentlyContinue
+python -m app.main
+```
+
+Expected result:
+
+- `GET /health` returns `{"status":"ok"}`.
+- Map generation still works through deterministic fallback.
+- No provider API key is required.
+
+### 2) Provider success check
+
+Restart the backend with provider config:
+
+```powershell
+$env:SUPABASE_URL="https://<project-ref>.supabase.co"
+$env:SUPABASE_ANON_KEY="<your-anon-key>"
+$env:LLM_PROVIDER="openai_compatible"
+$env:LLM_API_KEY="<provider-api-key>"
+$env:LLM_MODEL="<provider-model>"
+$env:LLM_BASE_URL="https://<provider-host>/v1/chat/completions"
+python -m app.main
+```
+
+Then generate a map from the Flutter `Studio` tab using a saved note with enough source text to produce several concepts.
+
+Expected result:
+
+- The endpoint still returns only `map_title`, `nodes`, and `edges`.
+- The generated map opens normally in Flutter.
+- Node evidence and edge evidence appear in the generated-map evidence sheet when the provider supplies them.
+- Backend logs still show the standard generation event with node and edge counts.
+
+### 3) Provider fallback check
+
+Repeat generation after deliberately making one provider value invalid, such as a bad `LLM_MODEL` or temporary bad `LLM_BASE_URL`.
+
+Expected result:
+
+- The request should not break the Flutter flow.
+- The backend should fall back to deterministic map generation.
+- The response shape should remain `map_title`, `nodes`, and `edges`.
+- No provider-specific fields should appear in the response.
+
+### 4) Smoke-test pass criteria
+
+The smoke test passes when:
+
+- deterministic generation works with no `LLM_*` config
+- provider generation works with valid config
+- invalid provider config falls back safely
+- generated maps still persist and reopen from Flutter
+- evidence display remains safe when evidence is missing
+
+### Optional endpoint smoke-test script
+
+Use this script only when the backend is already running and you have a real Supabase access token for a note owned by that user. The script calls the existing `/generate-map-from-note` endpoint and prints a safe summary. It does not print tokens or API keys.
+
+```powershell
+cd backend
+$env:AI_BACKEND_BASE_URL="http://127.0.0.1:5000"
+$env:SUPABASE_ACCESS_TOKEN="<signed-in-user-access-token>"
+$env:NEXUS_SMOKE_NOTE_ID="<owned-note-id>"
+$env:NEXUS_SMOKE_TITLE="Provider smoke test note"
+$env:NEXUS_SMOKE_CONTENT="A short note body with enough content to generate several concepts."
+python -m scripts.smoke_generate_map
+```
+
+Expected output:
+
+```text
+Smoke test passed.
+Backend: http://127.0.0.1:5000
+Map title: ...
+Nodes: ... (with evidence: ...)
+Edges: ... (with evidence: ...)
+```
+
+If required smoke-test variables are missing, the script exits before making any request. If the backend returns malformed output or provider-specific response fields, the script fails the smoke check.
+
 ## Hardening behavior (current)
 
 - Validates bearer token against Supabase Auth (`/auth/v1/user`).

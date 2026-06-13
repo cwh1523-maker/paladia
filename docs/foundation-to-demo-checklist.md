@@ -107,6 +107,11 @@ Purpose: execute the agreed priority order without scope drift.
   - Slice 2 added a read-only node evidence bottom sheet on generated maps
   - Slice 3 added selected-node visual highlight while the evidence sheet is open
   - old maps without evidence remain safe through fallback text and nullable evidence getters
+- Prepared real-provider smoke-test traceability:
+  - manual provider/fallback checklist is documented in `backend/README.md`
+  - opt-in endpoint smoke-test script is available at `backend/scripts/smoke_generate_map.py`
+  - result note template is recorded at `docs/audits/provider-smoke-test-2026-06-13.md`
+  - live provider execution is still pending and should be recorded without secrets
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -221,6 +226,11 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [ ] Prepare demo seed account/data.
 - [ ] Prepare clean walkthrough script:
   - sign in -> open/edit note -> generate map -> open map from dashboard.
+- [ ] Run and record real-provider map generation smoke test:
+  - baseline deterministic fallback with no `LLM_*` config
+  - provider success path with valid local config
+  - provider fallback path with invalid provider config
+  - record result in `docs/audits/provider-smoke-test-2026-06-13.md`
 - [x] Verify auth restore, profile load, notes graph, and dashboard all work on cold start.
 - [x] Verify foundation reliability on normal local runtime:
   - happy path
