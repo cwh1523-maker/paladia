@@ -2,7 +2,7 @@
 
 Date: 2026-06-13
 
-Status: hosted backend reachable; unauthenticated auth guard verified; authenticated physical-phone generation still pending.
+Status: hosted backend verified end to end on a physical phone.
 
 ## Scope
 
@@ -75,7 +75,7 @@ Pass: yes. The hosted endpoint still requires a Supabase bearer token before gen
 
 ### Physical-Phone Authenticated Generation
 
-Status: pending.
+Status: pass.
 
 Run Flutter with:
 
@@ -95,6 +95,14 @@ Pass criteria:
 - Generated map opens in Flutter.
 - Evidence sheet opens and closes safely.
 
+Result:
+
+```text
+Pass. User completed physical-phone verification and confirmed all criteria were fulfilled.
+```
+
+This completes the hosted deterministic fallback smoke test. The app can now generate maps through the Render-hosted backend without the development PC being present.
+
 ## Tooling Notes
 
 PowerShell `Invoke-RestMethod` and Windows `curl.exe` failed in the Codex sandbox with local TLS/Schannel errors before receiving an HTTP response. Node `fetch` successfully validated the hosted service, and the user's browser screenshot also showed `{"status":"ok"}` from `/health`.
@@ -104,4 +112,4 @@ PowerShell `Invoke-RestMethod` and Windows `curl.exe` failed in the Codex sandbo
 - Render Free can sleep or cold start after inactivity.
 - Valid provider-backed generation is still blocked by OpenAI quota/billing.
 - Hosted deterministic fallback is the current demo reliability path.
-- Full end-to-end hosted validation requires the physical phone app session.
+- The deployment branch should still remain unmerged until the invalid-provider fallback slice is completed or intentionally deferred.
