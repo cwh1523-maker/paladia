@@ -1,8 +1,12 @@
+import json
 import unittest
 from unittest.mock import patch
 
 from app.server import (
+    _generate_map,
     _generate_map_deterministic,
+    _generate_map_with_llm,
+    _load_json_object_from_text,
     _normalize_generated_map_payload,
     create_app,
 )
@@ -144,6 +148,177 @@ class GenerateMapFromNoteEndpointTests(unittest.TestCase):
 
 
 class MapGenerationHelperTests(unittest.TestCase):
+    def test_generation_falls_back_to_deterministic_when_llm_config_is_missing(self):
+        with patch.dict('os.environ', {}, clear=True):
+            generated = _generate_map(
+                title='Fallback',
+                content='First idea. Second idea.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Fallback Map')
+        self.assertGreaterEqual(len(generated['nodes']), 1)
+
+    def test_generation_uses_provider_when_configured_and_payload_is_valid(self):
+        provider_payload = {
+            'map_title': 'Provider Map',
+            'nodes': [
+                {
+                    'id': 'core',
+                    'label': 'Recall',
+                    'body': 'Recall improves with linked cues.',
+                    'node_type': 'core',
+                    'evidence': 'Recall improves with linked cues.',
+                },
+                {
+                    'id': 'cue',
+                    'label': 'Cue',
+                    'evidence': 'linked cues',
+                },
+            ],
+            'edges': [
+                {
+                    'source_id': 'core',
+                    'target_id': 'cue',
+                    'label': 'uses',
+                    'edge_type': 'supports',
+                    'evidence': 'linked cues',
+                },
+            ],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch(
+                'app.server._call_openai_compatible_provider',
+                return_value={
+                    'choices': [
+                        {
+                            'message': {
+                                'content': '```json\n'
+                                + json.dumps(provider_payload)
+                                + '\n```',
+                            },
+                        },
+                    ],
+                },
+            ),
+        ):
+            generated = _generate_map(
+                title='Recall',
+                content='Recall improves with linked cues.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Provider Map')
+        self.assertEqual(generated['nodes'][0]['evidence'], 'Recall improves with linked cues.')
+        self.assertEqual(generated['edges'][0]['evidence'], 'linked cues')
+
+    def test_generation_falls_back_when_provider_call_fails(self):
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', side_effect=TimeoutError),
+        ):
+            generated = _generate_map(
+                title='Timeout',
+                content='Provider timed out. Deterministic generation remains available.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Timeout Map')
+        self.assertGreaterEqual(len(generated['nodes']), 1)
+
+    def test_generation_falls_back_when_provider_payload_is_malformed(self):
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch(
+                'app.server._call_openai_compatible_provider',
+                return_value={
+                    'choices': [
+                        {
+                            'message': {
+                                'content': '{"map_title":"Broken","nodes":[],"edges":[]}',
+                            },
+                        },
+                    ],
+                },
+            ),
+        ):
+            generated = _generate_map(
+                title='Malformed',
+                content='A usable fallback node should still be produced.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Malformed Map')
+        self.assertGreaterEqual(len(generated['nodes']), 1)
+
+    def test_generation_falls_back_when_provider_edges_reference_unknown_nodes(self):
+        provider_payload = {
+            'map_title': 'Unsafe Provider Map',
+            'nodes': [{'id': 'a', 'label': 'A'}],
+            'edges': [{'source_id': 'a', 'target_id': 'missing', 'label': 'invalid'}],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', return_value=provider_payload),
+        ):
+            generated = _generate_map(
+                title='Unsafe',
+                content='Fallback should handle unsafe provider edges.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Unsafe Map')
+
+    def test_llm_generation_returns_none_when_provider_is_disabled(self):
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'disabled'}, clear=True):
+            generated = _generate_map_with_llm(
+                title='Disabled',
+                content='This should use deterministic generation elsewhere.',
+            )
+
+        self.assertIsNone(generated)
+
+    def test_json_loader_extracts_object_from_provider_text(self):
+        payload = _load_json_object_from_text(
+            'Here is the JSON:\n```json\n{"map_title":"Map","nodes":[],"edges":[]}\n```',
+        )
+
+        self.assertEqual(payload['map_title'], 'Map')
+
     def test_deterministic_generation_returns_valid_map_shape(self):
         generated = _generate_map_deterministic(
             title='Photosynthesis',

@@ -12,6 +12,11 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 
+_LLM_PROVIDER_OPENAI_COMPATIBLE = 'openai_compatible'
+_LLM_PROVIDER_DISABLED_VALUES = {'', 'disabled', 'off', 'false', 'none', 'deterministic'}
+_LLM_TIMEOUT_SECONDS = 20
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     logger = app.logger
@@ -131,7 +136,7 @@ def create_app() -> Flask:
             )
             return jsonify({'error': 'ownership check failed'}), 500
 
-        generated_map = _generate_map_deterministic(title=title, content=content)
+        generated_map = _generate_map(title=title, content=content)
 
         response = (
             jsonify(
@@ -157,6 +162,149 @@ def create_app() -> Flask:
         return response
 
     return app
+
+
+def _generate_map(*, title: str, content: str) -> dict[str, Any]:
+    generated_map = _generate_map_with_llm(title=title, content=content)
+    if generated_map is not None:
+        return generated_map
+    return _generate_map_deterministic(title=title, content=content)
+
+
+def _generate_map_with_llm(*, title: str, content: str) -> dict[str, Any] | None:
+    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
+    if provider in _LLM_PROVIDER_DISABLED_VALUES:
+        return None
+    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
+        return None
+
+    api_key = os.getenv('LLM_API_KEY', '').strip()
+    model = os.getenv('LLM_MODEL', '').strip()
+    base_url = os.getenv('LLM_BASE_URL', '').strip()
+    if not api_key or not model or not base_url:
+        return None
+
+    try:
+        payload = _call_openai_compatible_provider(
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            title=title,
+            content=content,
+        )
+        generated_payload = _extract_provider_map_payload(payload)
+        if _payload_has_unsafe_edges(generated_payload):
+            return None
+        return _normalize_generated_map_payload(
+            generated_payload,
+            fallback_title=title,
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        error.URLError,
+        error.HTTPError,
+        json.JSONDecodeError,
+        TimeoutError,
+    ):
+        return None
+
+
+def _call_openai_compatible_provider(
+    *,
+    api_key: str,
+    model: str,
+    base_url: str,
+    title: str,
+    content: str,
+) -> dict[str, Any]:
+    request_payload = {
+        'model': model,
+        'messages': [
+            {
+                'role': 'system',
+                'content': (
+                    'Generate a compact concept map from the provided note. '
+                    'Return only a JSON object with map_title, nodes, and edges. '
+                    'Each node needs id, label, body, node_type, x, y, and evidence '
+                    'when a direct quote from the note supports it. Each edge needs '
+                    'source_id, target_id, label, edge_type, and evidence when a '
+                    'direct quote from the note supports the relationship. Do not '
+                    'invent evidence that is not grounded in the note text.'
+                ),
+            },
+            {
+                'role': 'user',
+                'content': f'Title: {title}\n\nNote:\n{content}',
+            },
+        ],
+        'temperature': 0.2,
+        'response_format': {'type': 'json_object'},
+    }
+    data = json.dumps(request_payload).encode('utf-8')
+    req = urlrequest.Request(base_url, data=data, method='POST')
+    req.add_header('Authorization', f'Bearer {api_key}')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Accept', 'application/json')
+
+    with urlrequest.urlopen(req, timeout=_LLM_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _extract_provider_map_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
+    choices = response_payload.get('choices')
+    if isinstance(choices, list) and choices:
+        message = choices[0].get('message') if isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return _load_json_object_from_text(content)
+
+    if {'map_title', 'nodes', 'edges'}.intersection(response_payload.keys()):
+        return response_payload
+    raise ValueError('provider response did not include a map payload')
+
+
+def _load_json_object_from_text(text: str) -> dict[str, Any]:
+    stripped = text.strip()
+    start = stripped.find('{')
+    end = stripped.rfind('}')
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError('provider response content did not include JSON')
+    payload = json.loads(stripped[start : end + 1])
+    if not isinstance(payload, dict):
+        raise ValueError('provider response JSON must be an object')
+    return payload
+
+
+def _payload_has_unsafe_edges(payload: dict[str, Any]) -> bool:
+    raw_nodes = payload.get('nodes')
+    raw_edges = payload.get('edges')
+    if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+        return True
+
+    valid_node_ids = {
+        node_id
+        for raw_node in raw_nodes
+        if isinstance(raw_node, dict)
+        for node_id in [_string_or_none(raw_node.get('id'))]
+        if node_id is not None and _string_or_none(raw_node.get('label')) is not None
+    }
+    if not valid_node_ids:
+        return False
+
+    for raw_edge in raw_edges:
+        if not isinstance(raw_edge, dict):
+            return True
+        source_id = _string_or_none(raw_edge.get('source_id'))
+        target_id = _string_or_none(raw_edge.get('target_id'))
+        if source_id is None or target_id is None:
+            return True
+        if source_id not in valid_node_ids or target_id not in valid_node_ids:
+            return True
+        if source_id == target_id:
+            return True
+    return False
 
 
 def _generate_map_deterministic(*, title: str, content: str) -> dict[str, Any]:

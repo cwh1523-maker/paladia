@@ -42,7 +42,18 @@ Request body:
 }
 ```
 
-Current implementation is deterministic extraction from note text so the Flutter flow is fully testable now. Replace `app/server.py` generation block with Gemini structured output next.
+Map generation first tries optional provider-backed structured output when LLM config is present, then falls back to deterministic extraction from note text whenever the provider is disabled, missing config, unavailable, or returns unusable output. The Flutter contract stays the same: `map_title`, `nodes`, and `edges`.
+
+Optional provider-neutral LLM config:
+
+```powershell
+$env:LLM_PROVIDER="openai_compatible"
+$env:LLM_API_KEY="<provider-api-key>"
+$env:LLM_MODEL="<provider-model>"
+$env:LLM_BASE_URL="https://<provider-host>/v1/chat/completions"
+```
+
+Leave these unset, or set `LLM_PROVIDER=disabled`, to use deterministic generation only. The backend does not require an LLM API key to run.
 
 ## Hardening behavior (current)
 
