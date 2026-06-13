@@ -1,6 +1,6 @@
 # Nexus FYP Scope
 
-Last updated: 2026-06-11
+Last updated: 2026-06-13
 
 ## Purpose
 
@@ -95,7 +95,7 @@ Status: Core.
 Includes:
 
 - Backend AI bridge using Python Flask to match the FYP proposal.
-- Google Gemini SDK integration.
+- Provider-neutral LLM integration behind the Flask backend contract. Gemini remains an acceptable provider choice, but the app should not depend on provider-specific behavior.
 - Prompting that returns structured JSON for maps.
 - Hallucination control by requiring evidence from the provided note/file.
 - AI verdict baseline when the uploaded content already contains a conclusion.
@@ -105,7 +105,7 @@ First version:
 - Text note in, JSON node map out.
 - Each node and edge should include a short evidence quote or source reason.
 - The AI should say when the source text does not support a conclusion.
-- Current repo status: the integration path is live, but the generation logic is still MVP-level and not yet a deep concept-reasoning engine.
+- Current repo status: the integration path is live, generated node/edge evidence is persisted/displayed, but the generation logic is still MVP-level and not yet a deep concept-reasoning engine.
 
 Later:
 
@@ -150,7 +150,8 @@ Includes:
 
 First version:
 
-- This can be a simple explanation panel.
+- Implemented as a simple read-only explanation panel opened from node selection.
+- The panel shows node evidence and related incoming/outgoing edge evidence where available.
 - A full conversational chat UI can come later.
 
 ### Module G: Lecture Capture and Output Choices
@@ -251,7 +252,7 @@ Build these first:
 - Notes saved to Supabase.
 - Main directory showing note pages.
 - One note editor.
-- Generate node map from note text through Flask/Gemini.
+- Generate node map from note text through the Flask AI backend and a provider-neutral LLM integration.
 - Save generated map, nodes, and edges.
 - Display visual canvas for one note map.
 - Show AI evidence/reason for nodes and links.
@@ -320,7 +321,7 @@ Optional later screens:
 For the FYP, the AI backend should be:
 
 - Python Flask server.
-- Google Gemini SDK.
+- Provider-neutral LLM integration. Gemini can be used as the concrete provider if it is the easiest available option, but the Flutter app should only depend on the backend contract.
 - Structured JSON output.
 - Source-grounded prompts.
 
@@ -331,7 +332,7 @@ Supabase should handle:
 - Row Level Security.
 - User-owned notes/maps/nodes/edges.
 
-Do not put private Gemini keys in the Flutter app.
+Do not put private LLM provider keys in the Flutter app.
 
 ## Data Ownership Rules
 

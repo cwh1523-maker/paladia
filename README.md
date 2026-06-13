@@ -55,6 +55,7 @@ set SUPABASE_ANON_KEY=<fill>
 - Scope and FYP boundaries: [`docs/fyp-scope.md`](C:/Users/User/StudioProjects/Nexus/docs/fyp-scope.md)
 - Current architecture and system state: [`docs/architecture-plan.md`](C:/Users/User/StudioProjects/Nexus/docs/architecture-plan.md)
 - Active progress and next steps: [`docs/foundation-to-demo-checklist.md`](C:/Users/User/StudioProjects/Nexus/docs/foundation-to-demo-checklist.md)
+- Map evidence demo walkthrough: [`docs/map-evidence-demo-walkthrough.md`](C:/Users/User/StudioProjects/Nexus/docs/map-evidence-demo-walkthrough.md)
 - Backend contract and local backend run notes: [`backend/README.md`](C:/Users/User/StudioProjects/Nexus/backend/README.md)
 - Google OAuth and profile persistence behavior: [`docs/google-auth-profile-setup.md`](C:/Users/User/StudioProjects/Nexus/docs/google-auth-profile-setup.md)
 - Database rollout notes: [`docs/database-apply-checklist.md`](C:/Users/User/StudioProjects/Nexus/docs/database-apply-checklist.md)
@@ -72,6 +73,11 @@ set SUPABASE_ANON_KEY=<fill>
 - PDF import is implemented for mobile-supported platforms through the vendored `third_party/pdf_text` package path, with source-only linking, full extract append/replace, page-level reading, page-level append/replace into the note draft, and storage-backed source reopening after save.
 - The source reader has been refined into a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, clearer loading copy for long PDF names, durable same-device reader cache, and reader/import state sync after background completion.
 - Re-generating a map for the same note now replaces the previous generated map instead of creating duplicates.
+- Generated maps now preserve and display explainability evidence:
+  - edge evidence is persisted in `map_edges.metadata.evidence`
+  - node evidence is read from `map_nodes.metadata.evidence`
+  - tapping a generated-map node opens a read-only evidence sheet with node details and related connection evidence
+  - the selected node is highlighted while the evidence sheet is open
 
 ### Current Architecture State
 
@@ -81,6 +87,10 @@ set SUPABASE_ANON_KEY=<fill>
 - AI backend remains validation + generation only.
 - Flutter persists `maps`, `map_nodes`, and `map_edges`.
 - `main_map_screen.dart` still orchestrates the main workspace; note-generated maps open on a dedicated detail screen.
+- Generated-map explainability remains node-driven and presentation-only after persistence:
+  - `MapsRepository` stores generated edge evidence in edge metadata
+  - `MapNodeModel` and `MapEdgeModel` expose safe evidence getters
+  - `GeneratedMapScreen` displays a read-only evidence bottom sheet for selected nodes and related edges
 - PDF handling remains local/UI-side note preparation, with Supabase Storage used only to persist a saved source file and app-local cache used to speed later reader reopening on the same device/account.
 - Current graph direction is still dot-first visuals with zoom-conditional labels.
 
@@ -113,6 +123,7 @@ set SUPABASE_ANON_KEY=<fill>
   - `lib/features/maps/presentation/main_graph_screen.dart`
   - `lib/features/maps/presentation/note_detail_graph_screen.dart`
   - `lib/features/maps/presentation/generated_map_screen.dart`
+  - `lib/features/maps/presentation/map_evidence_details.dart`
 - Notes/data:
   - `lib/features/notes/presentation/note_editor_screen.dart`
   - `lib/features/notes/data/notes_repository.dart`
@@ -121,6 +132,8 @@ set SUPABASE_ANON_KEY=<fill>
   - `lib/features/notes/data/note_pdf_export_service.dart`
 - Map persistence/backend:
   - `lib/features/maps/data/maps_repository.dart`
+  - `lib/features/maps/data/map_edge_model.dart`
+  - `lib/features/maps/data/map_node_model.dart`
   - `backend/app/server.py`
   - `backend/tests/test_server.py`
 - Dependency/config:
@@ -142,6 +155,7 @@ set SUPABASE_ANON_KEY=<fill>
   - finish visual differentiation across `Sources`, `Notes`, and `Studio`
 - Keep the dedicated Maps Library/management screen deferred for now; revisit it only if the workspace drawer becomes too crowded in real usage.
 - After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
+- For explainability, next small slice should improve demo readability without expanding architecture, such as a compact evidence walkthrough note or supervisor-facing demo script.
 - Keep using the verification gate after meaningful changes:
   - `flutter analyze lib/features/notes`
   - `flutter test`

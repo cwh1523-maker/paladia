@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-12
+Last updated: 2026-06-13
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -102,6 +102,11 @@ Purpose: execute the agreed priority order without scope drift.
   - closing import/loading status no longer leaves the workspace ambiguous when processing later finishes
   - app-styled completion notices now guide the user back to `Open Reader` or `Review import`
   - background-finished imports do not auto-apply themselves to the source or notes until the user explicitly reviews the result
+- Completed generated-map explainability pass:
+  - Slice 1 persisted generated edge evidence in `map_edges.metadata.evidence`
+  - Slice 2 added a read-only node evidence bottom sheet on generated maps
+  - Slice 3 added selected-node visual highlight while the evidence sheet is open
+  - old maps without evidence remain safe through fallback text and nullable evidence getters
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -186,6 +191,11 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
   - jump-to-page
   - page-change scroll reset
   - compact bottom dock
+- [x] Add generated-map evidence presentation:
+  - persist generated edge evidence
+  - show selected node body/evidence
+  - show related incoming/outgoing connection labels and edge evidence
+  - highlight the selected node while evidence is open
 - [ ] Build deferred workspace areas:
   - Search
   - Notifications
@@ -200,6 +210,7 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 ## 4A) Current Note/PDF Polish Queue
 
+- [x] Add a compact supervisor/demo walkthrough note for explaining map evidence: generation -> metadata persistence -> node tap -> evidence sheet.
 - [ ] Compress `Notes` tab chrome so the editor gets more vertical space.
 - [ ] Finish visual differentiation across `Sources`, `Notes`, and `Studio`.
 - [ ] Revisit a dedicated Maps library/management screen only if the workspace drawer becomes too crowded in real usage.

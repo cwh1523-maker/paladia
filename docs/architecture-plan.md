@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-12
+Last updated: 2026-06-13
 
 ## Purpose
 
@@ -68,6 +68,12 @@ Core loop:
   - graph shell, motion, and typography were refined as presentation-only changes
 - Auth presentation has been polished, while auth behavior remains on the existing Supabase-based flow.
 - Re-running node-map generation for the same note now replaces the previous generated map for that note instead of accumulating duplicate `maps` rows.
+- Generated map explainability is now implemented in small slices:
+  - `map_edges.metadata` stores generated edge evidence as `metadata.evidence`
+  - `MapNodeModel` and `MapEdgeModel` expose safe `evidence` getters that return `null` for missing, blank, or malformed values
+  - `GeneratedMapScreen` opens a read-only evidence bottom sheet from node selection
+  - the sheet shows selected node label/body/evidence, incoming and outgoing related connections, edge labels, and edge evidence fallbacks
+  - the selected node receives a subtle visual highlight while the evidence sheet is open
 
 ## Data Flow (Current)
 
@@ -82,12 +88,13 @@ Core loop:
 3. Backend returns structured `map_title`, `nodes`, `edges`.
 4. Flutter persists the result through `MapsRepository` into:
    - `maps`
-   - `map_nodes`
-   - `map_edges`
+   - `map_nodes` with node metadata such as source evidence
+   - `map_edges` with edge metadata such as source evidence
 5. Generated maps can then be reopened from:
    - note `Studio` outputs, or
    - the main workspace dashboard
 6. Reopened maps render on the dedicated generated-map detail screen.
+7. Tapping a node opens a read-only evidence sheet that derives related incoming/outgoing connections from the already-loaded nodes and edges.
 
 ## Hardening Baseline (Completed)
 
@@ -103,6 +110,7 @@ Core loop:
 10. PDF import and source reader work are kept local to Flutter note preparation so the backend remains validation + generation only.
 11. Saved source-file persistence uses Supabase Storage directly from Flutter and does not expand the Flask backend contract.
 12. True parse cancellation is still not implemented because the vendored `pdf_text` path exposes no cancellation hook; the current UX closes foreground status honestly while ignoring any late result unless it is intentionally reattached through the workspace state flow.
+13. Generated-map evidence is now persisted and displayed through a simple node-driven explanation panel; direct edge hit-testing and conversational reasoning remain deferred.
 
 ## Architecture Rules
 
@@ -142,6 +150,7 @@ Core loop:
 - Step 18 Source reader document-viewer refinement: completed.
 - Step 19 Saved-source storage and reopen flow: completed.
 - Step 20 Durable local reader cache and background-completion state sync: completed.
+- Step 21 Generated-map explainability persistence and display: completed.
 
 ## Next Direction
 
@@ -150,7 +159,7 @@ Core loop:
    - finish visual differentiation across `Sources`, `Notes`, and `Studio`
 2. Keep a dedicated Maps library/management screen deferred unless real usage shows the workspace drawer is no longer sufficient.
 3. After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
-4. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
+4. Improve evidence/reason presentation only through small, demo-focused slices; do not expand into edge hit-testing or conversational reasoning until the core explanation flow has been tested in presentation rehearsal.
 
 ## Deferred Scope
 
@@ -158,3 +167,5 @@ Core loop:
 - Sharing/collaboration.
 - Rich text or markdown editing.
 - Offline editing.
+- Direct edge tap hit-testing.
+- Conversational AI explanation over map evidence.
