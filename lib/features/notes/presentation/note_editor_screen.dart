@@ -467,6 +467,22 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     });
   }
 
+  void _showMapGenerationFailureNotice(String message) {
+    _showWorkspaceNotice(
+      _WorkspaceNoticeState(
+        icon: Icons.cloud_off_rounded,
+        iconTint: Theme.of(context).colorScheme.error,
+        title: 'Map generation paused',
+        message: message,
+        actionLabel: 'Retry',
+        onAction: () {
+          _dismissWorkspaceNotice();
+          unawaited(_generateNodeMap());
+        },
+      ),
+    );
+  }
+
   Future<void> _reviewPendingBackgroundImport() async {
     final imported = _pendingBackgroundImportedPdf;
     if (imported == null) {
@@ -1171,6 +1187,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         edges: generated.edges,
       );
       if (!mounted) return;
+      _dismissWorkspaceNotice();
       _reloadNoteOutputs();
       _showMessage('Node map generated for this workspace.');
       setState(() {
@@ -1180,9 +1197,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     } on AppException catch (error) {
       if (!mounted) return;
       _showMessage(error.message);
+      _showMapGenerationFailureNotice(error.message);
     } catch (_) {
       if (!mounted) return;
-      _showMessage('Failed to generate AI map.');
+      const message = 'Failed to generate AI map.';
+      _showMessage(message);
+      _showMapGenerationFailureNotice(message);
     } finally {
       if (mounted) {
         setState(() {
@@ -2434,22 +2454,22 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Widget _buildNotesTab() {
     return Padding(
       key: const ValueKey<String>('notes'),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
               decoration: BoxDecoration(
                 color: darkPanel,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: Colors.white10),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.16),
-                    blurRadius: 14,
-                    offset: const Offset(0, 8),
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 10,
+                    offset: const Offset(0, 6),
                   ),
                 ],
               ),
@@ -2468,7 +2488,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   if (_hasImportedPdfSource) ...[
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                       decoration: BoxDecoration(
                         color: softGold.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(16),
@@ -2482,9 +2502,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           Icon(
                             Icons.picture_as_pdf_outlined,
                             color: softGold,
-                            size: 16,
+                            size: 15,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 7),
                           Expanded(
                             child: Text(
                               _isContentEmpty
@@ -2492,15 +2512,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   : 'This note is the refined study layer. Keep the full PDF in Sources, and use Notes for the parts you actually want to sharpen.',
                               style: TextStyle(
                                 color: textGrey.withValues(alpha: 0.9),
-                                fontSize: 12,
-                                height: 1.45,
+                                fontSize: 11.5,
+                                height: 1.35,
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                   ],
                   if (_isReadMode) ...[
                     Text(
@@ -2509,18 +2529,18 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: _hasImportedPdfSource ? 20 : 24,
+                        fontSize: _hasImportedPdfSource ? 19 : 22,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Container(
                       width: double.infinity,
                       height: 1,
                       color: Colors.white10,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Expanded(
                       child: Scrollbar(
                         thumbVisibility: true,
@@ -2535,7 +2555,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       controller: _titleController,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 24,
+                        fontSize: 22,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
                       ),
@@ -2543,7 +2563,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         hintText: 'Untitled notebook',
                         hintStyle: TextStyle(
                           color: Colors.white38,
-                          fontSize: 24,
+                          fontSize: 22,
                           fontWeight: FontWeight.w700,
                         ),
                         border: InputBorder.none,
@@ -2556,7 +2576,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       ),
                       onTapOutside: (_) => _dismissKeyboard(),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     if (_isContentEmpty) ...[
                       Text(
                         _hasImportedPdfSource
@@ -2565,10 +2585,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         style: TextStyle(
                           color: textGrey.withValues(alpha: 0.74),
                           fontSize: 12.5,
-                          height: 1.45,
+                          height: 1.35,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                     ],
                     Expanded(
                       child: TextField(
@@ -2579,14 +2599,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         keyboardType: TextInputType.multiline,
                         style: const TextStyle(
                           color: textGrey,
-                          fontSize: 16,
-                          height: 1.7,
+                          fontSize: 15.5,
+                          height: 1.62,
                         ),
                         decoration: const InputDecoration(
                           hintText: 'Write your note...',
                           hintStyle: TextStyle(
                             color: Colors.white24,
-                            fontSize: 16,
+                            fontSize: 15.5,
                           ),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -2604,7 +2624,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             _hasSavedWorkspace
                 ? (_currentNote == null
@@ -2614,7 +2634,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             style: TextStyle(
               color: textGrey.withValues(alpha: 0.7),
               fontSize: 11.5,
-              height: 1.45,
+              height: 1.35,
             ),
           ),
         ],
@@ -3081,7 +3101,7 @@ class _ModeToggle extends StatelessWidget {
             isSelected: isReadMode,
             onTap: onReadTap,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           _ModeToggleChip(
             label: 'Edit',
             isSelected: !isReadMode,
@@ -3111,22 +3131,27 @@ class _ModeToggleChip extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? _NoteEditorScreenState.primaryPurple
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected
-                  ? _NoteEditorScreenState.darkCanvas
-                  : _NoteEditorScreenState.textGrey,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? _NoteEditorScreenState.primaryPurple
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: isSelected
+                      ? _NoteEditorScreenState.darkCanvas
+                      : _NoteEditorScreenState.textGrey,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ),
