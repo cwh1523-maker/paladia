@@ -55,6 +55,66 @@ $env:LLM_BASE_URL="https://<provider-host>/v1/chat/completions"
 
 Leave these unset, or set `LLM_PROVIDER=disabled`, to use deterministic generation only. The backend does not require an LLM API key to run.
 
+## Campus demo hosting
+
+Use hosted Flask first for campus demos so the mobile app does not depend on the development PC being present. The current low-risk target is a Render free web service using the existing backend contract.
+
+The repository includes a Render blueprint at `render.yaml`.
+
+Deployment checklist: `docs/render-backend-deployment-checklist.md`
+
+Required hosted environment variables:
+
+```text
+SUPABASE_URL
+SUPABASE_ANON_KEY
+```
+
+Recommended baseline provider setting while OpenAI quota is unavailable:
+
+```text
+LLM_PROVIDER=disabled
+```
+
+Optional provider settings, only after provider quota/billing is available:
+
+```text
+LLM_PROVIDER=openai_compatible
+LLM_API_KEY=<provider-api-key>
+LLM_MODEL=<provider-model>
+LLM_BASE_URL=<provider-chat-completions-url>
+```
+
+Render service settings:
+
+```text
+Root directory: backend
+Build command: pip install -r requirements.txt
+Start command: gunicorn app.main:app --bind 0.0.0.0:$PORT
+Health check path: /health
+```
+
+After deployment, point Flutter at the hosted URL:
+
+```powershell
+flutter run `
+  --dart-define=SUPABASE_URL=<fill> `
+  --dart-define=SUPABASE_ANON_KEY=<fill> `
+  --dart-define=AI_BACKEND_BASE_URL=https://<render-service>.onrender.com
+```
+
+Expected hosted baseline:
+
+- `GET /health` returns `{"status":"ok"}`.
+- `POST /generate-map-from-note` still requires `Authorization: Bearer <supabase_access_token>`.
+- Missing or invalid auth still returns `401`.
+- Valid note generation returns only `map_title`, `nodes`, and `edges`.
+- With `LLM_PROVIDER=disabled`, deterministic fallback remains the reliability path.
+
+Known free-tier limitation:
+
+- Free hosted services can cold start or sleep after inactivity. Warm `/health` before a supervisor meeting and keep a local fallback recording or screenshots for final demo risk control.
+
 ## Manual real-provider smoke test
 
 Purpose: verify the optional provider path without making normal tests depend on a paid API, network access, or provider availability.
