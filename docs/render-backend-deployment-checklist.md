@@ -105,6 +105,37 @@ Failure checks:
 - Phone cannot reach backend: confirm Flutter uses `https://<render-service>.onrender.com`, not a local LAN IP.
 - First request is slow: free service may be cold-starting; warm `/health` before the meeting.
 
+## Hosted Invalid-Provider Fallback Check
+
+Use this only after the normal hosted deterministic path passes.
+
+Temporarily set these Render environment variables:
+
+```text
+LLM_PROVIDER=openai_compatible
+LLM_API_KEY=dummy-key-for-invalid-provider-fallback
+LLM_MODEL=gpt-5.4-mini
+LLM_BASE_URL=http://127.0.0.1:9/v1/chat/completions
+```
+
+Redeploy or restart the Render service, then generate a map from the physical phone.
+
+Pass criteria:
+
+- Flutter generation still succeeds.
+- Render logs show `POST /generate-map-from-note` with `status=200 reason=ok`.
+- Supabase rows update in `maps`, `map_nodes`, and `map_edges`.
+- Generated map opens from the app.
+- No provider-specific fields appear in the response.
+
+After this check, reset Render to the normal demo baseline:
+
+```text
+LLM_PROVIDER=disabled
+```
+
+Remove the temporary dummy provider values if they are no longer needed.
+
 ## Demo-Day Warm-Up
 
 Before a supervisor meeting:

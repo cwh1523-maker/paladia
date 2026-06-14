@@ -2,7 +2,7 @@
 
 Date: 2026-06-13
 
-Status: hosted backend verified end to end on a physical phone.
+Status: hosted backend verified end to end on a physical phone; hosted invalid-provider fallback verified.
 
 ## Scope
 
@@ -103,6 +103,41 @@ Pass. User completed physical-phone verification and confirmed all criteria were
 
 This completes the hosted deterministic fallback smoke test. The app can now generate maps through the Render-hosted backend without the development PC being present.
 
+### Hosted Invalid-Provider Fallback
+
+Status: pass.
+
+Temporary Render environment change:
+
+```text
+LLM_PROVIDER=openai_compatible
+LLM_API_KEY=dummy-key-for-invalid-provider-fallback
+LLM_MODEL=gpt-5.4-mini
+LLM_BASE_URL=http://127.0.0.1:9/v1/chat/completions
+```
+
+Observed Render behavior:
+
+```text
+POST /generate-map-from-note -> 200
+status=200 reason=ok
+nodes=6
+edges=5
+```
+
+Result:
+
+```text
+Pass. User completed physical-phone verification after changing Render provider environment variables. A map was created successfully, and the result is expected to be deterministic fallback because the provider base URL was deliberately invalid.
+```
+
+Notes:
+
+- Earlier requests during environment setup returned `500 reason=missing_supabase_backend_config`, which indicates Render was missing required Supabase env vars before redeploy.
+- After Supabase env values were restored and the service redeployed, generation returned `200 reason=ok`.
+- This confirms provider failure does not break the hosted Flutter generation flow when backend Supabase config is correct.
+- Reset Render to `LLM_PROVIDER=disabled` for normal deterministic demo mode unless actively testing provider fallback.
+
 ## Tooling Notes
 
 PowerShell `Invoke-RestMethod` and Windows `curl.exe` failed in the Codex sandbox with local TLS/Schannel errors before receiving an HTTP response. Node `fetch` successfully validated the hosted service, and the user's browser screenshot also showed `{"status":"ok"}` from `/health`.
@@ -112,4 +147,5 @@ PowerShell `Invoke-RestMethod` and Windows `curl.exe` failed in the Codex sandbo
 - Render Free can sleep or cold start after inactivity.
 - Valid provider-backed generation is still blocked by OpenAI quota/billing.
 - Hosted deterministic fallback is the current demo reliability path.
-- The deployment branch should still remain unmerged until the invalid-provider fallback slice is completed or intentionally deferred.
+- Hosted invalid-provider fallback is verified.
+- The deployment branch can be considered for merge after reviewing the deployment commits and confirming Render is reset to the intended demo environment values.
