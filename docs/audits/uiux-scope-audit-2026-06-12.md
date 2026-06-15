@@ -133,3 +133,36 @@ Current explainability status:
 - The app can now support the FYP supervisor question: "Why does this node or connection exist?"
 - The answer is source-grounded display of saved evidence, not deeper live AI reasoning.
 - Remaining risk is presentation clarity and evidence quality, not persistence.
+
+## 13. Post-Milestone Recovery And Extraction Update
+
+Date: 2026-06-15
+
+Implemented after the explainability pass:
+
+- AI generation failure recovery:
+  - `AiMapRepository` now converts backend/network failures into recovery-oriented messages.
+  - The `Studio` map-generation flow now shows an app-styled retry notice after failure.
+  - Successful generation clears stale failure notices before reloading/opening the generated map.
+- Notes density polish:
+  - The `Notes` tab chrome was tightened to recover more writing space on phone screens.
+  - Read/edit behavior, save behavior, source handling, and map generation behavior were preserved.
+- Scoped component extraction:
+  - metadata chips and context rows moved to `lib/features/notes/presentation/widgets/note_meta_widgets.dart`
+  - the shared action dialog shell moved to `lib/features/notes/presentation/widgets/note_action_dialog.dart`
+  - the full-screen source reader moved to `lib/features/notes/presentation/widgets/source_reader_screen.dart`
+
+Manual device verification after extraction confirmed the current functions still work without breaking.
+
+Current architecture status after extraction:
+
+- `note_editor_screen.dart` is still large, but it is now closer to an orchestration surface.
+- Further extraction of full `Notes` or `Studio` tab sections is not recommended immediately because those sections depend heavily on parent state, controllers, save/generate conditions, source state, and workspace notices.
+- The safer next step is to lock the milestone, then move to a feature-facing slice.
+
+Updated recommendation:
+
+1. Lock the current milestone with docs synced and generated/plugin registrant noise excluded.
+2. Review the prior Gemini/free-tier prototype before provider work.
+3. Prefer map generation/output clarity as the next implementation slice unless the provider prototype shows a very low-risk reuse path.
+4. Keep provider/Gemini integration gated behind deterministic fallback and the unchanged backend response contract.

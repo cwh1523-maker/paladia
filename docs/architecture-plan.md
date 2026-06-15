@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-13
+Last updated: 2026-06-15
 
 ## Purpose
 
@@ -47,6 +47,11 @@ Core loop:
 - Parsed reader state is cached locally on-device so saved PDF sources can reopen faster and the `Sources` UI can recover reader-ready state across later sessions on the same device.
 - PDF text extraction uses the vendored `third_party/pdf_text` package path and mobile-supported platform checks.
 - The source reader now uses a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, a tighter bottom control dock, and clearer loading overlay messaging for long PDF names.
+- The note workspace has completed a scoped component-extraction checkpoint:
+  - metadata chips and context rows now live in `lib/features/notes/presentation/widgets/note_meta_widgets.dart`
+  - the shared action dialog shell now lives in `lib/features/notes/presentation/widgets/note_action_dialog.dart`
+  - the full-screen source reader now lives in `lib/features/notes/presentation/widgets/source_reader_screen.dart`
+  - `note_editor_screen.dart` remains the orchestration surface for note state, save/generate actions, PDF source loading, and returned reader actions
 - If a user closes import/loading status early, the underlying parse may still finish; the workspace now surfaces app-styled completion notices and updates the `Sources` UI to reflect the completed state instead of silently reverting to the saved-only view.
 - The note workspace interaction pass tightened the current UX without changing note/data contracts:
   - long-note read mode now favors readability over dense chrome
@@ -74,6 +79,10 @@ Core loop:
   - `GeneratedMapScreen` opens a read-only evidence bottom sheet from node selection
   - the sheet shows selected node label/body/evidence, incoming and outgoing related connections, edge labels, and edge evidence fallbacks
   - the selected node receives a subtle visual highlight while the evidence sheet is open
+- AI map generation failure recovery has been tightened without changing the backend contract:
+  - `AiMapRepository` now maps backend/network failures to recovery-oriented messages
+  - the `Studio` generation flow keeps an app-styled retry notice after failure
+  - successful generation clears stale failure notices before reloading/opening the generated map
 
 ## Data Flow (Current)
 
@@ -111,6 +120,7 @@ Core loop:
 11. Saved source-file persistence uses Supabase Storage directly from Flutter and does not expand the Flask backend contract.
 12. True parse cancellation is still not implemented because the vendored `pdf_text` path exposes no cancellation hook; the current UX closes foreground status honestly while ignoring any late result unless it is intentionally reattached through the workspace state flow.
 13. Generated-map evidence is now persisted and displayed through a simple node-driven explanation panel; direct edge hit-testing and conversational reasoning remain deferred.
+14. AI generation failure recovery is handled in Flutter with clearer messages and retry UI while preserving deterministic backend fallback and the `POST /generate-map-from-note` response contract.
 
 ## Architecture Rules
 
@@ -127,6 +137,7 @@ Core loop:
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
 - Backend role: validation + generation only; Flutter persists graph rows.
+- Failure recovery remains Flutter-owned: the backend returns status/error information, while Flutter translates that into user-facing recovery guidance and retry actions.
 
 ## Build Progress
 
@@ -151,15 +162,22 @@ Core loop:
 - Step 19 Saved-source storage and reopen flow: completed.
 - Step 20 Durable local reader cache and background-completion state sync: completed.
 - Step 21 Generated-map explainability persistence and display: completed.
+- Step 22 AI generation failure recovery and note-workspace component extraction checkpoint: completed.
 
 ## Next Direction
 
-1. Complete the two queued note-workspace visual passes:
-   - compress `Notes` tab chrome so the editor gets more vertical space
-   - finish visual differentiation across `Sources`, `Notes`, and `Studio`
-2. Keep a dedicated Maps library/management screen deferred unless real usage shows the workspace drawer is no longer sufficient.
-3. After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
-4. Improve evidence/reason presentation only through small, demo-focused slices; do not expand into edge hit-testing or conversational reasoning until the core explanation flow has been tested in presentation rehearsal.
+1. Lock the current milestone before new feature work:
+   - commit the backend recovery messaging, Notes density polish, and note workspace component extraction
+   - keep generated plugin registrant churn out of the checkpoint unless intentionally needed
+   - sync audit/checklist docs to the verified device-tested state
+2. Continue with one feature-facing improvement only after the milestone is locked:
+   - map generation/output clarity is the strongest next candidate because it improves the visible AI result without expanding the architecture
+   - explainability presentation polish is the lowest-risk follow-up if the demo script exposes wording/evidence clarity issues
+   - provider/Gemini work should remain gated by a small compatibility review and a fallback-preserving implementation plan
+3. Finish visual differentiation across `Sources`, `Notes`, and `Studio` only if real demo usage shows the current tabs are still ambiguous.
+4. Keep a dedicated Maps library/management screen deferred unless real usage shows the workspace drawer is no longer sufficient.
+5. After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
+6. Improve evidence/reason presentation only through small, demo-focused slices; do not expand into edge hit-testing or conversational reasoning until the core explanation flow has been tested in presentation rehearsal.
 
 ## Deferred Scope
 

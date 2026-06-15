@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-13
+Last updated: 2026-06-15
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -107,6 +107,12 @@ Purpose: execute the agreed priority order without scope drift.
   - Slice 2 added a read-only node evidence bottom sheet on generated maps
   - Slice 3 added selected-node visual highlight while the evidence sheet is open
   - old maps without evidence remain safe through fallback text and nullable evidence getters
+- Completed AI generation failure recovery and note-workspace extraction checkpoint:
+  - backend/network generation failures now map to recovery-oriented Flutter messages
+  - Studio generation failures now leave an app-styled retry notice
+  - Notes tab chrome was compressed to recover writing space on phone screens
+  - note metadata chips, action dialogs, and the full-screen source reader were extracted from `note_editor_screen.dart`
+  - manual device verification confirmed current functions still work after extraction
 - Prepared real-provider smoke-test traceability:
   - manual provider/fallback checklist is documented in `backend/README.md`
   - opt-in endpoint smoke-test script is available at `backend/scripts/smoke_generate_map.py`
@@ -115,6 +121,11 @@ Purpose: execute the agreed priority order without scope drift.
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
+- Latest milestone verification stayed clean:
+  - `flutter analyze lib/features/notes`
+  - `flutter test`
+  - `flutter analyze`
+  - manual device check after component extraction
 - Codex environment note:
   - Flutter runtime checks may still time out inside the Codex sandbox even though they work correctly in the user's normal terminal.
 
@@ -216,8 +227,9 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 ## 4A) Current Note/PDF Polish Queue
 
 - [x] Add a compact supervisor/demo walkthrough note for explaining map evidence: generation -> metadata persistence -> node tap -> evidence sheet.
-- [ ] Compress `Notes` tab chrome so the editor gets more vertical space.
+- [x] Compress `Notes` tab chrome so the editor gets more vertical space.
 - [ ] Finish visual differentiation across `Sources`, `Notes`, and `Studio`.
+- [x] Complete first component-extraction checkpoint for note workspace presentation pieces.
 - [ ] Revisit a dedicated Maps library/management screen only if the workspace drawer becomes too crowded in real usage.
 - [ ] After the note workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
 
@@ -237,7 +249,8 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
   - negative auth
   - negative ownership
   - partial-write rollback
-- [ ] Add failure fallback behavior for unstable network/backend.
+- [x] Add failure fallback behavior for unstable network/backend.
+- [ ] Improve generated-map output clarity while preserving deterministic fallback and backend response shape.
 - [ ] Run timed rehearsal and record issues/fixes.
 
 ## Execution Rules
