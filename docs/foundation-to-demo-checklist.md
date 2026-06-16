@@ -117,7 +117,10 @@ Purpose: execute the agreed priority order without scope drift.
   - manual provider/fallback checklist is documented in `backend/README.md`
   - opt-in endpoint smoke-test script is available at `backend/scripts/smoke_generate_map.py`
   - result note template is recorded at `docs/audits/provider-smoke-test-2026-06-13.md`
-  - live provider execution is still pending and should be recorded without secrets
+  - Gemini endpoint smoke passed locally through the existing provider-neutral path and was recorded without secrets
+  - invalid Gemini model fallback passed locally and was recorded without secrets
+  - device Flutter persistence/reopen with valid Gemini config passed and was recorded without secrets
+  - output quality is the remaining weakness: repeated title-only evidence, generic edge labels, and dense phone layout readability
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -238,10 +241,12 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [ ] Prepare demo seed account/data.
 - [ ] Prepare clean walkthrough script:
   - sign in -> open/edit note -> generate map -> open map from dashboard.
-- [ ] Run and record real-provider map generation smoke test:
+- [x] Complete real-provider map generation smoke test:
   - baseline deterministic fallback with no `LLM_*` config
-  - provider success path with valid local config
-  - provider fallback path with invalid provider config
+  - [x] Gemini OpenAI-compatible endpoint smoke candidate through the existing provider-neutral path
+  - [x] provider success path with valid local Gemini config
+  - [x] provider fallback path with invalid Gemini model config
+  - [x] Flutter persistence/reopen with valid Gemini config
   - record result in `docs/audits/provider-smoke-test-2026-06-13.md`
 - [x] Verify auth restore, profile load, notes graph, and dashboard all work on cold start.
 - [x] Verify foundation reliability on normal local runtime:

@@ -1,6 +1,6 @@
 # Demo Runtime Profile (Template)
 
-Last updated: 2026-06-14
+Last updated: 2026-06-15
 
 Use this as the single source for final-week demo launch values.
 
@@ -33,6 +33,15 @@ Optional provider env, only after quota/billing is available:
 - `LLM_API_KEY=<provider-api-key>`
 - `LLM_MODEL=<provider-model>`
 - `LLM_BASE_URL=<provider-chat-completions-url>`
+
+Gemini OpenAI-compatible provider candidate, after local endpoint smoke, invalid-model fallback, and device Flutter persistence/reopen passed on 2026-06-15:
+
+- `LLM_PROVIDER=openai_compatible`
+- `LLM_API_KEY=<gemini-api-key>`
+- `LLM_MODEL=<current-gemini-model>`
+- `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`
+
+Keep the normal demo baseline on `LLM_PROVIDER=disabled` until Gemini output quality is improved enough for a predictable supervisor demo.
 
 ## Launch Commands
 
@@ -69,8 +78,10 @@ flutter run `
 
 - Render Free can sleep or cold start after inactivity. Warm `/health` before the meeting.
 - Deterministic fallback is the reliability path.
-- Valid provider-backed generation is still blocked until provider quota/billing is available.
+- OpenAI Platform provider-backed generation is still blocked until provider quota/billing is available.
+- Gemini has passed local endpoint smoke, invalid-model fallback, and device Flutter persistence/reopen through the existing provider-neutral path, but output quality still needs improvement before it is used in the demo baseline.
 - Flutter still persists generated maps to Supabase; the hosted Flask backend only validates auth/ownership and generates the response.
+- Current Gemini output can be structurally valid but too generic: repeated title-only evidence, generic relationship labels, and dense phone graph layouts may weaken the demo explanation.
 
 ## Supporting Docs
 

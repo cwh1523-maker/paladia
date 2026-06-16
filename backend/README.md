@@ -55,6 +55,33 @@ $env:LLM_BASE_URL="https://<provider-host>/v1/chat/completions"
 
 Leave these unset, or set `LLM_PROVIDER=disabled`, to use deterministic generation only. The backend does not require an LLM API key to run.
 
+### Gemini OpenAI-compatible smoke candidate
+
+Gemini should be treated as a provider-compatibility smoke test before any backend implementation change. Do not commit Gemini keys or local `.env` files.
+
+Use the current Gemini API key and model label from Google AI Studio, then run through the normal provider smoke-test flow with the existing `openai_compatible` path:
+
+```powershell
+$env:LLM_PROVIDER="openai_compatible"
+$env:LLM_API_KEY="<gemini-api-key>"
+$env:LLM_MODEL="<current-gemini-model>"
+$env:LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+```
+
+Expected behavior is the same as any other provider:
+
+- the endpoint response must remain limited to `map_title`, `nodes`, and `edges`
+- generated maps must still persist from Flutter through `MapsRepository`
+- node and edge evidence must display safely when present and fall back safely when missing
+- invalid Gemini config must fall back to deterministic generation without breaking Flutter
+
+Stop rules:
+
+- If the request fails because of API key, quota, model access, or rate limits, record that as provider availability, not a Nexus architecture failure.
+- If Gemini returns a different response envelope that the current OpenAI-compatible parser cannot normalize, stop and plan a small backend compatibility slice with tests.
+- If Gemini succeeds but the map/evidence quality is weak, do not change provider plumbing in the same slice; plan a separate prompt/output-quality slice.
+- If deterministic fallback breaks, stop immediately and fix fallback before continuing provider work.
+
 ## Campus demo hosting
 
 Use hosted Flask first for campus demos so the mobile app does not depend on the development PC being present. The current low-risk target is a Render free web service using the existing backend contract.
@@ -84,6 +111,17 @@ LLM_API_KEY=<provider-api-key>
 LLM_MODEL=<provider-model>
 LLM_BASE_URL=<provider-chat-completions-url>
 ```
+
+Gemini compatibility candidate, only for local smoke testing or a guarded provider trial:
+
+```text
+LLM_PROVIDER=openai_compatible
+LLM_API_KEY=<gemini-api-key>
+LLM_MODEL=<current-gemini-model>
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+```
+
+Keep `LLM_PROVIDER=disabled` for the normal demo baseline until Gemini output quality is improved enough for a predictable supervisor demo.
 
 Render service settings:
 
@@ -164,6 +202,12 @@ Expected result:
 - The generated map opens normally in Flutter.
 - Node evidence and edge evidence appear in the generated-map evidence sheet when the provider supplies them.
 - Backend logs still show the standard generation event with node and edge counts.
+
+Gemini-specific note:
+
+- Use `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`.
+- Use a current Gemini model available to the project/API key.
+- Treat quota/rate-limit/model-access failures as smoke-test findings, not as reasons to change Flutter or persistence.
 
 ### 3) Provider fallback check
 
