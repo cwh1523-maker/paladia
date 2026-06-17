@@ -133,7 +133,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     if (root != null && topology != null) {
       final rootLinks = _sortedLinkedNodes(root.id, topology, nodes);
       if (rootLinks.length >= 3) {
-        return _centerPositionsOnCanvas(
+        return _keepPositionsInInitialView(
           _buildHubNodePositions(
             nodes: nodes,
             root: root,
@@ -161,10 +161,10 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           );
         }
       }
-      return _centerPositionsOnCanvas(positions);
+      return _keepPositionsInInitialView(positions);
     }
 
-    return _centerPositionsOnCanvas(
+    return _keepPositionsInInitialView(
       _buildFallbackNodePositions(
         nodes: nodes,
         rootX: rootX,
@@ -179,6 +179,10 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _fitGraphToView(positions);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _fitGraphToView(positions);
+      });
     });
   }
 
@@ -226,18 +230,13 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
       ..scaleByDouble(scale, scale, 1, 1);
   }
 
-  Map<String, Offset> _centerPositionsOnCanvas(Map<String, Offset> positions) {
+  Map<String, Offset> _keepPositionsInInitialView(
+    Map<String, Offset> positions,
+  ) {
     if (positions.isEmpty) return const {};
 
-    final bounds = _expandedPositionBounds(positions);
-    final delta = Offset(
-      (_canvasSize / 2) - bounds.center.dx,
-      (_canvasSize / 2) - bounds.center.dy,
-    );
-
     return positions.map((id, position) {
-      final centered = position + delta;
-      return MapEntry(id, _clampCanvasPosition(centered));
+      return MapEntry(id, _clampCanvasPosition(position));
     });
   }
 
