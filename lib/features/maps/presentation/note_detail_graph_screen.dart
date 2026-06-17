@@ -62,6 +62,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
             iconColor: Colors.white30,
           );
         }
+        final primaryNodeId = _resolvePrimaryNodeId(data.nodes, data.edges);
 
         return Stack(
           children: [
@@ -71,11 +72,14 @@ class NoteDetailGraphScreen extends StatelessWidget {
                   positions: nodePositions,
                   edges: data.edges,
                   selectedNodeId: selectedNodeId,
+                  primaryNodeId: primaryNodeId,
                 ),
               ),
             ),
             ...data.nodes.map((node) {
-              final pos = nodePositions[node.id] ?? Offset(canvasSize / 2, canvasSize / 2);
+              final pos =
+                  nodePositions[node.id] ??
+                  Offset(canvasSize / 2, canvasSize / 2);
               return Positioned(
                 left: pos.dx - (_nodeWidth / 2),
                 top: pos.dy - (_nodeHeight / 2),
@@ -83,6 +87,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
                   node: node,
                   radius: 16,
                   isSelected: node.id == selectedNodeId,
+                  isPrimary: node.id == primaryNodeId,
                   onTap: () => onNodeSelected?.call(node, data),
                   onPanUpdate: (delta) => onNodeDrag(node.id, delta),
                 ),
@@ -93,6 +98,42 @@ class NoteDetailGraphScreen extends StatelessWidget {
       },
     );
   }
+
+  String? _resolvePrimaryNodeId(
+    List<MapNodeModel> nodes,
+    List<MapEdgeModel> edges,
+  ) {
+    final coreNodes = nodes.where(
+      (node) => node.nodeType.toLowerCase() == 'core',
+    );
+    if (coreNodes.isNotEmpty) {
+      return coreNodes.first.id;
+    }
+
+    final nodeIds = nodes.map((node) => node.id).toSet();
+    final degreeByNode = {for (final node in nodes) node.id: 0};
+    for (final edge in edges) {
+      if (nodeIds.contains(edge.sourceNodeId)) {
+        degreeByNode[edge.sourceNodeId] =
+            (degreeByNode[edge.sourceNodeId] ?? 0) + 1;
+      }
+      if (nodeIds.contains(edge.targetNodeId)) {
+        degreeByNode[edge.targetNodeId] =
+            (degreeByNode[edge.targetNodeId] ?? 0) + 1;
+      }
+    }
+
+    final sorted = [...nodes]
+      ..sort((a, b) {
+        final degreeCompare = (degreeByNode[b.id] ?? 0).compareTo(
+          degreeByNode[a.id] ?? 0,
+        );
+        if (degreeCompare != 0) return degreeCompare;
+        return a.label.compareTo(b.label);
+      });
+
+    return sorted.isEmpty ? null : sorted.first.id;
+  }
 }
 
 class _GraphNode extends StatelessWidget {
@@ -100,6 +141,7 @@ class _GraphNode extends StatelessWidget {
     required this.node,
     required this.radius,
     required this.isSelected,
+    required this.isPrimary,
     required this.onTap,
     required this.onPanUpdate,
   });
@@ -107,6 +149,7 @@ class _GraphNode extends StatelessWidget {
   final MapNodeModel node;
   final double radius;
   final bool isSelected;
+  final bool isPrimary;
   final VoidCallback onTap;
   final ValueChanged<Offset> onPanUpdate;
 
@@ -116,6 +159,22 @@ class _GraphNode extends StatelessWidget {
     final label = node.label.trim().isEmpty
         ? 'Untitled node'
         : node.label.trim();
+    final markerSize = isPrimary ? 40.0 : (radius + 1) * 2;
+    final markerColor = isSelected
+        ? Colors.white
+        : isPrimary
+        ? const Color(0xFFDCD3FF)
+        : const Color(0xFFC8BCF6);
+    final chipAlpha = isSelected
+        ? 0.16
+        : isPrimary
+        ? 0.12
+        : 0.08;
+    final chipBorderColor = isSelected
+        ? const Color(0xFFC8BCF6)
+        : isPrimary
+        ? const Color(0xFFC8BCF6).withValues(alpha: 0.54)
+        : Colors.white24;
 
     return Semantics(
       button: true,
@@ -131,13 +190,13 @@ class _GraphNode extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: (radius + 1) * 2,
-                height: (radius + 1) * 2,
+                width: markerSize,
+                height: markerSize,
                 decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : const Color(0xFFC8BCF6),
+                  color: markerColor,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: isSelected
+                    color: isSelected || isPrimary
                         ? const Color(0xFFC8BCF6)
                         : Colors.transparent,
                     width: 2,
@@ -149,6 +208,12 @@ class _GraphNode extends StatelessWidget {
                         blurRadius: 14,
                         spreadRadius: 2,
                       ),
+                    if (isPrimary && !isSelected)
+                      BoxShadow(
+                        color: const Color(0xFFC8BCF6).withValues(alpha: 0.26),
+                        blurRadius: 12,
+                        spreadRadius: 1,
+                      ),
                   ],
                 ),
                 child: Icon(
@@ -156,7 +221,7 @@ class _GraphNode extends StatelessWidget {
                       ? Icons.format_quote_rounded
                       : Icons.touch_app_rounded,
                   color: isSelected ? const Color(0xFF1A1918) : Colors.black87,
-                  size: 15,
+                  size: isPrimary ? 17 : 15,
                 ),
               ),
               const SizedBox(width: 8),
@@ -169,15 +234,9 @@ class _GraphNode extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(
-                      alpha: isSelected ? 0.15 : 0.08,
-                    ),
+                    color: Colors.white.withValues(alpha: chipAlpha),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isSelected
-                          ? const Color(0xFFC8BCF6)
-                          : Colors.white24,
-                    ),
+                    border: Border.all(color: chipBorderColor),
                   ),
                   child: Row(
                     children: [
@@ -219,24 +278,32 @@ class _MapEdgesPainter extends CustomPainter {
     required this.positions,
     required this.edges,
     required this.selectedNodeId,
+    required this.primaryNodeId,
   });
 
   final Map<String, Offset> positions;
   final List<MapEdgeModel> edges;
   final String? selectedNodeId;
+  final String? primaryNodeId;
 
   @override
   void paint(Canvas canvas, Size size) {
     for (final edge in edges) {
-      if (_isSelectedEdge(edge)) {
+      if (_isSelectedEdge(edge) || _isPrimaryEdge(edge)) {
         continue;
       }
-      _drawEdge(canvas, edge, isSelected: false);
+      _drawEdge(canvas, edge, emphasis: _EdgeEmphasis.background);
+    }
+
+    for (final edge in edges) {
+      if (!_isSelectedEdge(edge) && _isPrimaryEdge(edge)) {
+        _drawEdge(canvas, edge, emphasis: _EdgeEmphasis.primary);
+      }
     }
 
     for (final edge in edges) {
       if (_isSelectedEdge(edge)) {
-        _drawEdge(canvas, edge, isSelected: true);
+        _drawEdge(canvas, edge, emphasis: _EdgeEmphasis.selected);
       }
     }
   }
@@ -244,7 +311,7 @@ class _MapEdgesPainter extends CustomPainter {
   void _drawEdge(
     Canvas canvas,
     MapEdgeModel edge, {
-    required bool isSelected,
+    required _EdgeEmphasis emphasis,
   }) {
     final source = positions[edge.sourceNodeId];
     final target = positions[edge.targetNodeId];
@@ -252,10 +319,22 @@ class _MapEdgesPainter extends CustomPainter {
 
     final hasSelection = selectedNodeId != null;
     final paint = Paint()
-      ..color = isSelected
-          ? const Color(0xFFC8BCF6).withValues(alpha: 0.86)
-          : Colors.white.withValues(alpha: hasSelection ? 0.14 : 0.3)
-      ..strokeWidth = isSelected ? 2.4 : 1.1
+      ..color = switch (emphasis) {
+        _EdgeEmphasis.selected => const Color(
+          0xFFC8BCF6,
+        ).withValues(alpha: 0.86),
+        _EdgeEmphasis.primary => const Color(
+          0xFFC8BCF6,
+        ).withValues(alpha: hasSelection ? 0.22 : 0.42),
+        _EdgeEmphasis.background => Colors.white.withValues(
+          alpha: hasSelection ? 0.12 : 0.24,
+        ),
+      }
+      ..strokeWidth = switch (emphasis) {
+        _EdgeEmphasis.selected => 2.4,
+        _EdgeEmphasis.primary => 1.6,
+        _EdgeEmphasis.background => 1.0,
+      }
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
 
@@ -270,10 +349,21 @@ class _MapEdgesPainter extends CustomPainter {
     return edge.sourceNodeId == selected || edge.targetNodeId == selected;
   }
 
+  bool _isPrimaryEdge(MapEdgeModel edge) {
+    final primary = primaryNodeId;
+    if (primary == null) {
+      return false;
+    }
+    return edge.sourceNodeId == primary || edge.targetNodeId == primary;
+  }
+
   @override
   bool shouldRepaint(covariant _MapEdgesPainter oldDelegate) {
     return oldDelegate.positions != positions ||
         oldDelegate.edges != edges ||
-        oldDelegate.selectedNodeId != selectedNodeId;
+        oldDelegate.selectedNodeId != selectedNodeId ||
+        oldDelegate.primaryNodeId != primaryNodeId;
   }
 }
+
+enum _EdgeEmphasis { background, primary, selected }
