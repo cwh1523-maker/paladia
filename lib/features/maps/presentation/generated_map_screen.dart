@@ -101,19 +101,58 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
     final nodes = results[0] as List<MapNodeModel>;
     final edges = results[1] as List<MapEdgeModel>;
-    final positions = _normalizeNodePositions(nodes);
+    final positions = _normalizeNodePositions(nodes, edges);
 
     return MapCanvasData(nodes: nodes, edges: edges, positions: positions);
   }
 
-  Map<String, Offset> _normalizeNodePositions(List<MapNodeModel> nodes) {
+  Map<String, Offset> _normalizeNodePositions(
+    List<MapNodeModel> nodes,
+    List<MapEdgeModel> edges,
+  ) {
     if (nodes.isEmpty) return const {};
 
     final viewport = MediaQuery.sizeOf(context);
-    final safeLeft = 96.0;
-    final safeRight = math.max(safeLeft + 1, viewport.width - 96.0);
-    final safeTop = 140.0;
-    final safeBottom = math.max(safeTop + 1, viewport.height - 190.0);
+    final availableWidth = math.max(1.0, viewport.width - 32);
+    const nodeWidth = 188.0;
+    final minCenterX = 16.0 + (nodeWidth / 2);
+    final maxCenterX = math.max(
+      minCenterX + 1,
+      viewport.width - 16.0 - (nodeWidth / 2),
+    );
+    final top = 132.0;
+    final rowHeight = 86.0;
+    final columns = availableWidth >= 560
+        ? 3
+        : availableWidth >= (nodeWidth * 2.2)
+            ? 2
+            : 1;
+
+    final layered = _buildLayeredNodeOrder(nodes, edges);
+    if (layered.isNotEmpty) {
+      final positions = <String, Offset>{};
+      var rowCursor = 0;
+      for (var layerIndex = 0; layerIndex < layered.length; layerIndex++) {
+        final layer = layered[layerIndex];
+        final layerRows = (layer.length / columns).ceil();
+        for (var index = 0; index < layer.length; index++) {
+          final row = rowCursor + (index ~/ columns);
+          final indexInRow = index % columns;
+          final itemsInRow = math.min(
+            columns,
+            layer.length - ((index ~/ columns) * columns),
+          );
+          final x = itemsInRow == 1
+              ? viewport.width / 2
+              : minCenterX +
+                  ((maxCenterX - minCenterX) *
+                      (indexInRow / (itemsInRow - 1)));
+          positions[layer[index].id] = Offset(x, top + (row * rowHeight));
+        }
+        rowCursor += math.max(1, layerRows);
+      }
+      return positions;
+    }
 
     var minX = nodes.first.x;
     var minY = nodes.first.y;
@@ -130,6 +169,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     final width = maxX - minX;
     final height = maxY - minY;
     final positions = <String, Offset>{};
+    final safeBottom = math.max(top + rowHeight, viewport.height - 210.0);
 
     for (var i = 0; i < nodes.length; i++) {
       final node = nodes[i];
@@ -141,12 +181,102 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           : ((node.y - minY) / height).clamp(0.0, 1.0).toDouble();
 
       positions[node.id] = Offset(
-        safeLeft + ((safeRight - safeLeft) * nx),
-        safeTop + ((safeBottom - safeTop) * ny),
+        minCenterX + ((maxCenterX - minCenterX) * nx),
+        top + ((safeBottom - top) * ny),
       );
     }
 
     return positions;
+  }
+
+  List<List<MapNodeModel>> _buildLayeredNodeOrder(
+    List<MapNodeModel> nodes,
+    List<MapEdgeModel> edges,
+  ) {
+    if (nodes.length < 2 || edges.isEmpty) {
+      return const [];
+    }
+
+    final nodesById = {for (final node in nodes) node.id: node};
+    final adjacency = <String, Set<String>>{
+      for (final node in nodes) node.id: <String>{},
+    };
+    final outgoing = <String, Set<String>>{
+      for (final node in nodes) node.id: <String>{},
+    };
+
+    for (final edge in edges) {
+      if (!nodesById.containsKey(edge.sourceNodeId) ||
+          !nodesById.containsKey(edge.targetNodeId) ||
+          edge.sourceNodeId == edge.targetNodeId) {
+        continue;
+      }
+      adjacency[edge.sourceNodeId]?.add(edge.targetNodeId);
+      adjacency[edge.targetNodeId]?.add(edge.sourceNodeId);
+      outgoing[edge.sourceNodeId]?.add(edge.targetNodeId);
+    }
+
+    final root = _pickLayoutRoot(nodes, adjacency, outgoing);
+    final visited = <String>{root.id};
+    final layers = <List<MapNodeModel>>[
+      [root],
+    ];
+    var frontier = <MapNodeModel>[root];
+
+    while (frontier.isNotEmpty) {
+      final nextIds = <String>{};
+      for (final node in frontier) {
+        nextIds.addAll(outgoing[node.id] ?? const <String>{});
+        nextIds.addAll(adjacency[node.id] ?? const <String>{});
+      }
+      nextIds.removeWhere(visited.contains);
+      if (nextIds.isEmpty) {
+        break;
+      }
+      final nextLayer = <MapNodeModel>[];
+      for (final id in nextIds) {
+        final node = nodesById[id];
+        if (node != null) {
+          nextLayer.add(node);
+        }
+      }
+      nextLayer.sort((a, b) => a.label.compareTo(b.label));
+      visited.addAll(nextLayer.map((node) => node.id));
+      layers.add(nextLayer);
+      frontier = nextLayer;
+    }
+
+    final remaining = nodes.where((node) => !visited.contains(node.id)).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    if (remaining.isNotEmpty) {
+      layers.add(remaining);
+    }
+
+    return layers;
+  }
+
+  MapNodeModel _pickLayoutRoot(
+    List<MapNodeModel> nodes,
+    Map<String, Set<String>> adjacency,
+    Map<String, Set<String>> outgoing,
+  ) {
+    final coreNodes = nodes.where(
+      (node) => node.nodeType.toLowerCase() == 'core',
+    );
+    if (coreNodes.isNotEmpty) {
+      return coreNodes.first;
+    }
+
+    final sorted = [...nodes]..sort((a, b) {
+        final bScore =
+            (adjacency[b.id]?.length ?? 0) + (outgoing[b.id]?.length ?? 0);
+        final aScore =
+            (adjacency[a.id]?.length ?? 0) + (outgoing[a.id]?.length ?? 0);
+        final scoreCompare = bScore.compareTo(aScore);
+        if (scoreCompare != 0) return scoreCompare;
+        return a.label.compareTo(b.label);
+      });
+    return sorted.first;
   }
 
   void _handleNodeDrag(String nodeId, Offset delta) {
@@ -325,6 +455,12 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                               label: 'Zoom',
                               value: '${(_currentScale * 100).round()}%',
                             ),
+                            _MetricChip(
+                              label: 'Evidence',
+                              value: _selectedEvidenceNodeId == null
+                                  ? 'Tap node'
+                                  : 'Open',
+                            ),
                           ],
                         ),
                       ),
@@ -399,8 +535,49 @@ class _NodeEvidenceSheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: _accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _accent.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.info_outline_rounded,
+                        color: _accent,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Evidence review',
+                            style: TextStyle(
+                              color: _textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          _connectionCountText(details.connections.length),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
                 Text(
-                  node.label.trim().isEmpty ? 'Untitled node' : node.label.trim(),
+                  node.label.trim().isEmpty
+                      ? 'Untitled node'
+                      : node.label.trim(),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 22,
@@ -452,6 +629,17 @@ class _NodeEvidenceSheet extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _connectionCountText(int count) {
+    return Text(
+      '$count related connection${count == 1 ? '' : 's'}',
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
       ),
     );
   }
