@@ -20,7 +20,7 @@ class GeneratedMapScreen extends StatefulWidget {
 }
 
 class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
-  static const double _canvasSize = 6000;
+  static const double _canvasSize = 10000;
   static const double _fitNodeWidth = 188;
   static const double _fitNodeHeight = 56;
   static const double _fitPadding = 32;
@@ -584,7 +584,8 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
         children: [
           InteractiveViewer(
             transformationController: _transformController,
-            boundaryMargin: const EdgeInsets.all(3000),
+            constrained: false,
+            boundaryMargin: const EdgeInsets.all(5000),
             minScale: 0.1,
             maxScale: 4.0,
             child: Container(
