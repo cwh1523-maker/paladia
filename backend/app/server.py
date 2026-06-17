@@ -15,6 +15,40 @@ from flask import Flask, jsonify, request
 _LLM_PROVIDER_OPENAI_COMPATIBLE = 'openai_compatible'
 _LLM_PROVIDER_DISABLED_VALUES = {'', 'disabled', 'off', 'false', 'none', 'deterministic'}
 _LLM_TIMEOUT_SECONDS = 20
+_MAX_EVIDENCE_WORDS = 25
+_VAGUE_EDGE_LABELS = {
+    'associated with',
+    'about',
+    'branch of',
+    'connected',
+    'connected to',
+    'has',
+    'is',
+    'is a',
+    'linked',
+    'linked to',
+    'mentions',
+    'related',
+    'related to',
+}
+_LLM_SYSTEM_PROMPT = (
+    'You are an extraction engine for Nexus, an educational note-to-map app. '
+    'Create an evidence-grounded concept map using only the provided note. '
+    'Do not use outside knowledge, assumptions, or facts that are not present in the note. '
+    'Return valid JSON only, with no markdown, code fences, prose, or explanation. '
+    'The JSON object must contain exactly map_title, nodes, and edges. '
+    'Each node must include id, label, body, node_type, x, y, and evidence. '
+    'Each edge must include source_id, target_id, label, edge_type, and evidence. '
+    'Copy evidence directly from the note for every node and every edge; prefer short quotes under 25 words. '
+    'Use 3 to 8 nodes and 2 to 10 edges unless the note is too short. '
+    'Prefer meaningful educational concepts over generic words or section labels. '
+    'Use simple stable node ids such as node_1, node_2, and node_3. '
+    'Ensure every edge source_id and target_id matches an existing node id. '
+    'Create an edge only when the note provides evidence for that relationship. '
+    'Prefer specific edge labels such as causes, supports, depends on, contrasts with, '
+    'leads to, is part of, is example of, explains, improves, reduces, or requires. '
+    'Avoid vague edge labels like related to, connected to, associated with, or is a unless no clearer relationship exists.'
+)
 
 
 def create_app() -> Flask:
@@ -198,6 +232,7 @@ def _generate_map_with_llm(*, title: str, content: str) -> dict[str, Any] | None
         return _normalize_generated_map_payload(
             generated_payload,
             fallback_title=title,
+            require_evidence=True,
         )
     except (
         ValueError,
@@ -221,24 +256,7 @@ def _call_openai_compatible_provider(
 ) -> dict[str, Any]:
     request_payload = {
         'model': model,
-        'messages': [
-            {
-                'role': 'system',
-                'content': (
-                    'Generate a compact concept map from the provided note. '
-                    'Return only a JSON object with map_title, nodes, and edges. '
-                    'Each node needs id, label, body, node_type, x, y, and evidence '
-                    'when a direct quote from the note supports it. Each edge needs '
-                    'source_id, target_id, label, edge_type, and evidence when a '
-                    'direct quote from the note supports the relationship. Do not '
-                    'invent evidence that is not grounded in the note text.'
-                ),
-            },
-            {
-                'role': 'user',
-                'content': f'Title: {title}\n\nNote:\n{content}',
-            },
-        ],
+        'messages': _build_llm_map_messages(title=title, content=content),
         'temperature': 0.2,
         'response_format': {'type': 'json_object'},
     }
@@ -250,6 +268,19 @@ def _call_openai_compatible_provider(
 
     with urlrequest.urlopen(req, timeout=_LLM_TIMEOUT_SECONDS) as response:
         return json.loads(response.read().decode('utf-8'))
+
+
+def _build_llm_map_messages(*, title: str, content: str) -> list[dict[str, str]]:
+    return [
+        {
+            'role': 'system',
+            'content': _LLM_SYSTEM_PROMPT,
+        },
+        {
+            'role': 'user',
+            'content': f'Title: {title}\n\nNote:\n{content}',
+        },
+    ]
 
 
 def _extract_provider_map_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
@@ -360,6 +391,7 @@ def _normalize_generated_map_payload(
     payload: dict[str, Any],
     *,
     fallback_title: str,
+    require_evidence: bool = False,
 ) -> dict[str, Any]:
     map_title = _string_or_none(payload.get('map_title')) or f'{fallback_title} Map'
     raw_nodes = payload.get('nodes')
@@ -392,10 +424,16 @@ def _normalize_generated_map_payload(
             'x': _number_or_default(raw_node.get('x'), 0.0),
             'y': _number_or_default(raw_node.get('y'), 0.0),
         }
-        evidence = _string_or_none(raw_node.get('evidence'))
+        evidence = _quality_checked_evidence(
+            _raw_evidence_value(raw_node),
+            map_title=map_title,
+            fallback_title=fallback_title,
+        )
+        if require_evidence and evidence is None:
+            raise ValueError('generated map provider node must include evidence')
         if evidence is not None:
             node['evidence'] = evidence
-        metadata = _dict_or_none(raw_node.get('metadata'))
+        metadata = _metadata_with_evidence(raw_node.get('metadata'), evidence)
         if metadata is not None:
             node['metadata'] = metadata
         nodes.append(node)
@@ -416,25 +454,106 @@ def _normalize_generated_map_payload(
         if source_id == target_id:
             continue
 
+        evidence = _quality_checked_evidence(
+            _raw_evidence_value(raw_edge),
+            map_title=map_title,
+            fallback_title=fallback_title,
+        )
+        if require_evidence and evidence is None:
+            continue
+        label = _quality_checked_edge_label(raw_edge.get('label'))
+        if require_evidence and label is None:
+            continue
+
         edge = {
             'source_id': source_id,
             'target_id': target_id,
-            'label': _string_or_none(raw_edge.get('label')),
+            'label': label,
             'edge_type': _string_or_none(raw_edge.get('edge_type')) or 'related',
         }
-        evidence = _string_or_none(raw_edge.get('evidence'))
         if evidence is not None:
             edge['evidence'] = evidence
-        metadata = _dict_or_none(raw_edge.get('metadata'))
+        metadata = _metadata_with_evidence(raw_edge.get('metadata'), evidence)
         if metadata is not None:
             edge['metadata'] = metadata
         edges.append(edge)
+
+    if require_evidence and len(nodes) > 1 and not edges:
+        raise ValueError('generated map provider edges must include evidence')
 
     return {
         'map_title': map_title,
         'nodes': nodes,
         'edges': edges,
     }
+
+
+def _quality_checked_evidence(
+    value: Any,
+    *,
+    map_title: str,
+    fallback_title: str,
+) -> str | None:
+    evidence = _string_or_none(value)
+    if evidence is None:
+        return None
+    if _is_title_only_evidence(evidence, map_title=map_title, fallback_title=fallback_title):
+        return None
+    return _limit_words(evidence, _MAX_EVIDENCE_WORDS)
+
+
+def _raw_evidence_value(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return None
+    evidence = item.get('evidence')
+    if _string_or_none(evidence) is not None:
+        return evidence
+    metadata = item.get('metadata')
+    if not isinstance(metadata, dict):
+        return None
+    return metadata.get('evidence')
+
+
+def _metadata_with_evidence(value: Any, evidence: str | None) -> dict[str, Any] | None:
+    metadata = _dict_or_none(value) or {}
+    if evidence is not None:
+        metadata['evidence'] = evidence
+    return metadata or None
+
+
+def _is_title_only_evidence(
+    evidence: str,
+    *,
+    map_title: str,
+    fallback_title: str,
+) -> bool:
+    normalized_evidence = _normalize_comparison_text(evidence)
+    title_values = {
+        _normalize_comparison_text(map_title),
+        _normalize_comparison_text(fallback_title),
+        _normalize_comparison_text(f'{fallback_title} Map'),
+    }
+    return normalized_evidence in title_values
+
+
+def _quality_checked_edge_label(value: Any) -> str | None:
+    label = _string_or_none(value)
+    if label is None:
+        return None
+    if _normalize_comparison_text(label) in _VAGUE_EDGE_LABELS:
+        return None
+    return label
+
+
+def _limit_words(value: str, max_words: int) -> str:
+    words = value.split()
+    if len(words) <= max_words:
+        return value
+    return ' '.join(words[:max_words])
+
+
+def _normalize_comparison_text(value: str) -> str:
+    return re.sub(r'\s+', ' ', value).strip().lower()
 
 
 def _string_or_none(value: Any) -> str | None:

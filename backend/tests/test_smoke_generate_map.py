@@ -47,12 +47,13 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                     'map_title': 'Provider Map',
                     'nodes': [
                         {'id': 'a', 'label': 'A', 'evidence': 'quoted source'},
-                        {'id': 'b', 'label': 'B'},
+                        {'id': 'b', 'label': 'B', 'evidence': 'second quoted source'},
                     ],
                     'edges': [
                         {
                             'source_id': 'a',
                             'target_id': 'b',
+                            'label': 'explains',
                             'metadata': {'evidence': 'relationship quote'},
                         },
                     ],
@@ -76,8 +77,11 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
         self.assertEqual(summary['map_title'], 'Provider Map')
         self.assertEqual(summary['node_count'], 2)
         self.assertEqual(summary['edge_count'], 1)
-        self.assertEqual(summary['node_evidence_count'], 1)
+        self.assertEqual(summary['node_evidence_count'], 2)
         self.assertEqual(summary['edge_evidence_count'], 1)
+        self.assertEqual(summary['vague_edge_label_count'], 0)
+        self.assertEqual(summary['title_only_evidence_count'], 0)
+        self.assertEqual(summary['overlong_evidence_count'], 0)
 
     def test_unexpected_provider_specific_response_fields_are_rejected(self):
         def opener(req, timeout):
@@ -91,6 +95,212 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
             )
 
         with self.assertRaises(SmokeValidationError):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_response_without_node_evidence_is_rejected(self):
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Provider Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'A', 'evidence': 'quoted source'},
+                        {'id': 'b', 'label': 'B'},
+                    ],
+                    'edges': [
+                        {
+                            'source_id': 'a',
+                            'target_id': 'b',
+                            'label': 'explains',
+                            'evidence': 'relationship quote',
+                        },
+                    ],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'every node must include evidence'):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_response_without_edge_evidence_is_rejected(self):
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Provider Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'A', 'evidence': 'quoted source'},
+                        {'id': 'b', 'label': 'B', 'evidence': 'second quoted source'},
+                    ],
+                    'edges': [
+                        {
+                            'source_id': 'a',
+                            'target_id': 'b',
+                            'label': 'explains',
+                        },
+                    ],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'every edge must include evidence'):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_vague_edge_labels_are_rejected(self):
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Provider Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'A', 'evidence': 'quoted source'},
+                        {'id': 'b', 'label': 'B', 'evidence': 'second quoted source'},
+                    ],
+                    'edges': [
+                        {
+                            'source_id': 'a',
+                            'target_id': 'b',
+                            'label': 'related to',
+                            'evidence': 'relationship quote',
+                        },
+                    ],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'edge labels must avoid vague'):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_generic_is_a_edge_label_is_rejected(self):
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Provider Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'Fact', 'evidence': 'quoted source'},
+                        {'id': 'b', 'label': 'Space Fact', 'evidence': 'second quoted source'},
+                    ],
+                    'edges': [
+                        {
+                            'source_id': 'a',
+                            'target_id': 'b',
+                            'label': 'is a',
+                            'evidence': 'relationship quote',
+                        },
+                    ],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'edge labels must avoid vague'):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_title_only_node_evidence_is_rejected(self):
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Smoke Note Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'A', 'evidence': 'Smoke Note Map'},
+                    ],
+                    'edges': [],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'must not repeat only'):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_title_only_edge_metadata_evidence_is_rejected(self):
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Provider Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'A', 'evidence': 'quoted source'},
+                        {'id': 'b', 'label': 'B', 'evidence': 'second quoted source'},
+                    ],
+                    'edges': [
+                        {
+                            'source_id': 'a',
+                            'target_id': 'b',
+                            'label': 'explains',
+                            'metadata': {'evidence': 'Smoke Note'},
+                        },
+                    ],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'must not repeat only'):
+            run_smoke_test(
+                environ={
+                    'SUPABASE_ACCESS_TOKEN': 'token-123',
+                    'NEXUS_SMOKE_NOTE_ID': 'note-123',
+                    'NEXUS_SMOKE_TITLE': 'Smoke Note',
+                    'NEXUS_SMOKE_CONTENT': 'Source text.',
+                },
+                opener=opener,
+            )
+
+    def test_overlong_evidence_is_rejected(self):
+        overlong_evidence = (
+            'Working memory stores small amounts of information temporarily while learners solve '
+            'problems compare options follow instructions connect new details to prior knowledge '
+            'and organize classroom explanations during practice.'
+        )
+
+        def opener(req, timeout):
+            return _FakeResponse(
+                {
+                    'map_title': 'Provider Map',
+                    'nodes': [
+                        {'id': 'a', 'label': 'A', 'evidence': overlong_evidence},
+                    ],
+                    'edges': [],
+                },
+            )
+
+        with self.assertRaisesRegex(SmokeValidationError, 'under 25 words'):
             run_smoke_test(
                 environ={
                     'SUPABASE_ACCESS_TOKEN': 'token-123',

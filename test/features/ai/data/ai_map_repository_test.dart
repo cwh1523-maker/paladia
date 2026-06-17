@@ -2,6 +2,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
 
 void main() {
+  group('AiMapRepository.extractGeneratedEvidence', () {
+    test('prefers direct evidence when present', () {
+      final evidence = AiMapRepository.extractGeneratedEvidence({
+        'evidence': '  Direct quote.  ',
+        'metadata': {'evidence': 'Metadata quote.'},
+      });
+
+      expect(evidence, 'Direct quote.');
+    });
+
+    test('falls back to metadata evidence', () {
+      final evidence = AiMapRepository.extractGeneratedEvidence({
+        'metadata': {'evidence': '  Metadata quote.  '},
+      });
+
+      expect(evidence, 'Metadata quote.');
+    });
+
+    test('ignores blank or non-string evidence', () {
+      expect(
+        AiMapRepository.extractGeneratedEvidence({'evidence': '   '}),
+        isNull,
+      );
+      expect(
+        AiMapRepository.extractGeneratedEvidence({
+          'metadata': {'evidence': 123},
+        }),
+        isNull,
+      );
+    });
+  });
+
   group('AiMapRepository.buildGenerationFailureMessage', () {
     test('explains invalid session recovery for 401 responses', () {
       final message = AiMapRepository.buildGenerationFailureMessage(

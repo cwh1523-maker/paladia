@@ -3,6 +3,8 @@ import unittest
 from unittest.mock import patch
 
 from app.server import (
+    _build_llm_map_messages,
+    _call_openai_compatible_provider,
     _generate_map,
     _generate_map_deterministic,
     _generate_map_with_llm,
@@ -148,6 +150,78 @@ class GenerateMapFromNoteEndpointTests(unittest.TestCase):
 
 
 class MapGenerationHelperTests(unittest.TestCase):
+    def test_llm_prompt_requires_note_grounded_json_map_output(self):
+        messages = _build_llm_map_messages(
+            title='Psychology',
+            content='Cognitive psychology studies memory.',
+        )
+
+        self.assertEqual(messages[0]['role'], 'system')
+        self.assertEqual(messages[1]['role'], 'user')
+        system_prompt = messages[0]['content']
+        self.assertIn('extraction engine for Nexus', system_prompt)
+        self.assertIn('educational note-to-map app', system_prompt)
+        self.assertIn('Return valid JSON only', system_prompt)
+        self.assertIn('Do not use outside knowledge', system_prompt)
+        self.assertIn('exactly map_title, nodes, and edges', system_prompt)
+        self.assertIn('Copy evidence directly from the note for every node and every edge', system_prompt)
+        self.assertIn('under 25 words', system_prompt)
+        self.assertIn('3 to 8 nodes and 2 to 10 edges', system_prompt)
+        self.assertIn('simple stable node ids such as node_1, node_2, and node_3', system_prompt)
+        self.assertIn('source_id and target_id matches an existing node id', system_prompt)
+        self.assertIn('Create an edge only when the note provides evidence', system_prompt)
+        self.assertIn('causes, supports, depends on, contrasts with', system_prompt)
+        self.assertIn('improves, reduces, or requires', system_prompt)
+        self.assertIn('Avoid vague edge labels', system_prompt)
+        self.assertIn('is a', system_prompt)
+        self.assertIn('Title: Psychology', messages[1]['content'])
+        self.assertIn('Note:\nCognitive psychology studies memory.', messages[1]['content'])
+
+    def test_openai_compatible_request_keeps_json_object_response_shape(self):
+        captured = {}
+
+        class FakeProviderResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+            def read(self):
+                return json.dumps({'choices': []}).encode('utf-8')
+
+        def fake_urlopen(req, timeout):
+            captured['url'] = req.full_url
+            captured['timeout'] = timeout
+            captured['auth'] = req.get_header('Authorization')
+            captured['content_type'] = req.get_header('Content-type')
+            captured['accept'] = req.get_header('Accept')
+            captured['payload'] = json.loads(req.data.decode('utf-8'))
+            return FakeProviderResponse()
+
+        with patch('app.server.urlrequest.urlopen', side_effect=fake_urlopen):
+            response = _call_openai_compatible_provider(
+                api_key='test-key',
+                model='test-model',
+                base_url='https://example.test/v1/chat/completions',
+                title='Cell Biology',
+                content='Cells use membranes to control transport.',
+            )
+
+        self.assertEqual(response, {'choices': []})
+        self.assertEqual(captured['url'], 'https://example.test/v1/chat/completions')
+        self.assertEqual(captured['timeout'], 20)
+        self.assertEqual(captured['auth'], 'Bearer test-key')
+        self.assertEqual(captured['content_type'], 'application/json')
+        self.assertEqual(captured['accept'], 'application/json')
+        self.assertEqual(captured['payload']['model'], 'test-model')
+        self.assertEqual(captured['payload']['temperature'], 0.2)
+        self.assertEqual(captured['payload']['response_format'], {'type': 'json_object'})
+        self.assertEqual(captured['payload']['messages'], _build_llm_map_messages(
+            title='Cell Biology',
+            content='Cells use membranes to control transport.',
+        ))
+
     def test_generation_falls_back_to_deterministic_when_llm_config_is_missing(self):
         with patch.dict('os.environ', {}, clear=True):
             generated = _generate_map(
@@ -303,6 +377,139 @@ class MapGenerationHelperTests(unittest.TestCase):
 
         self.assertEqual(generated['map_title'], 'Unsafe Map')
 
+    def test_generation_falls_back_when_provider_node_evidence_is_missing(self):
+        provider_payload = {
+            'map_title': 'Weak Provider Map',
+            'nodes': [
+                {
+                    'id': 'node_1',
+                    'label': 'Working memory',
+                    'evidence': 'Working memory briefly stores information.',
+                },
+                {
+                    'id': 'node_2',
+                    'label': 'Chunking',
+                },
+            ],
+            'edges': [
+                {
+                    'source_id': 'node_1',
+                    'target_id': 'node_2',
+                    'label': 'supports',
+                    'evidence': 'Chunking helps working memory handle more information.',
+                },
+            ],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', return_value=provider_payload),
+        ):
+            generated = _generate_map(
+                title='Working Memory',
+                content='Fallback should run when provider node evidence is missing.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Working Memory Map')
+
+    def test_generation_falls_back_when_provider_edges_have_no_evidence(self):
+        provider_payload = {
+            'map_title': 'Weak Provider Map',
+            'nodes': [
+                {
+                    'id': 'node_1',
+                    'label': 'Working memory',
+                    'evidence': 'Working memory briefly stores information.',
+                },
+                {
+                    'id': 'node_2',
+                    'label': 'Chunking',
+                    'evidence': 'Chunking helps group information.',
+                },
+            ],
+            'edges': [
+                {
+                    'source_id': 'node_1',
+                    'target_id': 'node_2',
+                    'label': 'supports',
+                },
+            ],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', return_value=provider_payload),
+        ):
+            generated = _generate_map(
+                title='Working Memory',
+                content='Fallback should run when provider edge evidence is missing.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Working Memory Map')
+
+    def test_generation_falls_back_when_provider_edge_label_is_generic(self):
+        provider_payload = {
+            'map_title': 'Weak Provider Map',
+            'nodes': [
+                {
+                    'id': 'node_1',
+                    'label': 'Fact',
+                    'evidence': 'A fact is an objective, verifiable piece of information.',
+                },
+                {
+                    'id': 'node_2',
+                    'label': 'Space Fact',
+                    'evidence': 'There are more trees on Earth than stars in the Milky Way.',
+                },
+            ],
+            'edges': [
+                {
+                    'source_id': 'node_1',
+                    'target_id': 'node_2',
+                    'label': 'is a',
+                    'evidence': 'Space: There are more trees on Earth than stars in the Milky Way.',
+                },
+            ],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', return_value=provider_payload),
+        ):
+            generated = _generate_map(
+                title='Facts',
+                content='Fallback should run when provider labels are generic.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Facts Map')
+
     def test_llm_generation_returns_none_when_provider_is_disabled(self):
         with patch.dict('os.environ', {'LLM_PROVIDER': 'disabled'}, clear=True):
             generated = _generate_map_with_llm(
@@ -370,9 +577,71 @@ class MapGenerationHelperTests(unittest.TestCase):
 
         self.assertEqual(normalized['map_title'], 'Cell Biology Map')
         self.assertEqual(normalized['nodes'][0]['evidence'], 'The membrane controls transport.')
-        self.assertEqual(normalized['nodes'][0]['metadata'], {'source_page': 2})
+        self.assertEqual(
+            normalized['nodes'][0]['metadata'],
+            {
+                'source_page': 2,
+                'evidence': 'The membrane controls transport.',
+            },
+        )
         self.assertEqual(normalized['edges'][0]['evidence'], 'Diffusion is a membrane transport process.')
-        self.assertEqual(normalized['edges'][0]['metadata'], {'confidence': 'medium'})
+        self.assertEqual(
+            normalized['edges'][0]['metadata'],
+            {
+                'confidence': 'medium',
+                'evidence': 'Diffusion is a membrane transport process.',
+            },
+        )
+
+    def test_normalize_accepts_metadata_evidence_and_mirrors_it(self):
+        normalized = _normalize_generated_map_payload(
+            {
+                'map_title': 'Memory Map',
+                'nodes': [
+                    {
+                        'id': 'a',
+                        'label': 'Working memory',
+                        'metadata': {
+                            'evidence': 'Working memory briefly stores information.',
+                        },
+                    },
+                    {
+                        'id': 'b',
+                        'label': 'Chunking',
+                        'metadata': {'evidence': 'Chunking groups information.'},
+                    },
+                ],
+                'edges': [
+                    {
+                        'source_id': 'a',
+                        'target_id': 'b',
+                        'label': 'improves',
+                        'metadata': {
+                            'evidence': 'Chunking helps working memory handle more information.',
+                        },
+                    },
+                ],
+            },
+            fallback_title='Memory',
+            require_evidence=True,
+        )
+
+        self.assertEqual(
+            normalized['nodes'][0]['evidence'],
+            'Working memory briefly stores information.',
+        )
+        self.assertEqual(
+            normalized['nodes'][0]['metadata']['evidence'],
+            'Working memory briefly stores information.',
+        )
+        self.assertEqual(
+            normalized['edges'][0]['evidence'],
+            'Chunking helps working memory handle more information.',
+        )
+        self.assertEqual(
+            normalized['edges'][0]['metadata']['evidence'],
+            'Chunking helps working memory handle more information.',
+        )
 
     def test_normalize_rejects_payload_without_valid_nodes(self):
         with self.assertRaises(ValueError):
@@ -433,6 +702,99 @@ class MapGenerationHelperTests(unittest.TestCase):
 
         self.assertEqual(len(normalized['edges']), 1)
         self.assertEqual(normalized['edges'][0]['label'], 'valid')
+
+    def test_normalize_provider_payload_rejects_generic_edge_label(self):
+        long_evidence = (
+            'Working memory stores small amounts of information temporarily while learners solve '
+            'problems compare options follow instructions connect new details to prior knowledge '
+            'and organize classroom explanations during practice.'
+        )
+
+        with self.assertRaises(ValueError):
+            _normalize_generated_map_payload(
+                {
+                    'map_title': 'Memory Map',
+                    'nodes': [
+                        {
+                            'id': 'node_1',
+                            'label': 'Working memory',
+                            'evidence': long_evidence,
+                        },
+                        {
+                            'id': 'node_2',
+                            'label': 'Prior knowledge',
+                            'evidence': 'Prior knowledge helps learners connect new details.',
+                        },
+                    ],
+                    'edges': [
+                        {
+                            'source_id': 'node_1',
+                            'target_id': 'node_2',
+                            'label': 'related to',
+                            'evidence': 'connect new details to prior knowledge',
+                        },
+                    ],
+                },
+                fallback_title='Memory',
+                require_evidence=True,
+            )
+
+    def test_normalize_provider_payload_trims_evidence_with_meaningful_label(self):
+        long_evidence = (
+            'Working memory stores small amounts of information temporarily while learners solve '
+            'problems compare options follow instructions connect new details to prior knowledge '
+            'and organize classroom explanations during practice.'
+        )
+
+        normalized = _normalize_generated_map_payload(
+            {
+                'map_title': 'Memory Map',
+                'nodes': [
+                    {
+                        'id': 'node_1',
+                        'label': 'Working memory',
+                        'evidence': long_evidence,
+                    },
+                    {
+                        'id': 'node_2',
+                        'label': 'Prior knowledge',
+                        'evidence': 'Prior knowledge helps learners connect new details.',
+                    },
+                ],
+                'edges': [
+                    {
+                        'source_id': 'node_1',
+                        'target_id': 'node_2',
+                        'label': 'improves',
+                        'evidence': 'connect new details to prior knowledge',
+                    },
+                ],
+            },
+            fallback_title='Memory',
+            require_evidence=True,
+        )
+
+        self.assertEqual(len(normalized['nodes'][0]['evidence'].split()), 25)
+        self.assertEqual(normalized['edges'][0]['label'], 'improves')
+        self.assertEqual(normalized['edges'][0]['evidence'], 'connect new details to prior knowledge')
+
+    def test_normalize_provider_payload_rejects_title_only_evidence(self):
+        with self.assertRaises(ValueError):
+            _normalize_generated_map_payload(
+                {
+                    'map_title': 'Psychology Map',
+                    'nodes': [
+                        {
+                            'id': 'node_1',
+                            'label': 'Cognitive psychology',
+                            'evidence': 'Psychology Map',
+                        },
+                    ],
+                    'edges': [],
+                },
+                fallback_title='Psychology',
+                require_evidence=True,
+            )
 
 
 if __name__ == '__main__':

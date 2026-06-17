@@ -24,6 +24,27 @@ class AiMapRepository {
   const AiMapRepository();
 
   @visibleForTesting
+  static String? extractGeneratedEvidence(Map<String, dynamic> row) {
+    final directEvidence = (row['evidence'] as String?)?.trim();
+    if (directEvidence != null && directEvidence.isNotEmpty) {
+      return directEvidence;
+    }
+
+    final metadata = row['metadata'];
+    if (metadata is! Map) {
+      return null;
+    }
+
+    final metadataEvidence = metadata['evidence'];
+    if (metadataEvidence is! String) {
+      return null;
+    }
+
+    final trimmed = metadataEvidence.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  @visibleForTesting
   static String buildGenerationFailureMessage({
     required int statusCode,
     required String rawBody,
@@ -111,7 +132,7 @@ class AiMapRepository {
             nodeType: ((row['node_type'] as String?)?.trim().isNotEmpty ?? false)
                 ? (row['node_type'] as String).trim()
                 : 'concept',
-            evidence: (row['evidence'] as String?)?.trim(),
+            evidence: extractGeneratedEvidence(row),
             x: ((row['x'] as num?) ?? 0).toDouble(),
             y: ((row['y'] as num?) ?? 0).toDouble(),
           ),
@@ -140,7 +161,7 @@ class AiMapRepository {
             edgeType: ((rawEdge['edge_type'] as String?)?.trim().isNotEmpty ?? false)
                 ? (rawEdge['edge_type'] as String).trim()
                 : 'related',
-            evidence: (rawEdge['evidence'] as String?)?.trim(),
+            evidence: extractGeneratedEvidence(rawEdge),
           ),
         );
       }

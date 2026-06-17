@@ -15,6 +15,22 @@ REQUIRED_ENV_VARS = (
     'NEXUS_SMOKE_CONTENT',
 )
 EXPECTED_RESPONSE_KEYS = {'map_title', 'nodes', 'edges'}
+MAX_EVIDENCE_WORDS = 25
+VAGUE_EDGE_LABELS = {
+    'associated with',
+    'about',
+    'branch of',
+    'connected',
+    'connected to',
+    'has',
+    'is',
+    'is a',
+    'linked',
+    'linked to',
+    'mentions',
+    'related',
+    'related to',
+}
 
 
 class SmokeConfigError(Exception):
@@ -48,7 +64,11 @@ def run_smoke_test(
     env = environ if environ is not None else os.environ
     config = _read_config(env)
     payload = _request_generated_map(config=config, opener=opener)
-    return _summarize_payload(payload, backend_url=config['backend_url'])
+    return _summarize_payload(
+        payload,
+        backend_url=config['backend_url'],
+        note_title=config['title'],
+    )
 
 
 def _read_config(environ: dict[str, str]) -> dict[str, str]:
@@ -120,6 +140,7 @@ def _summarize_payload(
     payload: dict[str, Any],
     *,
     backend_url: str,
+    note_title: str,
 ) -> dict[str, Any]:
     unexpected_keys = set(payload.keys()) - EXPECTED_RESPONSE_KEYS
     missing_keys = EXPECTED_RESPONSE_KEYS - set(payload.keys())
@@ -144,6 +165,23 @@ def _summarize_payload(
 
     node_evidence_count = sum(1 for node in nodes if _has_evidence(node))
     edge_evidence_count = sum(1 for edge in edges if _has_evidence(edge))
+    title_only_evidence_count = sum(
+        1
+        for item in [*nodes, *edges]
+        if _has_title_only_evidence(item, map_title=map_title, note_title=note_title)
+    )
+    overlong_evidence_count = sum(1 for item in [*nodes, *edges] if _has_overlong_evidence(item))
+    vague_edge_label_count = sum(1 for edge in edges if _has_vague_edge_label(edge))
+    if node_evidence_count != len(nodes):
+        raise SmokeValidationError('every node must include evidence')
+    if edge_evidence_count != len(edges):
+        raise SmokeValidationError('every edge must include evidence')
+    if title_only_evidence_count:
+        raise SmokeValidationError('evidence must not repeat only the map or note title')
+    if overlong_evidence_count:
+        raise SmokeValidationError(f'evidence quotes must stay under {MAX_EVIDENCE_WORDS} words')
+    if vague_edge_label_count:
+        raise SmokeValidationError('edge labels must avoid vague relationship text')
 
     return {
         'backend_url': backend_url,
@@ -152,20 +190,62 @@ def _summarize_payload(
         'edge_count': len(edges),
         'node_evidence_count': node_evidence_count,
         'edge_evidence_count': edge_evidence_count,
+        'title_only_evidence_count': title_only_evidence_count,
+        'overlong_evidence_count': overlong_evidence_count,
+        'vague_edge_label_count': vague_edge_label_count,
     }
 
 
 def _has_evidence(item: Any) -> bool:
+    return _evidence_text(item) is not None
+
+
+def _evidence_text(item: Any) -> str | None:
     if not isinstance(item, dict):
-        return False
+        return None
     evidence = item.get('evidence')
     if isinstance(evidence, str) and evidence.strip():
-        return True
+        return evidence.strip()
     metadata = item.get('metadata')
     if not isinstance(metadata, dict):
-        return False
+        return None
     metadata_evidence = metadata.get('evidence')
-    return isinstance(metadata_evidence, str) and metadata_evidence.strip()
+    if isinstance(metadata_evidence, str) and metadata_evidence.strip():
+        return metadata_evidence.strip()
+    return None
+
+
+def _has_title_only_evidence(item: Any, *, map_title: str, note_title: str) -> bool:
+    evidence = _evidence_text(item)
+    if evidence is None:
+        return False
+    normalized_evidence = _normalize_comparison_text(evidence)
+    title_values = {
+        _normalize_comparison_text(map_title),
+        _normalize_comparison_text(note_title),
+        _normalize_comparison_text(f'{note_title} Map'),
+    }
+    return normalized_evidence in title_values
+
+
+def _has_overlong_evidence(item: Any) -> bool:
+    evidence = _evidence_text(item)
+    if evidence is None:
+        return False
+    return len(evidence.split()) > MAX_EVIDENCE_WORDS
+
+
+def _has_vague_edge_label(edge: Any) -> bool:
+    if not isinstance(edge, dict):
+        return False
+    label = edge.get('label')
+    if not isinstance(label, str):
+        return False
+    return _normalize_comparison_text(label) in VAGUE_EDGE_LABELS
+
+
+def _normalize_comparison_text(value: str) -> str:
+    return ' '.join(value.split()).lower()
 
 
 def _print_summary(summary: dict[str, Any], output: TextIO) -> None:
@@ -180,6 +260,18 @@ def _print_summary(summary: dict[str, Any], output: TextIO) -> None:
     print(
         f"Edges: {summary['edge_count']} "
         f"(with evidence: {summary['edge_evidence_count']})",
+        file=output,
+    )
+    print(
+        f"Vague edge labels: {summary['vague_edge_label_count']}",
+        file=output,
+    )
+    print(
+        f"Title-only evidence: {summary['title_only_evidence_count']}",
+        file=output,
+    )
+    print(
+        f"Overlong evidence quotes: {summary['overlong_evidence_count']}",
         file=output,
     )
 
