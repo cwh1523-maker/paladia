@@ -20,7 +20,11 @@ class GeneratedMapScreen extends StatefulWidget {
 }
 
 class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
-  static const double _canvasSize = 4000;
+  static const double _canvasSize = 6000;
+  static const double _fitNodeWidth = 188;
+  static const double _fitNodeHeight = 56;
+  static const double _fitPadding = 32;
+  static const double _bottomPanelReserve = 178;
   static const Color _darkCanvas = Color(0xFF1A1918);
   static const Color _primaryPurple = Color(0xFFC8BCF6);
   static const Color _textGrey = Color(0xFFC0BFBD);
@@ -84,6 +88,9 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                 ? 'No generated nodes yet.'
                 : 'Loaded ${data.nodes.length} nodes and ${data.edges.length} edges.';
           });
+          if (data.positions.isNotEmpty) {
+            _scheduleFitGraphToView(data.positions);
+          }
         })
         .catchError((_) {
           if (!mounted) return;
@@ -126,14 +133,16 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     if (root != null && topology != null) {
       final rootLinks = _sortedLinkedNodes(root.id, topology, nodes);
       if (rootLinks.length >= 3) {
-        return _buildHubNodePositions(
-          nodes: nodes,
-          root: root,
-          linkedNodes: rootLinks,
-          rootX: rootX,
-          rootY: rootY,
-          horizontalGap: horizontalGap,
-          verticalGap: verticalGap,
+        return _centerPositionsOnCanvas(
+          _buildHubNodePositions(
+            nodes: nodes,
+            root: root,
+            linkedNodes: rootLinks,
+            rootX: rootX,
+            rootY: rootY,
+            horizontalGap: horizontalGap,
+            verticalGap: verticalGap,
+          ),
         );
       }
     }
@@ -152,15 +161,108 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           );
         }
       }
-      return positions;
+      return _centerPositionsOnCanvas(positions);
     }
 
-    return _buildFallbackNodePositions(
-      nodes: nodes,
-      rootX: rootX,
-      rootY: rootY,
-      horizontalGap: horizontalGap,
-      verticalGap: verticalGap,
+    return _centerPositionsOnCanvas(
+      _buildFallbackNodePositions(
+        nodes: nodes,
+        rootX: rootX,
+        rootY: rootY,
+        horizontalGap: horizontalGap,
+        verticalGap: verticalGap,
+      ),
+    );
+  }
+
+  void _scheduleFitGraphToView(Map<String, Offset> positions) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _fitGraphToView(positions);
+    });
+  }
+
+  void _fitGraphToView([Map<String, Offset>? positions]) {
+    final effectivePositions = positions ?? _nodePositions;
+    if (effectivePositions.isEmpty) {
+      _transformController.value = Matrix4.identity();
+      return;
+    }
+
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final viewWidth = math.max(1.0, screenSize.width);
+    final bodyHeight = math.max(
+      1.0,
+      screenSize.height -
+          mediaQuery.padding.top -
+          kToolbarHeight -
+          mediaQuery.padding.bottom,
+    );
+    final usableHeight = math.max(1.0, bodyHeight - _bottomPanelReserve);
+    final bounds = _expandedPositionBounds(effectivePositions);
+    final graphWidth = math.max(bounds.width, _fitNodeWidth);
+    final graphHeight = math.max(bounds.height, _fitNodeHeight);
+    final scale = math
+        .min(
+          1.0,
+          math.min(
+            (viewWidth - (_fitPadding * 2)) / graphWidth,
+            (usableHeight - (_fitPadding * 2)) / graphHeight,
+          ),
+        )
+        .clamp(0.1, 1.0)
+        .toDouble();
+    final graphCenter = bounds.center;
+    final targetCenter = Offset(viewWidth / 2, usableHeight / 2);
+
+    _transformController.value = Matrix4.identity()
+      ..translateByDouble(
+        targetCenter.dx - (graphCenter.dx * scale),
+        targetCenter.dy - (graphCenter.dy * scale),
+        0,
+        1,
+      )
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  Map<String, Offset> _centerPositionsOnCanvas(Map<String, Offset> positions) {
+    if (positions.isEmpty) return const {};
+
+    final bounds = _expandedPositionBounds(positions);
+    final delta = Offset(
+      (_canvasSize / 2) - bounds.center.dx,
+      (_canvasSize / 2) - bounds.center.dy,
+    );
+
+    return positions.map((id, position) {
+      final centered = position + delta;
+      return MapEntry(id, _clampCanvasPosition(centered));
+    });
+  }
+
+  Rect _expandedPositionBounds(Map<String, Offset> positions) {
+    var minX = positions.values.first.dx - (_fitNodeWidth / 2);
+    var minY = positions.values.first.dy - (_fitNodeHeight / 2);
+    var maxX = positions.values.first.dx + (_fitNodeWidth / 2);
+    var maxY = positions.values.first.dy + (_fitNodeHeight / 2);
+
+    for (final position in positions.values.skip(1)) {
+      minX = math.min(minX, position.dx - (_fitNodeWidth / 2));
+      minY = math.min(minY, position.dy - (_fitNodeHeight / 2));
+      maxX = math.max(maxX, position.dx + (_fitNodeWidth / 2));
+      maxY = math.max(maxY, position.dy + (_fitNodeHeight / 2));
+    }
+
+    return Rect.fromLTRB(minX, minY, maxX, maxY);
+  }
+
+  Offset _clampCanvasPosition(Offset position) {
+    return Offset(
+      position.dx.clamp(_fitNodeWidth, _canvasSize - _fitNodeWidth).toDouble(),
+      position.dy
+          .clamp(_fitNodeHeight, _canvasSize - _fitNodeHeight)
+          .toDouble(),
     );
   }
 
@@ -472,7 +574,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           IconButton(
             tooltip: 'Reset view',
             onPressed: () {
-              _transformController.value = Matrix4.identity();
+              _fitGraphToView();
             },
             icon: const Icon(Icons.center_focus_strong_rounded),
           ),
@@ -483,7 +585,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
         children: [
           InteractiveViewer(
             transformationController: _transformController,
-            boundaryMargin: const EdgeInsets.all(2000),
+            boundaryMargin: const EdgeInsets.all(3000),
             minScale: 0.1,
             maxScale: 4.0,
             child: Container(
