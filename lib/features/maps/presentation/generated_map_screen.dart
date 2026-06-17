@@ -113,47 +113,64 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     if (nodes.isEmpty) return const {};
 
     final viewport = MediaQuery.sizeOf(context);
-    final availableWidth = math.max(1.0, viewport.width - 32);
-    const nodeWidth = 188.0;
-    final minCenterX = 16.0 + (nodeWidth / 2);
-    final maxCenterX = math.max(
-      minCenterX + 1,
-      viewport.width - 16.0 - (nodeWidth / 2),
-    );
-    final top = 132.0;
-    final rowHeight = 86.0;
-    final columns = availableWidth >= 560
-        ? 3
-        : availableWidth >= (nodeWidth * 2.2)
-            ? 2
-            : 1;
+    final rootX = math.max(180.0, math.min(viewport.width * 0.45, 320.0));
+    final rootY = math.max(300.0, math.min(viewport.height * 0.42, 520.0));
+    final horizontalGap = viewport.width < 520 ? 340.0 : 430.0;
+    final verticalGap = viewport.height < 720 ? 116.0 : 136.0;
 
-    final layered = _buildLayeredNodeOrder(nodes, edges);
+    final topology = _buildGraphTopology(nodes, edges);
+    final root = topology == null
+        ? null
+        : _pickLayoutRoot(nodes, topology.adjacency, topology.outgoing);
+
+    if (root != null && topology != null) {
+      final rootLinks = _sortedLinkedNodes(root.id, topology, nodes);
+      if (rootLinks.length >= 3) {
+        return _buildHubNodePositions(
+          nodes: nodes,
+          root: root,
+          linkedNodes: rootLinks,
+          rootX: rootX,
+          rootY: rootY,
+          horizontalGap: horizontalGap,
+          verticalGap: verticalGap,
+        );
+      }
+    }
+
+    final layered = topology == null
+        ? const <List<MapNodeModel>>[]
+        : _buildLayeredNodeOrder(nodes, topology, root);
     if (layered.isNotEmpty) {
       final positions = <String, Offset>{};
-      var rowCursor = 0;
       for (var layerIndex = 0; layerIndex < layered.length; layerIndex++) {
         final layer = layered[layerIndex];
-        final layerRows = (layer.length / columns).ceil();
         for (var index = 0; index < layer.length; index++) {
-          final row = rowCursor + (index ~/ columns);
-          final indexInRow = index % columns;
-          final itemsInRow = math.min(
-            columns,
-            layer.length - ((index ~/ columns) * columns),
+          positions[layer[index].id] = Offset(
+            rootX + (layerIndex * horizontalGap),
+            rootY + _centeredOffset(index, layer.length, verticalGap),
           );
-          final x = itemsInRow == 1
-              ? viewport.width / 2
-              : minCenterX +
-                  ((maxCenterX - minCenterX) *
-                      (indexInRow / (itemsInRow - 1)));
-          positions[layer[index].id] = Offset(x, top + (row * rowHeight));
         }
-        rowCursor += math.max(1, layerRows);
       }
       return positions;
     }
 
+    return _buildFallbackNodePositions(
+      nodes: nodes,
+      rootX: rootX,
+      rootY: rootY,
+      horizontalGap: horizontalGap,
+      verticalGap: verticalGap,
+    );
+  }
+
+  Map<String, Offset> _buildFallbackNodePositions({
+    required List<MapNodeModel> nodes,
+    required double rootX,
+    required double rootY,
+    required double horizontalGap,
+    required double verticalGap,
+  }) {
     var minX = nodes.first.x;
     var minY = nodes.first.y;
     var maxX = nodes.first.x;
@@ -169,7 +186,6 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     final width = maxX - minX;
     final height = maxY - minY;
     final positions = <String, Offset>{};
-    final safeBottom = math.max(top + rowHeight, viewport.height - 210.0);
 
     for (var i = 0; i < nodes.length; i++) {
       final node = nodes[i];
@@ -181,8 +197,8 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           : ((node.y - minY) / height).clamp(0.0, 1.0).toDouble();
 
       positions[node.id] = Offset(
-        minCenterX + ((maxCenterX - minCenterX) * nx),
-        top + ((safeBottom - top) * ny),
+        rootX + ((nx - 0.5) * horizontalGap * 1.4),
+        rootY + ((ny - 0.5) * verticalGap * math.max(2, nodes.length)),
       );
     }
 
@@ -191,10 +207,57 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
   List<List<MapNodeModel>> _buildLayeredNodeOrder(
     List<MapNodeModel> nodes,
+    _GraphTopology topology,
+    MapNodeModel? root,
+  ) {
+    if (nodes.length < 2 || root == null) {
+      return const [];
+    }
+
+    final visited = <String>{root.id};
+    final layers = <List<MapNodeModel>>[
+      [root],
+    ];
+    var frontier = <MapNodeModel>[root];
+
+    while (frontier.isNotEmpty) {
+      final nextIds = <String>{};
+      for (final node in frontier) {
+        nextIds.addAll(topology.outgoing[node.id] ?? const <String>{});
+        nextIds.addAll(topology.adjacency[node.id] ?? const <String>{});
+      }
+      nextIds.removeWhere(visited.contains);
+      if (nextIds.isEmpty) {
+        break;
+      }
+      final nextLayer = <MapNodeModel>[];
+      for (final id in nextIds) {
+        final node = topology.nodesById[id];
+        if (node != null) {
+          nextLayer.add(node);
+        }
+      }
+      nextLayer.sort((a, b) => a.label.compareTo(b.label));
+      visited.addAll(nextLayer.map((node) => node.id));
+      layers.add(nextLayer);
+      frontier = nextLayer;
+    }
+
+    final remaining = nodes.where((node) => !visited.contains(node.id)).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    if (remaining.isNotEmpty) {
+      layers.add(remaining);
+    }
+
+    return layers;
+  }
+
+  _GraphTopology? _buildGraphTopology(
+    List<MapNodeModel> nodes,
     List<MapEdgeModel> edges,
   ) {
     if (nodes.length < 2 || edges.isEmpty) {
-      return const [];
+      return null;
     }
 
     final nodesById = {for (final node in nodes) node.id: node};
@@ -216,43 +279,75 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
       outgoing[edge.sourceNodeId]?.add(edge.targetNodeId);
     }
 
-    final root = _pickLayoutRoot(nodes, adjacency, outgoing);
-    final visited = <String>{root.id};
-    final layers = <List<MapNodeModel>>[
-      [root],
-    ];
-    var frontier = <MapNodeModel>[root];
+    final hasConnections = adjacency.values.any((linked) => linked.isNotEmpty);
+    if (!hasConnections) {
+      return null;
+    }
 
-    while (frontier.isNotEmpty) {
-      final nextIds = <String>{};
-      for (final node in frontier) {
-        nextIds.addAll(outgoing[node.id] ?? const <String>{});
-        nextIds.addAll(adjacency[node.id] ?? const <String>{});
-      }
-      nextIds.removeWhere(visited.contains);
-      if (nextIds.isEmpty) {
-        break;
-      }
-      final nextLayer = <MapNodeModel>[];
-      for (final id in nextIds) {
-        final node = nodesById[id];
-        if (node != null) {
-          nextLayer.add(node);
-        }
-      }
-      nextLayer.sort((a, b) => a.label.compareTo(b.label));
-      visited.addAll(nextLayer.map((node) => node.id));
-      layers.add(nextLayer);
-      frontier = nextLayer;
+    return _GraphTopology(
+      nodesById: nodesById,
+      adjacency: adjacency,
+      outgoing: outgoing,
+    );
+  }
+
+  Map<String, Offset> _buildHubNodePositions({
+    required List<MapNodeModel> nodes,
+    required MapNodeModel root,
+    required List<MapNodeModel> linkedNodes,
+    required double rootX,
+    required double rootY,
+    required double horizontalGap,
+    required double verticalGap,
+  }) {
+    final positions = <String, Offset>{root.id: Offset(rootX, rootY)};
+    final visited = <String>{root.id};
+
+    for (var index = 0; index < linkedNodes.length; index++) {
+      final node = linkedNodes[index];
+      final isOuterLane = index.isOdd && linkedNodes.length > 4;
+      positions[node.id] = Offset(
+        rootX + horizontalGap + (isOuterLane ? horizontalGap * 0.42 : 0),
+        rootY + _centeredOffset(index, linkedNodes.length, verticalGap),
+      );
+      visited.add(node.id);
     }
 
     final remaining = nodes.where((node) => !visited.contains(node.id)).toList()
       ..sort((a, b) => a.label.compareTo(b.label));
-    if (remaining.isNotEmpty) {
-      layers.add(remaining);
+
+    for (var index = 0; index < remaining.length; index++) {
+      positions[remaining[index].id] = Offset(
+        rootX + (horizontalGap * 1.9),
+        rootY + _centeredOffset(index, remaining.length, verticalGap),
+      );
     }
 
-    return layers;
+    return positions;
+  }
+
+  List<MapNodeModel> _sortedLinkedNodes(
+    String nodeId,
+    _GraphTopology topology,
+    List<MapNodeModel> nodes,
+  ) {
+    final linkedIds = <String>{
+      ...?topology.outgoing[nodeId],
+      ...?topology.adjacency[nodeId],
+    };
+    final linkedNodes = <MapNodeModel>[];
+    for (final node in nodes) {
+      if (linkedIds.contains(node.id)) {
+        linkedNodes.add(node);
+      }
+    }
+    linkedNodes.sort((a, b) => a.label.compareTo(b.label));
+    return linkedNodes;
+  }
+
+  double _centeredOffset(int index, int count, double gap) {
+    if (count <= 1) return 0;
+    return (index - ((count - 1) / 2)) * gap;
   }
 
   MapNodeModel _pickLayoutRoot(
@@ -267,7 +362,8 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
       return coreNodes.first;
     }
 
-    final sorted = [...nodes]..sort((a, b) {
+    final sorted = [...nodes]
+      ..sort((a, b) {
         final bScore =
             (adjacency[b.id]?.length ?? 0) + (outgoing[b.id]?.length ?? 0);
         final aScore =
@@ -294,7 +390,11 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
     _persistDebounce?.cancel();
     _persistDebounce = Timer(const Duration(milliseconds: 220), () {
-      _mapsRepository.updateNodePosition(nodeId: nodeId, x: next.dx, y: next.dy);
+      _mapsRepository.updateNodePosition(
+        nodeId: nodeId,
+        x: next.dx,
+        y: next.dy,
+      );
     });
   }
 
@@ -333,7 +433,9 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.map.title.trim().isEmpty ? 'Generated Node Map' : widget.map.title.trim();
+    final title = widget.map.title.trim().isEmpty
+        ? 'Generated Node Map'
+        : widget.map.title.trim();
 
     return Scaffold(
       backgroundColor: _darkCanvas,
@@ -429,7 +531,10 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.34),
                     borderRadius: BorderRadius.circular(24),
@@ -449,8 +554,14 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            _MetricChip(label: 'Nodes', value: '$_loadedNodeCount'),
-                            _MetricChip(label: 'Edges', value: '$_loadedEdgeCount'),
+                            _MetricChip(
+                              label: 'Nodes',
+                              value: '$_loadedNodeCount',
+                            ),
+                            _MetricChip(
+                              label: 'Edges',
+                              value: '$_loadedEdgeCount',
+                            ),
                             _MetricChip(
                               label: 'Zoom',
                               value: '${(_currentScale * 100).round()}%',
@@ -491,6 +602,18 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
       ),
     );
   }
+}
+
+class _GraphTopology {
+  const _GraphTopology({
+    required this.nodesById,
+    required this.adjacency,
+    required this.outgoing,
+  });
+
+  final Map<String, MapNodeModel> nodesById;
+  final Map<String, Set<String>> adjacency;
+  final Map<String, Set<String>> outgoing;
 }
 
 class _NodeEvidenceSheet extends StatelessWidget {
@@ -748,7 +871,9 @@ class _EvidenceBlock extends StatelessWidget {
             Text(
               hasEvidence ? value : fallback,
               style: TextStyle(
-                color: hasEvidence ? Colors.white : _NodeEvidenceSheet._textMuted,
+                color: hasEvidence
+                    ? Colors.white
+                    : _NodeEvidenceSheet._textMuted,
                 fontSize: 14,
                 height: 1.45,
                 fontWeight: FontWeight.w500,
