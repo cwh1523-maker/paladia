@@ -24,6 +24,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
   static const double _fitNodeWidth = 188;
   static const double _fitNodeHeight = 56;
   static const double _fitPadding = 32;
+  static const double _minReadableScale = 0.92;
   static const double _bottomPanelReserve = 178;
   static const Color _darkCanvas = Color(0xFF1A1918);
   static const Color _primaryPurple = Color(0xFFC8BCF6);
@@ -120,10 +121,11 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     if (nodes.isEmpty) return const {};
 
     final viewport = MediaQuery.sizeOf(context);
-    final rootX = math.max(180.0, math.min(viewport.width * 0.45, 320.0));
-    final rootY = math.max(300.0, math.min(viewport.height * 0.42, 520.0));
-    final horizontalGap = viewport.width < 520 ? 340.0 : 430.0;
-    final verticalGap = viewport.height < 720 ? 116.0 : 136.0;
+    final isCompactWidth = viewport.width < 520;
+    final rootX = isCompactWidth ? 300.0 : 380.0;
+    final rootY = math.max(320.0, math.min(viewport.height * 0.44, 520.0));
+    final horizontalGap = isCompactWidth ? 220.0 : 300.0;
+    final verticalGap = viewport.height < 720 ? 78.0 : 92.0;
 
     final topology = _buildGraphTopology(nodes, edges);
     final root = topology == null
@@ -207,16 +209,14 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     final bounds = _expandedPositionBounds(effectivePositions);
     final graphWidth = math.max(bounds.width, _fitNodeWidth);
     final graphHeight = math.max(bounds.height, _fitNodeHeight);
-    final scale = math
-        .min(
-          1.0,
-          math.min(
-            (viewWidth - (_fitPadding * 2)) / graphWidth,
-            (usableHeight - (_fitPadding * 2)) / graphHeight,
-          ),
-        )
-        .clamp(0.1, 1.0)
-        .toDouble();
+    final fitScale = math.min(
+      1.0,
+      math.min(
+        (viewWidth - (_fitPadding * 2)) / graphWidth,
+        (usableHeight - (_fitPadding * 2)) / graphHeight,
+      ),
+    );
+    final scale = fitScale.clamp(_minReadableScale, 1.0).toDouble();
     final graphCenter = bounds.center;
     final targetCenter = Offset(viewWidth / 2, usableHeight / 2);
 
@@ -406,9 +406,9 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
     for (var index = 0; index < linkedNodes.length; index++) {
       final node = linkedNodes[index];
-      final isOuterLane = index.isOdd && linkedNodes.length > 4;
+      final isOuterLane = index.isOdd && linkedNodes.length > 6;
       positions[node.id] = Offset(
-        rootX + horizontalGap + (isOuterLane ? horizontalGap * 0.42 : 0),
+        rootX + horizontalGap + (isOuterLane ? horizontalGap * 0.28 : 0),
         rootY + _centeredOffset(index, linkedNodes.length, verticalGap),
       );
       visited.add(node.id);
@@ -419,7 +419,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
     for (var index = 0; index < remaining.length; index++) {
       positions[remaining[index].id] = Offset(
-        rootX + (horizontalGap * 1.9),
+        rootX + (horizontalGap * 1.45),
         rootY + _centeredOffset(index, remaining.length, verticalGap),
       );
     }
