@@ -40,6 +40,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
   int _loadedEdgeCount = 0;
   String? _canvasStatus;
   String? _selectedEvidenceNodeId;
+  MapEvidenceDetails? _selectedEvidenceDetails;
   double _currentScale = 1.0;
   Timer? _persistDebounce;
 
@@ -76,6 +77,8 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
       _loadedNodeCount = 0;
       _loadedEdgeCount = 0;
       _canvasStatus = null;
+      _selectedEvidenceNodeId = null;
+      _selectedEvidenceDetails = null;
     });
 
     future
@@ -499,25 +502,30 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     });
   }
 
-  void _showNodeEvidenceSheet(MapNodeModel node, MapCanvasData data) {
+  void _showNodeEvidencePreview(MapNodeModel node, MapCanvasData data) {
     final details = buildMapEvidenceDetails(selectedNode: node, data: data);
     setState(() {
       _selectedEvidenceNodeId = node.id;
+      _selectedEvidenceDetails = details;
     });
+  }
 
+  void _openSelectedEvidenceSheet() {
+    final details = _selectedEvidenceDetails;
+    if (details == null) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _NodeEvidenceSheet(details: details),
-    ).whenComplete(() {
-      if (!mounted || _selectedEvidenceNodeId != node.id) {
-        return;
-      }
-      setState(() {
-        _selectedEvidenceNodeId = null;
-      });
+    );
+  }
+
+  void _dismissEvidencePreview() {
+    setState(() {
+      _selectedEvidenceNodeId = null;
+      _selectedEvidenceDetails = null;
     });
   }
 
@@ -605,7 +613,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                 canvasSize: _canvasSize,
                 selectedNodeId: _selectedEvidenceNodeId,
                 onNodeDrag: _handleNodeDrag,
-                onNodeSelected: _showNodeEvidenceSheet,
+                onNodeSelected: _showNodeEvidencePreview,
               ),
             ),
           ),
@@ -632,21 +640,142 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                child: IgnorePointer(
-                  child: _MapStatusDock(
-                    nodeCount: _loadedNodeCount,
-                    edgeCount: _loadedEdgeCount,
-                    zoomPercent: (_currentScale * 100).round(),
-                    evidenceState: _selectedEvidenceNodeId == null
-                        ? 'Tap node'
-                        : 'Open',
-                    status: _canvasStatus,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_selectedEvidenceDetails != null) ...[
+                      _EvidencePreviewCard(
+                        details: _selectedEvidenceDetails!,
+                        onDismiss: _dismissEvidencePreview,
+                        onReviewEvidence: _openSelectedEvidenceSheet,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    IgnorePointer(
+                      child: _MapStatusDock(
+                        nodeCount: _loadedNodeCount,
+                        edgeCount: _loadedEdgeCount,
+                        zoomPercent: (_currentScale * 100).round(),
+                        evidenceState: _selectedEvidenceNodeId == null
+                            ? 'Tap node'
+                            : 'Selected',
+                        status: _canvasStatus,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EvidencePreviewCard extends StatelessWidget {
+  const _EvidencePreviewCard({
+    required this.details,
+    required this.onDismiss,
+    required this.onReviewEvidence,
+  });
+
+  final MapEvidenceDetails details;
+  final VoidCallback onDismiss;
+  final VoidCallback onReviewEvidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final node = details.selectedNode;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.58),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: _GeneratedMapScreenState._primaryPurple.withValues(
+              alpha: 0.2,
+            ),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.3),
+              blurRadius: 22,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _EvidenceBadge(label: 'Selected concept'),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Close preview',
+                    onPressed: onDismiss,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 44,
+                      height: 44,
+                    ),
+                    style: IconButton.styleFrom(
+                      foregroundColor: _GeneratedMapScreenState._textGrey,
+                    ),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _displayNodeLabel(node),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  height: 1.18,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _previewTextForNode(node),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _GeneratedMapScreenState._textGrey,
+                  fontSize: 13,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _PreviewMetaPill(
+                    icon: Icons.fact_check_outlined,
+                    label: _hasNodeEvidence(node)
+                        ? 'Node evidence'
+                        : 'No node evidence',
+                  ),
+                  const SizedBox(width: 8),
+                  _PreviewMetaPill(
+                    icon: Icons.account_tree_outlined,
+                    label: _connectionCountLabel(details.connections.length),
+                  ),
+                  const Spacer(),
+                  _ReviewEvidenceButton(onTap: onReviewEvidence),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -662,6 +791,150 @@ class _GraphTopology {
   final Map<String, MapNodeModel> nodesById;
   final Map<String, Set<String>> adjacency;
   final Map<String, Set<String>> outgoing;
+}
+
+String _displayNodeLabel(MapNodeModel node) {
+  final label = node.label.trim();
+  return label.isEmpty ? 'Untitled node' : label;
+}
+
+String _connectionCountLabel(int count) {
+  return '$count connection${count == 1 ? '' : 's'}';
+}
+
+bool _hasNodeEvidence(MapNodeModel node) {
+  final evidence = node.evidence?.trim();
+  return evidence != null && evidence.isNotEmpty;
+}
+
+String _previewTextForNode(MapNodeModel node) {
+  final body = node.body?.trim();
+  if (body != null && body.isNotEmpty) {
+    return body;
+  }
+
+  final evidence = node.evidence?.trim();
+  if (evidence != null && evidence.isNotEmpty) {
+    return evidence;
+  }
+
+  return 'Review this concept and its saved map connections.';
+}
+
+class _EvidenceBadge extends StatelessWidget {
+  const _EvidenceBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _GeneratedMapScreenState._primaryPurple.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: _GeneratedMapScreenState._primaryPurple.withValues(
+            alpha: 0.24,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              size: 13,
+              color: _GeneratedMapScreenState._primaryPurple,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                color: _GeneratedMapScreenState._primaryPurple,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PreviewMetaPill extends StatelessWidget {
+  const _PreviewMetaPill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Flexible(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: _GeneratedMapScreenState._primaryPurple),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: _GeneratedMapScreenState._textGrey,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReviewEvidenceButton extends StatelessWidget {
+  const _ReviewEvidenceButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: _GeneratedMapScreenState._primaryPurple,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Review',
+                style: TextStyle(
+                  color: _GeneratedMapScreenState._darkCanvas,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 16,
+                color: _GeneratedMapScreenState._darkCanvas,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _NodeEvidenceSheet extends StatelessWidget {
@@ -690,109 +963,90 @@ class _NodeEvidenceSheet extends StatelessWidget {
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
                 Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: _accent.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: _accent.withValues(alpha: 0.28),
+                    Expanded(
+                      child: Center(
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                         ),
                       ),
-                      child: const Icon(
-                        Icons.info_outline_rounded,
-                        color: _accent,
-                        size: 20,
-                      ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Evidence review',
-                            style: TextStyle(
-                              color: _textMuted,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          _connectionCountText(details.connections.length),
-                        ],
+                    IconButton(
+                      tooltip: 'Close evidence review',
+                      onPressed: () => Navigator.of(context).pop(),
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
                       ),
+                      style: IconButton.styleFrom(foregroundColor: _textMuted),
+                      icon: const Icon(Icons.close_rounded, size: 19),
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    const _EvidenceBadge(label: 'Evidence inspector'),
+                    _SheetMetricPill(
+                      icon: Icons.account_tree_outlined,
+                      label: _connectionCountLabel(details.connections.length),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
                 Text(
-                  node.label.trim().isEmpty
-                      ? 'Untitled node'
-                      : node.label.trim(),
+                  _displayNodeLabel(node),
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 22,
+                    fontSize: 23,
                     fontWeight: FontWeight.w800,
-                    height: 1.2,
+                    height: 1.18,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Text(
                   body == null || body.isEmpty
-                      ? 'No node description saved.'
+                      ? 'No node summary saved for this concept.'
                       : body,
                   style: const TextStyle(
                     color: _textMuted,
                     fontSize: 14,
-                    height: 1.45,
+                    height: 1.5,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 18),
-                _EvidenceBlock(
-                  title: 'Node evidence',
-                  evidence: node.evidence,
-                  fallback: 'No node evidence saved for this node.',
-                ),
                 const SizedBox(height: 22),
-                const Text(
-                  'Related connections',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                const _EvidenceSectionTitle(
+                  label: 'Node evidence',
+                  icon: Icons.fact_check_outlined,
+                ),
+                const SizedBox(height: 10),
+                _EvidenceBlock(
+                  evidence: node.evidence,
+                  fallback: 'No evidence was saved for this node yet.',
+                ),
+                const SizedBox(height: 24),
+                const _EvidenceSectionTitle(
+                  label: 'Related connections',
+                  icon: Icons.account_tree_outlined,
                 ),
                 const SizedBox(height: 10),
                 if (details.connections.isEmpty)
-                  const Text(
-                    'No related connections saved for this node.',
-                    style: TextStyle(
-                      color: _textMuted,
-                      fontSize: 14,
-                      height: 1.4,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  const _EmptyEvidenceState(
+                    message: 'No saved connections for this node.',
                   )
                 else
                   ...details.connections.map(_ConnectionEvidenceItem.new),
@@ -803,14 +1057,107 @@ class _NodeEvidenceSheet extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _connectionCountText(int count) {
-    return Text(
-      '$count related connection${count == 1 ? '' : 's'}',
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
+class _SheetMetricPill extends StatelessWidget {
+  const _SheetMetricPill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: _NodeEvidenceSheet._textMuted),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                color: _NodeEvidenceSheet._textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EvidenceSectionTitle extends StatelessWidget {
+  const _EvidenceSectionTitle({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: _NodeEvidenceSheet._accent),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            height: 1.2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyEvidenceState extends StatelessWidget {
+  const _EmptyEvidenceState({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              color: _NodeEvidenceSheet._textMuted,
+              size: 18,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  color: _NodeEvidenceSheet._textMuted,
+                  fontSize: 14,
+                  height: 1.4,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -823,63 +1170,62 @@ class _ConnectionEvidenceItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final connectedLabel = connection.connectedNode.label.trim().isEmpty
-        ? 'Untitled node'
-        : connection.connectedNode.label.trim();
+    final connectedLabel = _displayNodeLabel(connection.connectedNode);
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white10),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${connection.directionLabel} $connectedLabel',
-                style: const TextStyle(
-                  color: _NodeEvidenceSheet._textMuted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                connection.displayLabel,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  height: 1.3,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _EvidenceBlock(
-                title: 'Edge evidence',
-                evidence: connection.edge.evidence,
-                fallback: 'No edge evidence saved for this connection.',
-              ),
-            ],
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 3,
+            height: 72,
+            decoration: BoxDecoration(
+              color: _NodeEvidenceSheet._accent.withValues(alpha: 0.38),
+              borderRadius: BorderRadius.circular(999),
+            ),
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${connection.directionLabel} $connectedLabel',
+                  style: const TextStyle(
+                    color: _NodeEvidenceSheet._textMuted,
+                    fontSize: 12,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  connection.displayLabel,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    height: 1.25,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                _EvidenceBlock(
+                  evidence: connection.edge.evidence,
+                  fallback: 'No edge evidence was saved for this connection.',
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _EvidenceBlock extends StatelessWidget {
-  const _EvidenceBlock({
-    required this.title,
-    required this.evidence,
-    required this.fallback,
-  });
+  const _EvidenceBlock({required this.evidence, required this.fallback});
 
-  final String title;
   final String? evidence;
   final String fallback;
 
@@ -891,40 +1237,41 @@ class _EvidenceBlock extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: hasEvidence
-            ? _NodeEvidenceSheet._accent.withValues(alpha: 0.1)
+            ? _NodeEvidenceSheet._accent.withValues(alpha: 0.09)
             : Colors.white.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: hasEvidence
-              ? _NodeEvidenceSheet._accent.withValues(alpha: 0.32)
+              ? _NodeEvidenceSheet._accent.withValues(alpha: 0.28)
               : Colors.white10,
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+        padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: TextStyle(
-                color: hasEvidence
-                    ? _NodeEvidenceSheet._accent
-                    : _NodeEvidenceSheet._textMuted,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
+            Icon(
+              hasEvidence
+                  ? Icons.format_quote_rounded
+                  : Icons.info_outline_rounded,
+              color: hasEvidence
+                  ? _NodeEvidenceSheet._accent
+                  : _NodeEvidenceSheet._textMuted,
+              size: 18,
             ),
-            const SizedBox(height: 8),
-            Text(
-              hasEvidence ? value : fallback,
-              style: TextStyle(
-                color: hasEvidence
-                    ? Colors.white
-                    : _NodeEvidenceSheet._textMuted,
-                fontSize: 14,
-                height: 1.45,
-                fontWeight: FontWeight.w500,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                hasEvidence ? value : fallback,
+                style: TextStyle(
+                  color: hasEvidence
+                      ? Colors.white
+                      : _NodeEvidenceSheet._textMuted,
+                  fontSize: 14,
+                  height: 1.5,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],
