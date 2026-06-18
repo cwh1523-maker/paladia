@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-15
+Last updated: 2026-06-18
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -120,7 +120,13 @@ Purpose: execute the agreed priority order without scope drift.
   - Gemini endpoint smoke passed locally through the existing provider-neutral path and was recorded without secrets
   - invalid Gemini model fallback passed locally and was recorded without secrets
   - device Flutter persistence/reopen with valid Gemini config passed and was recorded without secrets
-  - output quality is the remaining weakness: repeated title-only evidence, generic edge labels, and dense phone layout readability
+- Completed generated-map output clarity and evidence readability slice:
+  - backend prompt/output guardrails now require useful evidence before trusting provider output
+  - vague generated edge labels are rejected and allowed to fall back deterministically
+  - the smoke script now validates output quality instead of only response shape
+  - Flutter preserves generated evidence from direct fields or metadata
+  - generated-map layout/readability now includes better initial placement, an expanded interactive canvas, clearer node/edge hierarchy, a compact floating status dock, and a two-step evidence preview with full Evidence Inspector
+  - physical device checks passed for the latest preview and sheet interaction
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -255,8 +261,101 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
   - negative ownership
   - partial-write rollback
 - [x] Add failure fallback behavior for unstable network/backend.
-- [ ] Improve generated-map output clarity while preserving deterministic fallback and backend response shape.
+- [x] Improve generated-map output clarity while preserving deterministic fallback and backend response shape:
+  - provider output quality gate requires useful evidence
+  - vague edge labels are rejected before provider output is trusted
+  - smoke script checks map quality
+  - Flutter evidence parsing accepts direct fields and metadata
+  - generated-map preview/Inspector flow improves demo readability
 - [ ] Run timed rehearsal and record issues/fixes.
+
+## 6) Checkpoint Audit Roadmap (Ranked)
+
+Use this roadmap before starting another feature. It is ranked by priority and risk-reward from highest to lowest.
+
+1. [ ] Final demo-path UI/UX stabilization.
+   - Risk-reward: highest reward, low implementation risk.
+   - Goal: make the existing core demo feel deliberate before adding more surface area.
+   - Scope:
+     - clarify visual differentiation across `Sources`, `Notes`, and `Studio`
+     - check the demo path on device: auth -> note workspace -> source/notes/studio -> generate map -> preview evidence -> open Evidence Inspector -> reset view
+     - confirm loading, empty, error, disabled, and success states are visible and recoverable on the demo path
+     - tighten icon-only affordances and touch targets where they appear in the demo path
+   - Do not include:
+     - new map modes
+     - quiz generation
+     - guided tour
+     - backend contract changes
+2. [ ] Small presentation-component extraction.
+   - Risk-reward: high reward, medium risk if kept too broad.
+   - Goal: reduce future editing risk in the largest UI files without changing behavior.
+   - Scope:
+     - extract obvious reusable/presentation-only pieces from `note_editor_screen.dart`
+     - extract only stable visual pieces from `generated_map_screen.dart` if they are needed for UI polish
+     - keep state, data loading, Supabase persistence, and generation behavior unchanged
+   - Do not include:
+     - state-management migration
+     - route-system rewrite
+     - repository refactor
+3. [ ] Theme and spacing consistency pass.
+   - Risk-reward: medium-high reward, low-to-medium risk.
+   - Goal: stop local screen styling from drifting away from the Nexus identity.
+   - Scope:
+     - align dark workspace colors, radii, text sizes, and chip/card spacing with `AppTheme` and nearby screens
+     - keep the existing dark workspace direction
+     - prefer small token reuse over a broad design-system rewrite
+   - Do not include:
+     - full visual redesign
+     - new brand direction
+     - new UI library
+4. [ ] Demo-readiness package.
+   - Risk-reward: high presentation reward, low code risk.
+   - Goal: make the current implemented product easy to present and defend.
+   - Scope:
+     - prepare a clean demo seed account/data set
+     - write a timed walkthrough script
+     - record known fallback behavior for hosted backend wake-up, deterministic generation, and missing evidence cases
+     - verify final `flutter analyze` and `flutter test`
+   - Do not include:
+     - additional AI capabilities
+     - schema changes
+     - platform build refresh unless required
+5. [ ] Decide one next feature only after the above is stable.
+   - Risk-reward: depends on chosen feature; highest control comes from choosing one.
+   - Goal: choose from the planned-but-not-started inventory only after the current demo path is stable.
+   - Entry condition:
+     - demo path is stable
+     - large-screen complexity has been reduced enough for safe edits
+     - final presentation script has no unresolved blockers
+
+## Planned But Not Started Yet (Do Not Add To Roadmap Until Approved)
+
+Keep this list visible so planned ideas are not forgotten, but do not treat these as the next build queue.
+
+- Workspace areas:
+  - Search
+  - Notifications
+  - Settings
+- Learning features:
+  - `map -> quiz generation`
+  - AI verdict comparison with uploaded/provided conclusions
+  - guided AI tour with text narration and node highlighting
+- Export and sharing:
+  - richer export beyond current note PDF export
+  - slides or Canva-ready presentation export
+  - full sharing/collaboration workflow
+- Input and ingestion:
+  - broader document ingestion beyond current local PDF import/source reader
+  - lecture transcript output choices
+  - Google Drive folder ingestion and master map
+- Map interaction:
+  - direct edge tap hit-testing
+  - conversational follow-up over map evidence
+  - node physics or advanced layout modes
+- Editor/platform depth:
+  - rich text or markdown editing
+  - offline editing
+  - full in-app file management
 
 ## Execution Rules
 

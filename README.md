@@ -74,10 +74,13 @@ set SUPABASE_ANON_KEY=<fill>
 - The source reader has been refined into a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, clearer loading copy for long PDF names, durable same-device reader cache, and reader/import state sync after background completion.
 - Re-generating a map for the same note now replaces the previous generated map instead of creating duplicates.
 - Generated maps now preserve and display explainability evidence:
+  - backend provider output is quality-gated for useful evidence and non-generic edge labels before it is trusted
+  - deterministic fallback remains available when provider output is missing, unavailable, or too vague
   - edge evidence is persisted in `map_edges.metadata.evidence`
-  - node evidence is read from `map_nodes.metadata.evidence`
-  - tapping a generated-map node opens a read-only evidence sheet with node details and related connection evidence
-  - the selected node is highlighted while the evidence sheet is open
+  - node evidence is read from direct fields or `map_nodes.metadata.evidence`
+  - tapping a generated-map node opens a compact evidence preview first
+  - the full Evidence Inspector shows node details, related connection evidence, and incoming/outgoing context
+  - generated maps use a roomier readable canvas, stronger node/edge visual hierarchy, and a compact floating status dock
 
 ### Current Architecture State
 
@@ -88,9 +91,11 @@ set SUPABASE_ANON_KEY=<fill>
 - Flutter persists `maps`, `map_nodes`, and `map_edges`.
 - `main_map_screen.dart` still orchestrates the main workspace; note-generated maps open on a dedicated detail screen.
 - Generated-map explainability remains node-driven and presentation-only after persistence:
+  - backend prompt/output validation rejects vague provider edges before accepting generated output
   - `MapsRepository` stores generated edge evidence in edge metadata
   - `MapNodeModel` and `MapEdgeModel` expose safe evidence getters
-  - `GeneratedMapScreen` displays a read-only evidence bottom sheet for selected nodes and related edges
+  - `AiMapRepository` accepts generated evidence from direct fields or metadata so provider and fallback outputs reopen consistently
+  - `GeneratedMapScreen` displays a two-step node preview and full Evidence Inspector for selected nodes and related edges
 - PDF handling remains local/UI-side note preparation, with Supabase Storage used only to persist a saved source file and app-local cache used to speed later reader reopening on the same device/account.
 - Current graph direction is still dot-first visuals with zoom-conditional labels.
 
@@ -146,16 +151,12 @@ set SUPABASE_ANON_KEY=<fill>
 
 ### Next Recommended Steps
 
-- Decide whether to do one more focused source-reader polish pass before broader UI follow-up:
-  - push the reader further toward a professional PDF-viewer feel
-  - trim dock density if needed after device review
-  - keep reviewing jump-to-page and page-navigation ergonomics on a real device
-- Then do the two queued note-workspace visual follow-up passes:
-  - compress Notes tab chrome so the editor gets more vertical space
-  - finish visual differentiation across `Sources`, `Notes`, and `Studio`
-- Keep the dedicated Maps Library/management screen deferred for now; revisit it only if the workspace drawer becomes too crowded in real usage.
-- After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
-- For explainability, next small slice should improve demo readability without expanding architecture, such as a compact evidence walkthrough note or supervisor-facing demo script.
-- Keep using the verification gate after meaningful changes:
-  - `flutter analyze lib/features/notes`
-  - `flutter test`
+- Follow the checkpoint audit roadmap before adding new features:
+  1. final demo-path UI/UX stabilization
+  2. small presentation-component extraction
+  3. theme and spacing consistency pass
+  4. demo-readiness package
+  5. one next feature decision only after the demo path is stable
+- Keep generated Flutter registrant churn unstaged unless intentionally refreshing platform files.
+- Do not push `codex/generated-map-output-clarity` until the current documentation/planning sync is committed and the next UI/UX direction is chosen.
+- Keep radial/orbital interaction ideas, direct edge tapping, conversational explanation, Drive ingestion, quiz generation, and export features out of the immediate roadmap unless explicitly approved.

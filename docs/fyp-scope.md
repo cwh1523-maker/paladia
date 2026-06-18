@@ -283,6 +283,37 @@ Only build these after MVP works:
 - Slides / Canva-ready presentation export.
 - Node physics.
 
+## Not Started Inventory
+
+These items remain planned or previously discussed, but they are not approved for the immediate roadmap. Use this list to avoid forgetting originally planned scope while still protecting the current FYP timeline.
+
+### Core-adjacent but not started
+
+- Search workspace area.
+- Notifications workspace area.
+- Settings workspace area.
+- Timed final demo walkthrough with seed data.
+
+### Stretch features not started
+
+- `map -> quiz generation`.
+- AI verdict comparison with uploaded/provided conclusions.
+- Guided AI tour with text narration and node highlighting.
+- Slides or Canva-ready presentation export.
+- Broader document ingestion beyond current local PDF import/source reader.
+- Lecture transcript output choices.
+- Rich text or markdown editing.
+
+### Deferred post-FYP features not started
+
+- Google Drive folder ingestion and master map.
+- Direct edge tap hit-testing.
+- Conversational follow-up over map evidence.
+- Node physics or advanced layout modes.
+- Offline editing.
+- Full sharing/collaboration workflow.
+- Full in-app file management system.
+
 ## Deferred Scope
 
 Do not build these for the first FYP version unless the lecturer specifically requires them:

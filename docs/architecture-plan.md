@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-15
+Last updated: 2026-06-18
 
 ## Purpose
 
@@ -74,11 +74,15 @@ Core loop:
 - Auth presentation has been polished, while auth behavior remains on the existing Supabase-based flow.
 - Re-running node-map generation for the same note now replaces the previous generated map for that note instead of accumulating duplicate `maps` rows.
 - Generated map explainability is now implemented in small slices:
+  - backend provider output is accepted only after useful evidence and meaningful edge labels are present
+  - deterministic fallback remains the reliability path whenever provider output is missing, malformed, unavailable, or too vague
   - `map_edges.metadata` stores generated edge evidence as `metadata.evidence`
   - `MapNodeModel` and `MapEdgeModel` expose safe `evidence` getters that return `null` for missing, blank, or malformed values
-  - `GeneratedMapScreen` opens a read-only evidence bottom sheet from node selection
-  - the sheet shows selected node label/body/evidence, incoming and outgoing related connections, edge labels, and edge evidence fallbacks
-  - the selected node receives a subtle visual highlight while the evidence sheet is open
+  - `AiMapRepository` preserves generated evidence from direct fields or metadata for compatibility with provider and persisted outputs
+  - `GeneratedMapScreen` opens a compact node evidence preview from node selection
+  - the full Evidence Inspector shows selected node label/body/evidence, incoming and outgoing related connections, edge labels, and edge evidence fallbacks
+  - selected and related nodes/edges receive stronger visual emphasis while evidence is being inspected
+  - generated maps use a wider readable canvas, improved initial placement, clearer node/edge hierarchy, and a compact floating status dock
 - AI map generation failure recovery has been tightened without changing the backend contract:
   - `AiMapRepository` now maps backend/network failures to recovery-oriented messages
   - the `Studio` generation flow keeps an app-styled retry notice after failure
@@ -121,6 +125,8 @@ Core loop:
 12. True parse cancellation is still not implemented because the vendored `pdf_text` path exposes no cancellation hook; the current UX closes foreground status honestly while ignoring any late result unless it is intentionally reattached through the workspace state flow.
 13. Generated-map evidence is now persisted and displayed through a simple node-driven explanation panel; direct edge hit-testing and conversational reasoning remain deferred.
 14. AI generation failure recovery is handled in Flutter with clearer messages and retry UI while preserving deterministic backend fallback and the `POST /generate-map-from-note` response contract.
+15. Provider-backed generated-map output is quality-gated for useful evidence and meaningful edge labels; rejected provider output falls back deterministically without changing the response contract.
+16. Generated-map evidence inspection is now demo-ready through a compact preview plus full Evidence Inspector rather than a single large sheet.
 
 ## Architecture Rules
 
@@ -163,21 +169,50 @@ Core loop:
 - Step 20 Durable local reader cache and background-completion state sync: completed.
 - Step 21 Generated-map explainability persistence and display: completed.
 - Step 22 AI generation failure recovery and note-workspace component extraction checkpoint: completed.
+- Step 23 Generated-map output clarity and evidence preview/Inspector polish: completed.
 
 ## Next Direction
 
-1. Lock the current milestone before new feature work:
-   - commit the backend recovery messaging, Notes density polish, and note workspace component extraction
-   - keep generated plugin registrant churn out of the checkpoint unless intentionally needed
-   - sync audit/checklist docs to the verified device-tested state
-2. Continue with one feature-facing improvement only after the milestone is locked:
-   - map generation/output clarity is the strongest next candidate because it improves the visible AI result without expanding the architecture
-   - explainability presentation polish is the lowest-risk follow-up if the demo script exposes wording/evidence clarity issues
-   - provider/Gemini work should remain gated by a small compatibility review and a fallback-preserving implementation plan
-3. Finish visual differentiation across `Sources`, `Notes`, and `Studio` only if real demo usage shows the current tabs are still ambiguous.
-4. Keep a dedicated Maps library/management screen deferred unless real usage shows the workspace drawer is no longer sufficient.
-5. After the note/PDF workflow feels locked, return to the next beyond-foundation product direction rather than broadening note UI indefinitely.
-6. Improve evidence/reason presentation only through small, demo-focused slices; do not expand into edge hit-testing or conversational reasoning until the core explanation flow has been tested in presentation rehearsal.
+1. Final demo-path UI/UX stabilization:
+   - clarify visual differentiation across `Sources`, `Notes`, and `Studio`
+   - verify the existing demo path end to end on device
+   - tighten visible loading, empty, error, disabled, and success states on the demo path
+   - improve icon-only affordances and touch targets where needed
+2. Small presentation-component extraction:
+   - reduce future editing risk in `note_editor_screen.dart`
+   - extract only presentation-only pieces from `generated_map_screen.dart` when needed for UI polish
+   - avoid state-management, routing, repository, backend, or schema refactors
+3. Theme and spacing consistency pass:
+   - keep the existing Nexus dark workspace identity
+   - align local screen colors, card radii, text sizes, chips, and spacing with `AppTheme` and nearby screens
+   - avoid a full redesign or new UI library
+4. Demo-readiness package:
+   - prepare demo seed data
+   - write a timed walkthrough script
+   - record fallback behavior for hosted backend wake-up, deterministic generation, and missing evidence cases
+   - rerun final `flutter analyze` and `flutter test`
+5. Decide one next feature only after the above is stable:
+   - choose from the planned-but-not-started inventory only after the current demo path is stable
+   - do not start guided tour, Drive ingestion, export, direct edge tapping, or conversational explanation in parallel
+
+## Planned But Not Started Yet
+
+These are intentionally not part of the immediate roadmap. Keep them visible so originally planned scope is not lost.
+
+- Search, Notifications, and Settings workspace areas.
+- Minimal `map -> quiz generation`.
+- AI verdict comparison against uploaded/provided conclusions.
+- Guided AI tour with text narration and node highlighting.
+- Slides or Canva-ready presentation export.
+- Broader document ingestion beyond the current local PDF import/source reader.
+- Lecture transcript output choices.
+- Google Drive folder ingestion and master map.
+- Direct edge tap hit-testing.
+- Conversational follow-up over map evidence.
+- Rich text or markdown editing.
+- Offline editing.
+- Full sharing/collaboration workflow.
+- Node physics or advanced layout modes.
 
 ## Deferred Scope
 

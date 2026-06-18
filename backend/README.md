@@ -42,7 +42,7 @@ Request body:
 }
 ```
 
-Map generation first tries optional provider-backed structured output when LLM config is present, then falls back to deterministic extraction from note text whenever the provider is disabled, missing config, unavailable, or returns unusable output. The Flutter contract stays the same: `map_title`, `nodes`, and `edges`.
+Map generation first tries optional provider-backed structured output when LLM config is present, then falls back to deterministic extraction from note text whenever the provider is disabled, missing config, unavailable, or returns unusable output. Provider output must include useful evidence and meaningful edge labels before it is trusted. The Flutter contract stays the same: `map_title`, `nodes`, and `edges`.
 
 Optional provider-neutral LLM config:
 
@@ -73,6 +73,7 @@ Expected behavior is the same as any other provider:
 - the endpoint response must remain limited to `map_title`, `nodes`, and `edges`
 - generated maps must still persist from Flutter through `MapsRepository`
 - node and edge evidence must display safely when present and fall back safely when missing
+- vague edge labels or title-only evidence should be rejected and allowed to fall back deterministically
 - invalid Gemini config must fall back to deterministic generation without breaking Flutter
 
 Stop rules:
@@ -254,7 +255,7 @@ Nodes: ... (with evidence: ...)
 Edges: ... (with evidence: ...)
 ```
 
-If required smoke-test variables are missing, the script exits before making any request. If the backend returns malformed output or provider-specific response fields, the script fails the smoke check.
+If required smoke-test variables are missing, the script exits before making any request. If the backend returns malformed output, provider-specific response fields, title-only evidence, or vague edge labels, the script fails the smoke check.
 
 ## Hardening behavior (current)
 
@@ -262,6 +263,7 @@ If required smoke-test variables are missing, the script exits before making any
 - Verifies note ownership via Supabase REST (`/rest/v1/notes`) before generation.
 - Returns explicit statuses: `401` (invalid/missing token), `403` (forbidden), `404` (note not found), `500` (ownership-check failure or missing backend Supabase config).
 - Emits lightweight request logs for generation endpoint (`request_id`, masked `user`, `note_id`, status, elapsed ms, node/edge count on success).
+- Requires useful generated evidence and meaningful edge labels before accepting provider output; weak provider output falls back to deterministic generation without changing the public response shape.
 
 ## Flutter config
 

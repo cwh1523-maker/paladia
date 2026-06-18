@@ -1,6 +1,6 @@
 # Map Evidence Demo Walkthrough
 
-Last updated: 2026-06-13
+Last updated: 2026-06-18
 
 Purpose: give a short, supervisor-ready explanation of how Nexus answers: "Why does this node or connection exist?"
 
@@ -17,21 +17,24 @@ The app stores short evidence snippets produced during map generation, then show
 3. Go to `Studio`.
 4. Generate the node map.
 5. Open the generated map.
-6. Tap a node.
-7. Point out the selected-node highlight.
-8. In the evidence sheet, explain:
+6. Point out that the map opens on a readable canvas with a compact status dock.
+7. Tap a node.
+8. Use the compact preview to show the first evidence snippet without leaving the map context.
+9. Open the Evidence Inspector.
+10. In the Evidence Inspector, explain:
    - the node title comes from the generated concept node
    - the node body is the generated description
    - node evidence is the saved source quote/reason for that node
    - related connections are derived from incoming and outgoing edges for the selected node
    - edge evidence explains why each saved connection exists
+   - selected and related map elements are emphasized so the source explanation is easier to follow
 
 ## Technical Flow
 
 1. Flutter sends note content to the Flask AI backend.
 2. Backend validates the Supabase bearer token and note ownership.
-3. Backend returns structured nodes and edges with evidence fields.
-4. `AiMapRepository` parses the generated map payload.
+3. Backend returns structured nodes and edges with evidence fields after rejecting vague provider output or falling back deterministically.
+4. `AiMapRepository` parses the generated map payload and accepts evidence from direct fields or metadata.
 5. `MapsRepository` persists:
    - nodes into `map_nodes`
    - node evidence into `map_nodes.metadata.evidence`
@@ -39,15 +42,16 @@ The app stores short evidence snippets produced during map generation, then show
    - edge evidence into `map_edges.metadata.evidence`
 6. `GeneratedMapScreen` loads nodes and edges through `MapsRepository`.
 7. `MapNodeModel.evidence` and `MapEdgeModel.evidence` safely expose evidence text.
-8. Tapping a node opens a read-only bottom sheet.
-9. `map_evidence_details.dart` derives incoming and outgoing related connections from already-loaded graph data.
-10. The selected node remains highlighted while the sheet is open.
+8. Tapping a node opens a compact read-only evidence preview.
+9. Opening the Evidence Inspector shows the full selected-node and related-connection explanation.
+10. `map_evidence_details.dart` derives incoming and outgoing related connections from already-loaded graph data.
+11. The selected and related map elements remain emphasized while evidence is being inspected.
 
 ## What To Say In Defense
 
 Short version:
 
-> Nexus does not just draw an AI-generated map. It stores the source evidence behind nodes and connections, then lets the user inspect that evidence from the map.
+> Nexus does not just draw an AI-generated map. It checks for useful generated evidence, stores the source evidence behind nodes and connections, then lets the user inspect that evidence from the map.
 
 Architecture version:
 
@@ -66,11 +70,11 @@ Scope version:
 
 ## Known Limits
 
-- Evidence quality depends on the current MVP generation logic.
+- Evidence quality is now guarded by prompt/output validation, but it still depends on source quality and provider behavior.
 - The app does not yet support direct edge tap hit-testing.
 - The app does not yet provide conversational "ask why" follow-up.
 - The backend should still be described as validation plus generation, not advanced reasoning.
 
 ## Next Small Improvement
 
-Before building larger AI features, run a timed demo rehearsal using this walkthrough and note any confusing wording, missing evidence cases, or places where the supervisor might ask for clearer source grounding.
+Before building larger AI features, run a timed demo rehearsal using this walkthrough and note any confusing wording, missing evidence cases, preview-placement issues, or places where the supervisor might ask for clearer source grounding.
