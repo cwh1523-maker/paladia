@@ -25,7 +25,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
   static const double _fitNodeHeight = 56;
   static const double _fitPadding = 32;
   static const double _minReadableScale = 0.92;
-  static const double _bottomPanelReserve = 178;
+  static const double _bottomPanelReserve = 92;
   static const Color _darkCanvas = Color(0xFF1A1918);
   static const Color _primaryPurple = Color(0xFFC8BCF6);
   static const Color _textGrey = Color(0xFFC0BFBD);
@@ -631,70 +631,16 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
             child: SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.34),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: Colors.white12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.24),
-                        blurRadius: 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _MetricChip(
-                              label: 'Nodes',
-                              value: '$_loadedNodeCount',
-                            ),
-                            _MetricChip(
-                              label: 'Edges',
-                              value: '$_loadedEdgeCount',
-                            ),
-                            _MetricChip(
-                              label: 'Zoom',
-                              value: '${(_currentScale * 100).round()}%',
-                            ),
-                            _MetricChip(
-                              label: 'Evidence',
-                              value: _selectedEvidenceNodeId == null
-                                  ? 'Tap node'
-                                  : 'Open',
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_canvasStatus != null) ...[
-                        const SizedBox(width: 12),
-                        Flexible(
-                          child: Text(
-                            _canvasStatus!,
-                            textAlign: TextAlign.right,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: _textGrey,
-                              fontSize: 12,
-                              height: 1.3,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: IgnorePointer(
+                  child: _MapStatusDock(
+                    nodeCount: _loadedNodeCount,
+                    edgeCount: _loadedEdgeCount,
+                    zoomPercent: (_currentScale * 100).round(),
+                    evidenceState: _selectedEvidenceNodeId == null
+                        ? 'Tap node'
+                        : 'Open',
+                    status: _canvasStatus,
                   ),
                 ),
               ),
@@ -988,38 +934,143 @@ class _EvidenceBlock extends StatelessWidget {
   }
 }
 
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({required this.label, required this.value});
+class _MapStatusDock extends StatelessWidget {
+  const _MapStatusDock({
+    required this.nodeCount,
+    required this.edgeCount,
+    required this.zoomPercent,
+    required this.evidenceState,
+    required this.status,
+  });
 
-  final String label;
-  final String value;
+  final int nodeCount;
+  final int edgeCount;
+  final int zoomPercent;
+  final String evidenceState;
+  final String? status;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white10),
-      ),
-      child: RichText(
-        text: TextSpan(
-          children: [
-            const TextSpan(
-              style: TextStyle(
-                color: _GeneratedMapScreenState._textGrey,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+    final summary = status ?? 'Map metrics are loading.';
+
+    return Semantics(
+      label: summary,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.42),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
               ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              runAlignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _StatusPill(
+                  icon: Icons.hub_rounded,
+                  label: 'Nodes',
+                  value: '$nodeCount',
+                ),
+                _StatusPill(
+                  icon: Icons.timeline_rounded,
+                  label: 'Edges',
+                  value: '$edgeCount',
+                ),
+                _StatusPill(
+                  icon: Icons.center_focus_strong_rounded,
+                  label: 'Zoom',
+                  value: '$zoomPercent%',
+                  compact: true,
+                ),
+                _StatusPill(
+                  icon: Icons.info_outline_rounded,
+                  label: 'Evidence',
+                  value: evidenceState,
+                  emphasized: evidenceState != 'Tap node',
+                ),
+              ],
             ),
-            TextSpan(text: '$label: '),
-            TextSpan(
-              text: value,
-              style: const TextStyle(
-                color: _GeneratedMapScreenState._primaryPurple,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.compact = false,
+    this.emphasized = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final bool compact;
+  final bool emphasized;
+
+  static const _figureStyle = TextStyle(
+    color: _GeneratedMapScreenState._primaryPurple,
+    fontSize: 12,
+    fontWeight: FontWeight.w800,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static const _labelStyle = TextStyle(
+    color: _GeneratedMapScreenState._textGrey,
+    fontSize: 11,
+    fontWeight: FontWeight.w700,
+    height: 1,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = emphasized
+        ? _GeneratedMapScreenState._primaryPurple
+        : _GeneratedMapScreenState._textGrey;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: emphasized
+            ? _GeneratedMapScreenState._primaryPurple.withValues(alpha: 0.12)
+            : Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: emphasized
+              ? _GeneratedMapScreenState._primaryPurple.withValues(alpha: 0.32)
+              : Colors.white.withValues(alpha: 0.1),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(10, 7, compact ? 10 : 12, 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: foreground),
+            const SizedBox(width: 5),
+            Text(label, style: _labelStyle),
+            const SizedBox(width: 4),
+            Text(
+              value,
+              style: _figureStyle.copyWith(
+                color: emphasized
+                    ? Colors.white
+                    : _GeneratedMapScreenState._primaryPurple,
               ),
             ),
           ],
