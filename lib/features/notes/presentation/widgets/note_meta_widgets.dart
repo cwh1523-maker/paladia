@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 
-const Color _noteTextGrey = Color(0xFFC0BFBD);
+const Color _noteTextGrey = NexusColors.darkTextSecondary;
 
 class NoteMetaChip extends StatelessWidget {
   const NoteMetaChip({super.key, required this.label});

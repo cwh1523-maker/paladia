@@ -22,7 +22,9 @@ Target feel:
 - Design system master: approved.
 - Theme/token foundation: implemented in `lib/app/app_theme_tokens.dart` and wired through `lib/app/app_theme.dart`.
 - Theme toggle: not implemented yet.
-- Full screen migration to tokens: pending; migrate screens during their ranked polish slices instead of doing a broad rewrite.
+- Home graph UI/UX stabilization: implemented.
+- Notes / Reader / Studio alignment: implemented as a scoped token and semantic-accent pass. Notes stays lavender, Reader/source stays amber, and Studio output actions use magenta. Workflows are unchanged.
+- Full screen migration to tokens: in progress; migrate screens during their ranked polish slices instead of doing a broad rewrite.
 
 ## Product Principles
 
@@ -526,7 +528,7 @@ Graph accessibility:
 3. Home graph UI/UX stabilization.
    Highest demo payoff after Sources. Reduce default node/label size, expand canvas feel, improve zoom/label behavior, and polish selected-node emphasis.
 
-4. Notes / Reader / Studio alignment.
+4. Notes / Reader / Studio alignment. Completed.
    Bring the core note workflow into the locked semantic identity: lavender Notes, amber Reader, magenta Studio.
 
 5. Generated Map / Evidence polish.
@@ -551,7 +553,7 @@ Graph accessibility:
 
 1. Review and approve this `MASTER.md`.
 2. Implement Slice 2: Home graph UI/UX stabilization.
-3. Implement Slice 3: Notes / Reader / Studio consistency pass.
+3. Implement Slice 3: Notes / Reader / Studio consistency pass. Completed.
 4. Implement Slice 4: Generated Map / Evidence final polish.
 5. Implement Slice 5: Auth / side drawer / profile theme compliance.
 6. Add light/dark theme toggle and persistence.

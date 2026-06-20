@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
@@ -14,10 +15,10 @@ class NotesDirectoryScreen extends StatefulWidget {
 }
 
 class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
-  static const Color darkCanvas = Color(0xFF1A1918);
-  static const Color darkPanel = Color(0xFF1F1F22);
-  static const Color primaryPurple = Color(0xFFC8BCF6);
-  static const Color textGrey = Color(0xFFC0BFBD);
+  static const Color darkCanvas = NexusColors.darkCanvas;
+  static const Color darkPanel = NexusColors.darkSurfaceRaised;
+  static const Color primaryPurple = NexusColors.noteLavender;
+  static const Color textGrey = NexusColors.darkTextSecondary;
 
   final _notesRepository = const NotesRepository();
   late Future<List<NoteModel>> _notesFuture;

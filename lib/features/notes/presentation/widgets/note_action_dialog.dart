@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 
-const Color _darkCanvas = Color(0xFF1A1918);
-const Color _darkPanelRaised = Color(0xFF26262B);
-const Color _primaryPurple = Color(0xFFA4C7E9);
+const Color _darkCanvas = NexusColors.darkCanvas;
+const Color _darkPanelRaised = NexusColors.darkSurfaceStrong;
+const Color _primaryPurple = NexusColors.noteLavender;
+const Color _danger = NexusColors.danger;
 
 class NoteActionDialog extends StatelessWidget {
   const NoteActionDialog({
@@ -130,7 +132,7 @@ class _DialogActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final backgroundColor = spec.isDestructive
-        ? const Color(0xFFC95858)
+        ? _danger
         : (spec.isPrimary ? _primaryPurple : Colors.transparent);
     final foregroundColor = spec.isDestructive
         ? Colors.white

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
@@ -109,20 +110,15 @@ class NoteEditorScreen extends StatefulWidget {
 
 class _NoteEditorScreenState extends State<NoteEditorScreen> {
   static const String _pdfCategoryPrefix = 'PDF: ';
-  static const Color darkCanvas = Color(0xFF0A0E15);
-  static const Color darkPanel = Color(0xFF202531);
-  static const Color darkPanelRaised = Color(0xFF2A303B);
-  static const Color primaryPurple = Color(0xFF92A9E1);
-  static const Color textGrey = Color(0xFFBFC6D4);
-  static const Color softGold = Color(0xFFFCA311);
-  static const Color brandBlue = Color(0xFF26619C);
-  static const Color accentMagenta = Color(0xFF9C2661);
-  static const Color noteLavender = Color(0xFF92A9E1);
-  static const LinearGradient curiosityBlueGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFF525252), brandBlue, Color(0xFF3D72B4)],
-  );
+  static const Color darkCanvas = NexusColors.darkCanvas;
+  static const Color darkPanel = NexusColors.darkSurfaceRaised;
+  static const Color darkPanelRaised = NexusColors.darkSurfaceStrong;
+  static const Color primaryPurple = NexusColors.noteLavender;
+  static const Color textGrey = NexusColors.darkTextSecondary;
+  static const Color softGold = NexusColors.sourceAmber;
+  static const Color accentMagenta = NexusColors.studioMagenta;
+  static const Color noteLavender = NexusColors.noteLavender;
+  static const Color danger = NexusColors.danger;
 
   final _notesRepository = const NotesRepository();
   final _mapsRepository = const MapsRepository();
@@ -1289,7 +1285,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       _buildSectionLabel('Danger Zone'),
                       _SheetActionTile(
                         icon: Icons.delete_outline_rounded,
-                        iconColor: const Color(0xFFFF8A8A),
+                        iconColor: danger,
                         title: _hasSavedWorkspace
                             ? 'Delete note'
                             : 'Discard draft',
@@ -1610,7 +1606,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       builder: (dialogContext) {
         return NoteActionDialog(
           icon: Icons.delete_outline_rounded,
-          accentColor: const Color(0xFFFF8A8A),
+          accentColor: danger,
           title: _hasSavedWorkspace ? 'Delete note?' : 'Discard draft?',
           content: Text(
             _hasSavedWorkspace
@@ -2462,7 +2458,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               _buildSectionLabel('Generate'),
               _StudioActionCard(
                 icon: Icons.account_tree_rounded,
-                iconTint: primaryPurple,
+                iconTint: accentMagenta,
                 title: 'Node Map',
                 subtitle:
                     'Turn the saved note into a visual map after you refine the source material in Notes.',
@@ -2489,7 +2485,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               const SizedBox(height: 14),
               const _StudioActionCard(
                 icon: Icons.quiz_outlined,
-                iconTint: softGold,
+                iconTint: accentMagenta,
                 title: 'Quiz',
                 subtitle:
                     'Generate a guided question set from the same source once this workflow batch is stable.',
@@ -2498,7 +2494,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               const SizedBox(height: 14),
               const _StudioActionCard(
                 icon: Icons.style_outlined,
-                iconTint: Colors.white,
+                iconTint: textGrey,
                 title: 'Flashcards',
                 subtitle:
                     'Create compact revision cards later without changing the source or note structure.',
@@ -2583,6 +2579,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             subtitle: _formatDate(map.updatedAt),
                             tag: map.isPinned ? 'Pinned map' : 'Node map',
                             icon: Icons.account_tree_outlined,
+                            accent: accentMagenta,
                             onTap: () => _openGeneratedMap(map),
                           ),
                         ),
@@ -2783,6 +2780,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     child: _TabButton(
                       icon: Icons.folder_open_outlined,
                       label: 'Sources',
+                      accent: softGold,
                       isSelected: _currentTab == _NoteWorkspaceTab.sources,
                       onTap: () => _switchTab(_NoteWorkspaceTab.sources),
                     ),
@@ -2791,6 +2789,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     child: _TabButton(
                       icon: Icons.edit_note_rounded,
                       label: 'Notes',
+                      accent: noteLavender,
                       isSelected: _currentTab == _NoteWorkspaceTab.notes,
                       onTap: () => _switchTab(_NoteWorkspaceTab.notes),
                     ),
@@ -2799,6 +2798,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     child: _TabButton(
                       icon: Icons.auto_awesome_outlined,
                       label: 'Studio',
+                      accent: accentMagenta,
                       isSelected: _currentTab == _NoteWorkspaceTab.studio,
                       onTap: () => _switchTab(_NoteWorkspaceTab.studio),
                     ),
@@ -4001,6 +4001,9 @@ class _StudioActionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasActions =
         primaryActionLabel != null || secondaryActionLabel != null;
+    final primaryForeground = iconTint == _NoteEditorScreenState.accentMagenta
+        ? Colors.white
+        : _NoteEditorScreenState.darkCanvas;
 
     return Container(
       width: double.infinity,
@@ -4066,20 +4069,20 @@ class _StudioActionCard extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: onPrimaryAction,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _NoteEditorScreenState.primaryPurple,
-                        foregroundColor: _NoteEditorScreenState.darkCanvas,
+                        backgroundColor: iconTint,
+                        foregroundColor: primaryForeground,
                         minimumSize: const Size.fromHeight(48),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
                       child: isBusy
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: _NoteEditorScreenState.darkCanvas,
+                                color: primaryForeground,
                               ),
                             )
                           : Text(
@@ -4125,6 +4128,7 @@ class _OutputCard extends StatelessWidget {
     required this.subtitle,
     required this.tag,
     required this.icon,
+    required this.accent,
     required this.onTap,
   });
 
@@ -4132,6 +4136,7 @@ class _OutputCard extends StatelessWidget {
   final String subtitle;
   final String tag;
   final IconData icon;
+  final Color accent;
   final VoidCallback onTap;
 
   @override
@@ -4154,16 +4159,10 @@ class _OutputCard extends StatelessWidget {
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: _NoteEditorScreenState.primaryPurple.withValues(
-                    alpha: 0.12,
-                  ),
+                  color: accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(
-                  icon,
-                  color: _NoteEditorScreenState.primaryPurple,
-                  size: 22,
-                ),
+                child: Icon(icon, color: accent, size: 22),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -4451,12 +4450,14 @@ class _TabButton extends StatelessWidget {
   const _TabButton({
     required this.icon,
     required this.label,
+    required this.accent,
     required this.isSelected,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final Color accent;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -4470,20 +4471,22 @@ class _TabButton extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
           decoration: BoxDecoration(
-            color: isSelected ? null : Colors.transparent,
-            gradient: isSelected
-                ? _NoteEditorScreenState.curiosityBlueGradient
-                : null,
+            color: isSelected
+                ? accent.withValues(alpha: 0.16)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected
+                  ? accent.withValues(alpha: 0.24)
+                  : Colors.transparent,
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                color: isSelected
-                    ? Colors.white
-                    : _NoteEditorScreenState.textGrey,
+                color: isSelected ? accent : _NoteEditorScreenState.textGrey,
                 size: 18,
               ),
               const SizedBox(height: 3),

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
 
-const Color _darkCanvas = Color(0xFF1A1918);
-const Color _primaryPurple = Color(0xFFC8BCF6);
-const Color _textGrey = Color(0xFFC0BFBD);
-const Color _softGold = Color(0xFFF2D68A);
+const Color _darkCanvas = NexusColors.darkCanvas;
+const Color _documentStage = NexusColors.darkSurface;
+const Color _documentSurface = NexusColors.darkSurfaceRaised;
+const Color _primaryPurple = NexusColors.noteLavender;
+const Color _textGrey = NexusColors.darkTextSecondary;
+const Color _softGold = NexusColors.sourceAmber;
 
 enum SourceReaderAction { append, replace }
 
@@ -186,8 +189,8 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final readerStage = const Color(0xFF171513);
-    final documentSurface = const Color(0xFF1D1A17);
+    final readerStage = _documentStage;
+    final documentSurface = _documentSurface;
     final documentBorder = _softGold.withValues(alpha: 0.12);
     final text = _currentPage.text.trim();
     final hasReadableText = text.isNotEmpty;
@@ -206,7 +209,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
           child: Container(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
             decoration: BoxDecoration(
-              color: const Color(0xFF171615),
+              color: _documentStage,
               border: Border(
                 top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
               ),
@@ -725,11 +728,7 @@ class _ReaderPageFinderButton extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(
-            Icons.find_in_page_outlined,
-            color: _softGold,
-            size: 17,
-          ),
+          const Icon(Icons.find_in_page_outlined, color: _softGold, size: 17),
           const SizedBox(width: 8),
           Column(
             mainAxisSize: MainAxisSize.min,
