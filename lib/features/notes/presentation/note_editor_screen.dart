@@ -109,12 +109,20 @@ class NoteEditorScreen extends StatefulWidget {
 
 class _NoteEditorScreenState extends State<NoteEditorScreen> {
   static const String _pdfCategoryPrefix = 'PDF: ';
-  static const Color darkCanvas = Color(0xFF1A1918);
-  static const Color darkPanel = Color(0xFF1F1F22);
-  static const Color darkPanelRaised = Color(0xFF26262B);
-  static const Color primaryPurple = Color(0xFFC8BCF6);
-  static const Color textGrey = Color(0xFFC0BFBD);
-  static const Color softGold = Color(0xFFF2D68A);
+  static const Color darkCanvas = Color(0xFF0A0E15);
+  static const Color darkPanel = Color(0xFF202531);
+  static const Color darkPanelRaised = Color(0xFF2A303B);
+  static const Color primaryPurple = Color(0xFF92A9E1);
+  static const Color textGrey = Color(0xFFBFC6D4);
+  static const Color softGold = Color(0xFFFCA311);
+  static const Color brandBlue = Color(0xFF26619C);
+  static const Color accentMagenta = Color(0xFF9C2661);
+  static const Color noteLavender = Color(0xFF92A9E1);
+  static const LinearGradient curiosityBlueGradient = LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: [Color(0xFF525252), brandBlue, Color(0xFF3D72B4)],
+  );
 
   final _notesRepository = const NotesRepository();
   final _mapsRepository = const MapsRepository();
@@ -384,62 +392,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Future<_ImportedPdfAction?> _promptImportedPdfAction(
     NotePdfImportResult imported,
   ) {
-    return showDialog<_ImportedPdfAction>(
+    return showModalBottomSheet<_ImportedPdfAction>(
       context: context,
-      builder: (dialogContext) {
-        return NoteActionDialog(
-          icon: Icons.picture_as_pdf_outlined,
-          accentColor: softGold,
-          title: 'Use imported PDF source',
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                imported.fileName,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '${imported.pageCount} pages | ${imported.wordCount} extracted words',
-                style: TextStyle(
-                  color: textGrey.withValues(alpha: 0.84),
-                  fontSize: 13,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Keep the PDF in Sources only, or move the full extract into Notes now.',
-                style: TextStyle(
-                  color: textGrey.withValues(alpha: 0.9),
-                  fontSize: 13.5,
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            NoteDialogButtonSpec(
-              label: 'Source Only',
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _ImportedPdfAction.sourceOnly),
-            ),
-            NoteDialogButtonSpec(
-              label: 'Replace Notes',
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _ImportedPdfAction.replace),
-            ),
-            NoteDialogButtonSpec(
-              label: 'Append to Notes',
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _ImportedPdfAction.append),
-            ),
-          ],
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return _ImportedPdfActionSheet(
+          imported: imported,
+          hasExistingNoteText: _wordCount > 0,
+          onSelected: (action) => Navigator.pop(sheetContext, action),
         );
       },
     );
@@ -1580,9 +1541,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       imported = await _runWithBusyOverlay<NotePdfImportResult>(
         title: 'Importing PDF',
         initialMessage:
-            'Preparing the selected PDF for this workspace. Larger PDFs can take a little longer on mobile.',
+            'Extracting text from the selected PDF.\nYou can close this status. Import will continue in the background.',
         allowCancel: true,
-        cancelLabel: 'Close status',
+        cancelLabel: 'Run in background',
         onBackgroundCompleteAfterClose: (completedImport) {
           if (!mounted || requestToken != _pdfImportOperationToken) {
             return;
@@ -1615,7 +1576,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     } on _BusyOverlayCancelled {
       if (!mounted) return;
       _showMessage(
-        'Import status closed. PDF processing may still finish in the background.',
+        'Import is continuing in the background. Review it here when it is ready.',
       );
       return;
     } on NotePdfImportException catch (error) {
@@ -2092,354 +2053,159 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Widget _buildSourcesTab() {
     final pendingBackgroundImport = _pendingBackgroundImportedPdf;
     final hasPendingBackgroundImport = pendingBackgroundImport != null;
+    final hasNoteText = _wordCount > 0;
+    final sourceAccent = _hasImportedPdfSource || hasPendingBackgroundImport
+        ? softGold
+        : noteLavender;
+    final sourceReady =
+        hasPendingBackgroundImport || _hasImportedPdfSource || hasNoteText;
+    final notesReady = hasNoteText;
+    final studioReady = _hasSavedWorkspace && hasNoteText;
+    final activeWorkflowStep = studioReady
+        ? 2
+        : notesReady
+        ? 1
+        : 0;
+    final sourceTitle = _hasImportedPdfSource
+        ? _activePdfSourceLabel!
+        : _displayTitle;
+    final sourceDescription = hasPendingBackgroundImport
+        ? 'A PDF finished processing. Choose how it should enter this notebook.'
+        : (_hasImportedPdfSource
+              ? 'Read the source here, then move only useful excerpts into Notes.'
+              : 'Start from a text note or attach a PDF source.');
+    final sourceStateLabel = hasPendingBackgroundImport
+        ? 'Import ready'
+        : (_isImportingPdf
+              ? 'Importing'
+              : (_hasStoredPdfSource
+                    ? 'Source stored'
+                    : (_hasImportedPdfSource
+                          ? 'Source linked'
+                          : (_hasSavedWorkspace ? 'Note saved' : 'New note'))));
+    final attachedTitle = hasPendingBackgroundImport
+        ? pendingBackgroundImport.fileName
+        : (_hasImportedPdfSource ? _activePdfSourceLabel! : 'No PDF attached');
+    final attachedSubtitle = hasPendingBackgroundImport
+        ? 'Keep it as a source, append the extract, or replace empty draft text.'
+        : (_hasImportedPdfSource
+              ? (_hasStoredPdfSource
+                    ? 'Stored source is ready to reopen in the reader.'
+                    : 'Save once to make this source reopenable later.')
+              : 'Import a PDF when your source material lives outside the note.');
+    final primarySourceActionLabel = hasPendingBackgroundImport
+        ? 'Review import'
+        : (_hasImportedPdfSource && _hasLoadedImportedPdf
+              ? 'Open Reader'
+              : (_hasImportedPdfSource && _hasStoredPdfSource
+                    ? 'Load Reader'
+                    : (_hasImportedPdfSource
+                          ? (_isImportingPdf
+                                ? 'Importing PDF...'
+                                : 'Re-import PDF')
+                          : (_isImportingPdf
+                                ? 'Importing PDF...'
+                                : 'Import PDF'))));
+    final primarySourceActionIcon = hasPendingBackgroundImport
+        ? Icons.task_alt_rounded
+        : (_hasImportedPdfSource
+              ? Icons.menu_book_rounded
+              : Icons.picture_as_pdf_outlined);
+    final VoidCallback? primarySourceAction = hasPendingBackgroundImport
+        ? _reviewPendingBackgroundImport
+        : (_hasImportedPdfSource
+              ? (_hasStoredPdfSource || _hasLoadedImportedPdf
+                    ? _openSourceReader
+                    : (_isImportingPdf ? null : _importPdfSource))
+              : (_isImportingPdf ? null : _importPdfSource));
+    final secondarySourceActionLabel = hasPendingBackgroundImport
+        ? 'Import another'
+        : (_hasImportedPdfSource ? 'Review Notes' : null);
+    final VoidCallback? secondarySourceAction = hasPendingBackgroundImport
+        ? (_isImportingPdf ? null : _importPdfSource)
+        : (_hasImportedPdfSource
+              ? () => _switchTab(_NoteWorkspaceTab.notes)
+              : null);
+    final tertiarySourceActionLabel =
+        _hasImportedPdfSource && !hasPendingBackgroundImport
+        ? (_isImportingPdf ? null : 'Replace PDF')
+        : null;
+    final VoidCallback? tertiarySourceAction =
+        _hasImportedPdfSource && !hasPendingBackgroundImport
+        ? (_isImportingPdf ? null : _importPdfSource)
+        : null;
 
     return SingleChildScrollView(
       key: const ValueKey<String>('sources'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionLabel('Active Source'),
-          _InfoCard(
+          _SourceStatusPanel(
             icon: _hasImportedPdfSource
                 ? Icons.picture_as_pdf_outlined
                 : Icons.description_outlined,
-            iconTint: _hasImportedPdfSource ? softGold : primaryPurple,
-            title: _hasImportedPdfSource
-                ? _activePdfSourceLabel!
-                : _displayTitle,
-            subtitle: _hasImportedPdfSource
-                ? 'This imported PDF currently feeds the note draft that Studio will use after the next save.'
-                : 'Your written note is the live study source for Studio generation today.',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    NoteMetaChip(
-                      label: _hasSavedWorkspace
-                          ? 'Saved workspace'
-                          : 'Draft workspace',
-                    ),
-                    NoteMetaChip(
-                      label: _hasImportedPdfSource ? 'PDF source' : 'Text note',
-                    ),
-                    if (_latestImportedPdfPageCount != null)
-                      NoteMetaChip(label: '${_latestImportedPdfPageCount!} pages'),
-                    NoteMetaChip(label: '$_wordCount words'),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  _sourcePreview,
-                  maxLines: 6,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    height: 1.55,
-                  ),
-                ),
-              ],
-            ),
+            iconTint: sourceAccent,
+            stateLabel: sourceStateLabel,
+            title: sourceTitle,
+            description: sourceDescription,
           ),
-          const SizedBox(height: 18),
-          _buildSectionLabel('Attached Files'),
-          _InfoCard(
+          const SizedBox(height: 16),
+          _SourceFilePanel(
             icon: hasPendingBackgroundImport
                 ? Icons.download_done_rounded
                 : _hasImportedPdfSource
                 ? Icons.picture_as_pdf_outlined
                 : Icons.upload_file_outlined,
             iconTint: softGold,
-            title: hasPendingBackgroundImport
-                ? 'Background import ready'
-                : (_hasImportedPdfSource ? 'Imported PDF ready' : 'Import PDF'),
-            subtitle: hasPendingBackgroundImport
-                ? 'This PDF finished processing after you closed the status window. Review it now to choose how it enters this workspace.'
-                : (_hasImportedPdfSource
-                      ? 'Review the extracted text in Notes, then save so the PDF source stays reopenable from storage.'
-                      : 'Bring a study PDF into this workspace, then refine the extracted text before generating a map.'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: Text(
-                    hasPendingBackgroundImport
-                        ? '${pendingBackgroundImport.fileName} is ready to review. Your current source stays unchanged until you choose whether to keep it in Sources only, replace Notes, or append into Notes.'
-                        : (_hasImportedPdfSource
-                              ? 'Current source: ${_activePdfSourceLabel!}. Keep the PDF here as source material, then move only the pages or chunks you want into Notes.'
-                              : 'Pick a PDF to link it into this workspace. Notes stays editable, so imported source text does not have to become one giant note body.'),
-                    style: const TextStyle(
-                      color: textGrey,
-                      fontSize: 13,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-                if (hasPendingBackgroundImport) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      NoteMetaChip(
-                        label: '${pendingBackgroundImport.pageCount} pages',
-                      ),
-                      NoteMetaChip(
-                        label:
-                            '${pendingBackgroundImport.nonEmptyPageCount} readable pages',
-                      ),
-                      NoteMetaChip(
-                        label:
-                            '${pendingBackgroundImport.wordCount} extracted words',
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed: hasPendingBackgroundImport
-                          ? _reviewPendingBackgroundImport
-                          : (_isImportingPdf ? null : _importPdfSource),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: primaryPurple,
-                        foregroundColor: darkCanvas,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      icon: _isImportingPdf
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: darkCanvas,
-                              ),
-                            )
-                          : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                      label: Text(
-                        hasPendingBackgroundImport
-                            ? 'Review import'
-                            : _isImportingPdf
-                            ? 'Importing PDF...'
-                            : (_hasImportedPdfSource
-                                  ? 'Import another PDF'
-                                  : 'Import PDF'),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    if (hasPendingBackgroundImport)
-                      OutlinedButton(
-                        onPressed: _isImportingPdf ? null : _importPdfSource,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white12),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: const Text(
-                          'Import another PDF',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      )
-                    else if (_hasImportedPdfSource)
-                      OutlinedButton(
-                        onPressed: () => _switchTab(_NoteWorkspaceTab.notes),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white12),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: const Text(
-                          'Review in Notes',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+            title: attachedTitle,
+            subtitle: attachedSubtitle,
+            primaryLabel: primarySourceActionLabel,
+            primaryIcon: primarySourceActionIcon,
+            onPrimary: primarySourceAction,
+            primaryIsLoading: _isImportingPdf && !hasPendingBackgroundImport,
+            secondaryLabel: secondarySourceActionLabel,
+            onSecondary: secondarySourceAction,
+            tertiaryLabel: tertiarySourceActionLabel,
+            tertiaryIcon: Icons.upload_file_outlined,
+            onTertiary: tertiarySourceAction,
           ),
-          if (_hasImportedPdfSource) ...[
-            const SizedBox(height: 18),
-            _buildSectionLabel('Read Source'),
-            if (_hasLoadedImportedPdf && _selectedImportedPdfPage != null)
-              _InfoCard(
-                icon: Icons.menu_book_rounded,
-                iconTint: softGold,
-                title: 'Open source reader',
-                subtitle:
-                    'Use the dedicated full-screen reader to inspect source pages, then move only the useful parts into Notes.',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        NoteMetaChip(
-                          label: 'Page ${_selectedImportedPdfPage!.number}',
-                        ),
-                        NoteMetaChip(
-                          label:
-                              '${_activeImportedPdf!.nonEmptyPageCount} readable pages',
-                        ),
-                        NoteMetaChip(
-                          label:
-                              '${_selectedImportedPdfPage!.wordCount} page words',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      _selectedImportedPdfPage!.text.trim().isEmpty
-                          ? 'This page does not contain readable extracted text yet, but you can still move across the full source in the reader.'
-                          : _selectedImportedPdfPage!.text,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        height: 1.55,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: _openSourceReader,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: primaryPurple,
-                            foregroundColor: darkCanvas,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.open_in_full_rounded,
-                            size: 18,
-                          ),
-                          label: const Text(
-                            'Open Reader',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => _switchTab(_NoteWorkspaceTab.notes),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Colors.white12),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          child: const Text(
-                            'Open Notes',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              )
-            else
-              _InfoCard(
-                icon: Icons.picture_as_pdf_outlined,
-                iconTint: softGold,
-                title: _hasStoredPdfSource
-                    ? 'Saved PDF source'
-                    : 'PDF source linked',
-                subtitle: _hasStoredPdfSource
-                    ? 'This source is stored in the backend now. Open the reader to download it back into this workspace when needed.'
-                    : 'This source label exists from the older flow. Re-import and save once if you want the reader to reopen it from storage later.',
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    TextButton(
-                      onPressed: _hasStoredPdfSource ? _openSourceReader : null,
-                      child: const Text('Open Reader'),
-                    ),
-                    TextButton(
-                      onPressed: _isImportingPdf ? null : _importPdfSource,
-                      child: Text(
-                        _hasStoredPdfSource ? 'Replace PDF' : 'Re-import PDF',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          const SizedBox(height: 16),
+          _SourcePreviewPanel(
+            title: _hasLoadedImportedPdf && _selectedImportedPdfPage != null
+                ? 'Preview from page ${_selectedImportedPdfPage!.number}'
+                : 'Current source preview',
+            body: _sourcePreview,
+            emptyText:
+                'No readable source preview is available yet. Import a PDF or write notes to create source material.',
+            accent: sourceAccent,
+          ),
+          const SizedBox(height: 16),
+          _SourceProgressRail(
+            activeStepIndex: activeWorkflowStep,
+            sourceReady: sourceReady,
+            notesReady: notesReady,
+            studioReady: studioReady,
+          ),
+          if (_hasImportedPdfSource &&
+              !_hasLoadedImportedPdf &&
+              !_hasStoredPdfSource) ...[
+            const SizedBox(height: 12),
+            _SourceNotice(
+              icon: Icons.info_outline_rounded,
+              accent: softGold,
+              message:
+                  'Save this workspace once to make the PDF reopenable later.',
+            ),
           ],
-          const SizedBox(height: 18),
-          _buildSectionLabel('Workspace Flow'),
-          _InfoCard(
-            icon: Icons.route_outlined,
-            iconTint: Colors.white,
-            title: 'Keep the flow simple',
-            subtitle:
-                'Source first, then note clarity, then Studio output. This keeps future file support from becoming messy.',
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _FlowLine(
-                  title: 'Sources',
-                  detail: 'Raw material the user studies from',
-                ),
-                SizedBox(height: 10),
-                _FlowLine(
-                  title: 'Notes',
-                  detail: 'The user writes, edits, and sharpens understanding',
-                ),
-                SizedBox(height: 10),
-                _FlowLine(
-                  title: 'Studio',
-                  detail:
-                      'Generate outputs like node maps from the chosen source',
-                ),
-              ],
+          if (!isNotePdfImportSupportedPlatform()) ...[
+            const SizedBox(height: 12),
+            _SourceNotice(
+              icon: Icons.phone_android_rounded,
+              accent: textGrey,
+              message: 'PDF import is currently available on Android and iOS.',
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -3349,6 +3115,863 @@ class _WorkspaceNoticeCard extends StatelessWidget {
   }
 }
 
+class _ImportedPdfActionSheet extends StatelessWidget {
+  const _ImportedPdfActionSheet({
+    required this.imported,
+    required this.hasExistingNoteText,
+    required this.onSelected,
+  });
+
+  final NotePdfImportResult imported;
+  final bool hasExistingNoteText;
+  final ValueChanged<_ImportedPdfAction> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          decoration: BoxDecoration(
+            color: _NoteEditorScreenState.darkPanelRaised,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: Colors.white12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.34),
+                blurRadius: 24,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 52,
+                  height: 5,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: _NoteEditorScreenState.softGold.withValues(
+                        alpha: 0.14,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: _NoteEditorScreenState.softGold.withValues(
+                          alpha: 0.28,
+                        ),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.picture_as_pdf_outlined,
+                      color: _NoteEditorScreenState.softGold,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Import ready',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            height: 1.12,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Choose how this PDF enters the notebook.',
+                          style: TextStyle(
+                            color: _NoteEditorScreenState.textGrey.withValues(
+                              alpha: 0.84,
+                            ),
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: _NoteEditorScreenState.darkCanvas.withValues(
+                    alpha: 0.72,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      imported.fileName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        NoteMetaChip(label: '${imported.pageCount} pages'),
+                        NoteMetaChip(
+                          label: '${imported.wordCount} extracted words',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _ImportedPdfChoiceTile(
+                icon: Icons.folder_open_outlined,
+                title: 'Keep as source',
+                subtitle:
+                    'Recommended. Save the PDF for reading, then move only useful parts into Notes.',
+                accent: _NoteEditorScreenState.softGold,
+                isRecommended: true,
+                onTap: () => onSelected(_ImportedPdfAction.sourceOnly),
+              ),
+              const SizedBox(height: 10),
+              _ImportedPdfChoiceTile(
+                icon: Icons.post_add_rounded,
+                title: 'Append extract to Notes',
+                subtitle:
+                    'Add the full extracted text below your current note content.',
+                accent: _NoteEditorScreenState.noteLavender,
+                onTap: () => onSelected(_ImportedPdfAction.append),
+              ),
+              const SizedBox(height: 10),
+              _ImportedPdfChoiceTile(
+                icon: Icons.warning_amber_rounded,
+                title: hasExistingNoteText
+                    ? 'Replace current Notes'
+                    : 'Use as Notes',
+                subtitle: hasExistingNoteText
+                    ? 'Replaces the existing note text with the PDF extract.'
+                    : 'Copies the PDF extract into the empty note body.',
+                accent: _NoteEditorScreenState.accentMagenta,
+                onTap: () => onSelected(_ImportedPdfAction.replace),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ImportedPdfChoiceTile extends StatelessWidget {
+  const _ImportedPdfChoiceTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accent,
+    required this.onTap,
+    this.isRecommended = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accent;
+  final VoidCallback onTap;
+  final bool isRecommended;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isRecommended ? 0.16 : 0.08),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: accent.withValues(alpha: isRecommended ? 0.34 : 0.18),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: accent, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (isRecommended)
+                          _SourceStateBadge(
+                            label: 'Recommended',
+                            accent: accent,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.86,
+                        ),
+                        fontSize: 12.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceStatusPanel extends StatelessWidget {
+  const _SourceStatusPanel({
+    required this.icon,
+    required this.iconTint,
+    required this.stateLabel,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String stateLabel;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          iconTint.withValues(alpha: 0.035),
+          _NoteEditorScreenState.darkPanel,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: iconTint.withValues(alpha: 0.2)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: iconTint.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: iconTint.withValues(alpha: 0.22)),
+                ),
+                child: Icon(icon, color: iconTint, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              height: 1.16,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _SourceStateBadge(label: stateLabel, accent: iconTint),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.88,
+                        ),
+                        fontSize: 13,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceFilePanel extends StatelessWidget {
+  const _SourceFilePanel({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.subtitle,
+    required this.primaryLabel,
+    required this.primaryIcon,
+    required this.onPrimary,
+    this.primaryIsLoading = false,
+    this.secondaryLabel,
+    this.onSecondary,
+    this.tertiaryLabel,
+    this.tertiaryIcon,
+    this.onTertiary,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String subtitle;
+  final String primaryLabel;
+  final IconData primaryIcon;
+  final VoidCallback? onPrimary;
+  final bool primaryIsLoading;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+  final String? tertiaryLabel;
+  final IconData? tertiaryIcon;
+  final VoidCallback? onTertiary;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondaryAccent = secondaryLabel == 'Review Notes'
+        ? _NoteEditorScreenState.noteLavender
+        : _NoteEditorScreenState.textGrey;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          iconTint.withValues(alpha: 0.045),
+          _NoteEditorScreenState.darkPanelRaised,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: iconTint.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: iconTint.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: iconTint.withValues(alpha: 0.18)),
+                ),
+                child: Icon(icon, color: iconTint, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Source file',
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.72,
+                        ),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.84,
+                        ),
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              ElevatedButton.icon(
+                onPressed: onPrimary,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: iconTint,
+                  foregroundColor: _NoteEditorScreenState.darkCanvas,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: primaryIsLoading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _NoteEditorScreenState.darkCanvas,
+                        ),
+                      )
+                    : Icon(primaryIcon, size: 18),
+                label: Text(
+                  primaryLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (secondaryLabel != null)
+                OutlinedButton(
+                  onPressed: onSecondary,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: secondaryAccent,
+                    minimumSize: const Size(0, 48),
+                    side: BorderSide(
+                      color: secondaryAccent.withValues(alpha: 0.22),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: Text(
+                    secondaryLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              if (tertiaryLabel != null)
+                OutlinedButton.icon(
+                  onPressed: onTertiary,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _NoteEditorScreenState.softGold,
+                    minimumSize: const Size(0, 48),
+                    side: BorderSide(
+                      color: _NoteEditorScreenState.softGold.withValues(
+                        alpha: 0.24,
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  icon: Icon(
+                    tertiaryIcon ?? Icons.upload_file_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    tertiaryLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourcePreviewPanel extends StatelessWidget {
+  const _SourcePreviewPanel({
+    required this.title,
+    required this.body,
+    required this.emptyText,
+    required this.accent,
+  });
+
+  final String title;
+  final String body;
+  final String emptyText;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = body.trim();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            preview.isEmpty ? emptyText : preview,
+            maxLines: 5,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: preview.isEmpty
+                  ? _NoteEditorScreenState.textGrey.withValues(alpha: 0.72)
+                  : Colors.white,
+              fontSize: 14,
+              height: 1.55,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceProgressRail extends StatelessWidget {
+  const _SourceProgressRail({
+    required this.activeStepIndex,
+    required this.sourceReady,
+    required this.notesReady,
+    required this.studioReady,
+  });
+
+  final int activeStepIndex;
+  final bool sourceReady;
+  final bool notesReady;
+  final bool studioReady;
+
+  @override
+  Widget build(BuildContext context) {
+    final sourceDetail = sourceReady ? 'Ready' : 'Add source';
+    final notesDetail = notesReady ? 'Has notes' : 'Refine next';
+    final studioDetail = studioReady ? 'Ready' : 'Save first';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: _NoteEditorScreenState.darkPanel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SourceRailStep(
+              label: 'Sources',
+              detail: sourceDetail,
+              icon: Icons.folder_open_outlined,
+              accent: _NoteEditorScreenState.softGold,
+              isActive: activeStepIndex == 0,
+              isComplete: sourceReady,
+            ),
+          ),
+          _SourceRailDivider(
+            isComplete: notesReady,
+            accent: _NoteEditorScreenState.noteLavender,
+          ),
+          Expanded(
+            child: _SourceRailStep(
+              label: 'Notes',
+              detail: notesDetail,
+              icon: Icons.edit_note_rounded,
+              accent: _NoteEditorScreenState.noteLavender,
+              isActive: activeStepIndex == 1,
+              isComplete: notesReady,
+            ),
+          ),
+          _SourceRailDivider(
+            isComplete: studioReady,
+            accent: _NoteEditorScreenState.accentMagenta,
+          ),
+          Expanded(
+            child: _SourceRailStep(
+              label: 'Studio',
+              detail: studioDetail,
+              icon: Icons.auto_awesome_rounded,
+              accent: _NoteEditorScreenState.accentMagenta,
+              isActive: activeStepIndex == 2,
+              isComplete: studioReady,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceRailStep extends StatelessWidget {
+  const _SourceRailStep({
+    required this.label,
+    required this.detail,
+    required this.icon,
+    required this.accent,
+    this.isActive = false,
+    this.isComplete = false,
+  });
+
+  final String label;
+  final String detail;
+  final IconData icon;
+  final Color accent;
+  final bool isActive;
+  final bool isComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final stateAccent = isActive || isComplete
+        ? accent
+        : _NoteEditorScreenState.textGrey;
+    final iconData = isComplete && !isActive ? Icons.check_rounded : icon;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: stateAccent.withValues(alpha: isActive ? 0.16 : 0.07),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: stateAccent.withValues(alpha: 0.18)),
+          ),
+          child: Icon(iconData, color: stateAccent, size: 18),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: isActive ? Colors.white : _NoteEditorScreenState.textGrey,
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.68),
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SourceRailDivider extends StatelessWidget {
+  const _SourceRailDivider({required this.isComplete, required this.accent});
+
+  final bool isComplete;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 18,
+      height: 1,
+      margin: const EdgeInsets.only(bottom: 28),
+      color: isComplete ? accent.withValues(alpha: 0.52) : Colors.white12,
+    );
+  }
+}
+
+class _SourceNotice extends StatelessWidget {
+  const _SourceNotice({
+    required this.icon,
+    required this.accent,
+    required this.message,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: accent, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.88),
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceStateBadge extends StatelessWidget {
+  const _SourceStateBadge({required this.label, required this.accent});
+
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.2)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: accent,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
 class _StudioActionCard extends StatelessWidget {
   const _StudioActionCard({
     required this.icon,
@@ -3847,9 +4470,10 @@ class _TabButton extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
           decoration: BoxDecoration(
-            color: isSelected
-                ? _NoteEditorScreenState.primaryPurple
-                : Colors.transparent,
+            color: isSelected ? null : Colors.transparent,
+            gradient: isSelected
+                ? _NoteEditorScreenState.curiosityBlueGradient
+                : null,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
@@ -3858,7 +4482,7 @@ class _TabButton extends StatelessWidget {
               Icon(
                 icon,
                 color: isSelected
-                    ? _NoteEditorScreenState.darkCanvas
+                    ? Colors.white
                     : _NoteEditorScreenState.textGrey,
                 size: 18,
               ),
@@ -3867,7 +4491,7 @@ class _TabButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: isSelected
-                      ? _NoteEditorScreenState.darkCanvas
+                      ? Colors.white
                       : _NoteEditorScreenState.textGrey,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -3877,64 +4501,6 @@ class _TabButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _FlowLine extends StatelessWidget {
-  const _FlowLine({required this.title, required this.detail});
-
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          margin: const EdgeInsets.only(top: 5),
-          decoration: const BoxDecoration(
-            color: _NoteEditorScreenState.primaryPurple,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: RichText(
-            text: TextSpan(
-              children: [
-                TextSpan(
-                  text: '$title: ',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const TextSpan(
-                  text: '',
-                  style: TextStyle(
-                    color: _NoteEditorScreenState.textGrey,
-                    fontSize: 13,
-                    height: 1.45,
-                  ),
-                ),
-                TextSpan(
-                  text: detail,
-                  style: const TextStyle(
-                    color: _NoteEditorScreenState.textGrey,
-                    fontSize: 13,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

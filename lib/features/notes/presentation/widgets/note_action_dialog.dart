@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 const Color _darkCanvas = Color(0xFF1A1918);
 const Color _darkPanelRaised = Color(0xFF26262B);
-const Color _primaryPurple = Color(0xFFC8BCF6);
+const Color _primaryPurple = Color(0xFFA4C7E9);
 
 class NoteActionDialog extends StatelessWidget {
   const NoteActionDialog({
@@ -98,8 +98,7 @@ class NoteActionDialog extends StatelessWidget {
               spacing: 10,
               runSpacing: 10,
               children: [
-                for (final action in actions)
-                  _DialogActionButton(spec: action),
+                for (final action in actions) _DialogActionButton(spec: action),
               ],
             ),
           ],

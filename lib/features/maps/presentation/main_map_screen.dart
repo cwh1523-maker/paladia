@@ -33,7 +33,13 @@ class MainMapScreen extends StatefulWidget {
 class _MainMapScreenState extends State<MainMapScreen>
     with WidgetsBindingObserver {
   static const double _canvasSize = 4000;
-  static const double _nodeRadius = 14;
+  static const double _nodeRadius = 10;
+  static const double _mainFitNodeWidth = 174;
+  static const double _mainFitNodeHeight = 32;
+  static const double _mainFitPadding = 44;
+  static const double _mainMinReadableScale = 0.68;
+  static const double _mainTopPanelReserve = 150;
+  static const double _mainBottomPanelReserve = 148;
 
   final _mapsRepository = const MapsRepository();
   final _profileRepository = const ProfileRepository();
@@ -49,6 +55,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   int _loadedEdgeCount = 0;
   String? _canvasStatus;
   double _currentScale = 1.0;
+  String? _selectedMainNoteId;
   Timer? _persistDebounce;
   StreamSubscription<AuthState>? _authSubscription;
 
@@ -57,6 +64,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   late Future<_WorkspaceStatusSnapshot> _statusFuture;
   late Stream<List<NoteModel>> _notesStream;
   Map<String, Offset> _mainGraphPositions = const {};
+  String? _mainGraphFitSignature;
 
   @override
   void initState() {
@@ -162,6 +170,8 @@ class _MainMapScreenState extends State<MainMapScreen>
       _notesStream = _buildNotesStream();
       _selectedMapId = null;
       _selectedMapTitle = null;
+      _selectedMainNoteId = null;
+      _mainGraphFitSignature = null;
       _mapCanvasFuture = null;
       _loadedNodeCount = 0;
       _loadedEdgeCount = 0;
@@ -303,8 +313,16 @@ class _MainMapScreenState extends State<MainMapScreen>
     if (notes.isEmpty) return const {};
 
     final viewport = MediaQuery.sizeOf(context);
-    final center = Offset(viewport.width / 2, viewport.height / 2 + 60);
-    final maxRadius = math.min(viewport.width, viewport.height) * 0.28;
+    final fieldWidth = math.min(
+      _canvasSize - 160,
+      math.max(viewport.width + 520, viewport.width * 1.55),
+    );
+    final fieldHeight = math.min(
+      _canvasSize - 260,
+      math.max(viewport.height + 420, viewport.height * 1.34),
+    );
+    final center = Offset(90 + fieldWidth * 0.43, 150 + fieldHeight * 0.36);
+    final maxRadius = math.min(fieldWidth, fieldHeight) * 0.31;
 
     final sorted = [...notes]
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -314,10 +332,12 @@ class _MainMapScreenState extends State<MainMapScreen>
       final note = sorted[i];
       final t = i / math.max(1, sorted.length - 1);
       final angle = (i * 2.3999632297);
-      final radius = 36 + (maxRadius * math.sqrt(t));
-      positions[note.id] = Offset(
-        center.dx + (radius * math.cos(angle)),
-        center.dy + (radius * math.sin(angle)),
+      final radius = 54 + (maxRadius * math.sqrt(t));
+      positions[note.id] = _clampMainGraphPosition(
+        Offset(
+          center.dx + (radius * math.cos(angle)),
+          center.dy + (radius * math.sin(angle)),
+        ),
       );
     }
 
@@ -326,8 +346,10 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   Map<String, Offset> _syncMainGraphPositions(List<NoteModel> notes) {
     final seeded = _buildMainGraphPositions(notes);
+    final signature = _mainGraphSignature(notes);
     if (_mainGraphPositions.isEmpty) {
       _mainGraphPositions = seeded;
+      _scheduleMainGraphFit(signature, _mainGraphPositions);
       return _mainGraphPositions;
     }
 
@@ -335,21 +357,120 @@ class _MainMapScreenState extends State<MainMapScreen>
     for (final note in notes) {
       next[note.id] = _mainGraphPositions[note.id] ?? seeded[note.id]!;
     }
+    if (_selectedMainNoteId != null && !next.containsKey(_selectedMainNoteId)) {
+      _selectedMainNoteId = null;
+    }
     _mainGraphPositions = next;
+    _scheduleMainGraphFit(signature, _mainGraphPositions);
     return _mainGraphPositions;
+  }
+
+  String _mainGraphSignature(List<NoteModel> notes) {
+    final ids = notes.map((note) => note.id).toList()..sort();
+    return ids.join('|');
+  }
+
+  void _scheduleMainGraphFit(String signature, Map<String, Offset> positions) {
+    if (_mainGraphFitSignature == signature || positions.isEmpty) return;
+    _mainGraphFitSignature = signature;
+    final snapshot = Map<String, Offset>.from(positions);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedMapId != null) return;
+      _fitMainGraphToView(snapshot);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _selectedMapId != null) return;
+        _fitMainGraphToView(snapshot);
+      });
+    });
+  }
+
+  void _fitMainGraphToView(Map<String, Offset> positions) {
+    if (positions.isEmpty) {
+      _transformController.value = Matrix4.identity();
+      return;
+    }
+
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final viewWidth = math.max(1.0, screenSize.width);
+    final topReserve = mediaQuery.padding.top + _mainTopPanelReserve;
+    final bottomReserve = mediaQuery.padding.bottom + _mainBottomPanelReserve;
+    final usableHeight = math.max(
+      1.0,
+      screenSize.height - topReserve - bottomReserve,
+    );
+    final bounds = _mainGraphPositionBounds(positions);
+    final graphWidth = math.max(bounds.width, _mainFitNodeWidth);
+    final graphHeight = math.max(bounds.height, _mainFitNodeHeight);
+    final fitScale = math.min(
+      1.0,
+      math.min(
+        (viewWidth - (_mainFitPadding * 2)) / graphWidth,
+        (usableHeight - (_mainFitPadding * 2)) / graphHeight,
+      ),
+    );
+    final scale = fitScale.clamp(_mainMinReadableScale, 1.0).toDouble();
+    final graphCenter = bounds.center;
+    final targetCenter = Offset(viewWidth / 2, topReserve + usableHeight / 2);
+
+    _transformController.value = Matrix4.identity()
+      ..translateByDouble(
+        targetCenter.dx - (graphCenter.dx * scale),
+        targetCenter.dy - (graphCenter.dy * scale),
+        0,
+        1,
+      )
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  Rect _mainGraphPositionBounds(Map<String, Offset> positions) {
+    final first = positions.values.first;
+    var minX = first.dx - _nodeRadius;
+    var minY = first.dy - _nodeRadius;
+    var maxX = first.dx - _nodeRadius + _mainFitNodeWidth;
+    var maxY = first.dy - _nodeRadius + _mainFitNodeHeight;
+
+    for (final position in positions.values.skip(1)) {
+      minX = math.min(minX, position.dx - _nodeRadius);
+      minY = math.min(minY, position.dy - _nodeRadius);
+      maxX = math.max(maxX, position.dx - _nodeRadius + _mainFitNodeWidth);
+      maxY = math.max(maxY, position.dy - _nodeRadius + _mainFitNodeHeight);
+    }
+
+    return Rect.fromLTRB(minX, minY, maxX, maxY);
+  }
+
+  Offset _clampMainGraphPosition(Offset position) {
+    return Offset(
+      position.dx.clamp(_nodeRadius, _canvasSize - _mainFitNodeWidth),
+      position.dy.clamp(_nodeRadius, _canvasSize - _mainFitNodeHeight),
+    );
+  }
+
+  void _focusMainNode(String noteId) {
+    if (_selectedMainNoteId == noteId) return;
+    setState(() {
+      _selectedMainNoteId = noteId;
+    });
   }
 
   void _dragMainNode(String noteId, Offset delta) {
     final current = _mainGraphPositions[noteId];
     if (current == null) return;
 
-    final viewport = MediaQuery.sizeOf(context);
     final next = Offset(
-      (current.dx + delta.dx).clamp(30.0, viewport.width - 30.0),
-      (current.dy + delta.dy).clamp(180.0, viewport.height - 170.0),
+      (current.dx + delta.dx).clamp(
+        _nodeRadius,
+        _canvasSize - _mainFitNodeWidth,
+      ),
+      (current.dy + delta.dy).clamp(
+        _nodeRadius,
+        _canvasSize - _mainFitNodeHeight,
+      ),
     );
 
     setState(() {
+      _selectedMainNoteId = noteId;
       _mainGraphPositions = {..._mainGraphPositions, noteId: next};
     });
   }
@@ -979,6 +1100,7 @@ class _MainMapScreenState extends State<MainMapScreen>
           children: [
             InteractiveViewer(
               transformationController: _transformController,
+              constrained: false,
               boundaryMargin: const EdgeInsets.all(2000),
               minScale: 0.1,
               maxScale: 4.0,
@@ -998,8 +1120,11 @@ class _MainMapScreenState extends State<MainMapScreen>
                         syncPositions: _syncMainGraphPositions,
                         currentScale: _currentScale,
                         nodeRadius: _nodeRadius,
+                        selectedNoteId: _selectedMainNoteId,
+                        onNodeFocus: _focusMainNode,
                         onNodeDrag: _dragMainNode,
                         onNoteTap: (note) async {
+                          _focusMainNode(note.id);
                           await Navigator.push(
                             context,
                             _buildWorkspaceRoute(NoteEditorScreen(note: note)),

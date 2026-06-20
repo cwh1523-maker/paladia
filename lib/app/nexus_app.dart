@@ -12,6 +12,8 @@ class NexusApp extends StatelessWidget {
     return MaterialApp(
       title: 'Nexus',
       theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.light,
       home: home ?? const AuthGate(),
     );
   }
