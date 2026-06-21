@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
@@ -7,6 +8,14 @@ import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 
 typedef MapNodeSelected = void Function(MapNodeModel node, MapCanvasData data);
+
+Color _generatedMapNodeAccent({required bool isPrimary}) {
+  return Color.lerp(
+    NexusColors.studioMagenta,
+    Colors.white,
+    isPrimary ? 0.48 : 0.36,
+  )!;
+}
 
 class NoteDetailGraphScreen extends StatelessWidget {
   const NoteDetailGraphScreen({
@@ -43,14 +52,14 @@ class NoteDetailGraphScreen extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const LoadingView(
             message: 'Loading map canvas...',
-            textStyle: TextStyle(color: Colors.white70),
-            indicatorColor: Colors.white70,
+            textStyle: TextStyle(color: NexusColors.darkTextSecondary),
+            indicatorColor: NexusColors.darkTextSecondary,
           );
         }
         if (snapshot.hasError) {
           return const ErrorView(
             message: 'Failed to load map canvas.',
-            messageStyle: TextStyle(color: Colors.white70),
+            messageStyle: TextStyle(color: NexusColors.darkTextSecondary),
           );
         }
         final data = snapshot.data;
@@ -58,11 +67,15 @@ class NoteDetailGraphScreen extends StatelessWidget {
           return const EmptyState(
             message: 'This map has no nodes yet.',
             icon: Icons.account_tree_outlined,
-            textStyle: TextStyle(color: Colors.white54, fontSize: 18),
-            iconColor: Colors.white30,
+            textStyle: TextStyle(
+              color: NexusColors.darkTextMuted,
+              fontSize: 18,
+            ),
+            iconColor: NexusColors.darkTextMuted,
           );
         }
         final primaryNodeId = _resolvePrimaryNodeId(data.nodes, data.edges);
+        final disableMotion = MediaQuery.of(context).disableAnimations;
 
         return Stack(
           children: [
@@ -88,6 +101,7 @@ class NoteDetailGraphScreen extends StatelessWidget {
                   radius: 16,
                   isSelected: node.id == selectedNodeId,
                   isPrimary: node.id == primaryNodeId,
+                  disableMotion: disableMotion,
                   onTap: () => onNodeSelected?.call(node, data),
                   onPanUpdate: (delta) => onNodeDrag(node.id, delta),
                 ),
@@ -142,6 +156,7 @@ class _GraphNode extends StatelessWidget {
     required this.radius,
     required this.isSelected,
     required this.isPrimary,
+    required this.disableMotion,
     required this.onTap,
     required this.onPanUpdate,
   });
@@ -150,6 +165,7 @@ class _GraphNode extends StatelessWidget {
   final double radius;
   final bool isSelected;
   final bool isPrimary;
+  final bool disableMotion;
   final VoidCallback onTap;
   final ValueChanged<Offset> onPanUpdate;
 
@@ -163,17 +179,17 @@ class _GraphNode extends StatelessWidget {
     final markerColor = isSelected
         ? Colors.white
         : isPrimary
-        ? const Color(0xFFDCD3FF)
-        : const Color(0xFFC8BCF6);
+        ? _generatedMapNodeAccent(isPrimary: true)
+        : _generatedMapNodeAccent(isPrimary: false);
     final chipAlpha = isSelected
         ? 0.16
         : isPrimary
         ? 0.12
         : 0.08;
     final chipBorderColor = isSelected
-        ? const Color(0xFFC8BCF6)
+        ? NexusColors.studioMagenta
         : isPrimary
-        ? const Color(0xFFC8BCF6).withValues(alpha: 0.54)
+        ? NexusColors.studioMagenta.withValues(alpha: 0.54)
         : Colors.white24;
 
     return Semantics(
@@ -197,20 +213,24 @@ class _GraphNode extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: isSelected || isPrimary
-                        ? const Color(0xFFC8BCF6)
+                        ? NexusColors.studioMagenta
                         : Colors.transparent,
                     width: 2,
                   ),
                   boxShadow: [
                     if (isSelected)
                       BoxShadow(
-                        color: const Color(0xFFC8BCF6).withValues(alpha: 0.42),
+                        color: NexusColors.studioMagenta.withValues(
+                          alpha: 0.42,
+                        ),
                         blurRadius: 14,
                         spreadRadius: 2,
                       ),
                     if (isPrimary && !isSelected)
                       BoxShadow(
-                        color: const Color(0xFFC8BCF6).withValues(alpha: 0.26),
+                        color: NexusColors.studioMagenta.withValues(
+                          alpha: 0.26,
+                        ),
                         blurRadius: 12,
                         spreadRadius: 1,
                       ),
@@ -220,14 +240,16 @@ class _GraphNode extends StatelessWidget {
                   hasEvidence
                       ? Icons.format_quote_rounded
                       : Icons.touch_app_rounded,
-                  color: isSelected ? const Color(0xFF1A1918) : Colors.black87,
+                  color: isSelected ? NexusColors.darkCanvas : Colors.black87,
                   size: isPrimary ? 17 : 15,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: disableMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -257,7 +279,7 @@ class _GraphNode extends StatelessWidget {
                       Icon(
                         Icons.info_outline_rounded,
                         color: hasEvidence
-                            ? const Color(0xFFC8BCF6)
+                            ? NexusColors.studioMagenta
                             : Colors.white38,
                         size: 14,
                       ),
@@ -320,12 +342,12 @@ class _MapEdgesPainter extends CustomPainter {
     final hasSelection = selectedNodeId != null;
     final paint = Paint()
       ..color = switch (emphasis) {
-        _EdgeEmphasis.selected => const Color(
-          0xFFC8BCF6,
-        ).withValues(alpha: 0.86),
-        _EdgeEmphasis.primary => const Color(
-          0xFFC8BCF6,
-        ).withValues(alpha: hasSelection ? 0.22 : 0.42),
+        _EdgeEmphasis.selected => NexusColors.studioMagenta.withValues(
+          alpha: 0.86,
+        ),
+        _EdgeEmphasis.primary => NexusColors.studioMagenta.withValues(
+          alpha: hasSelection ? 0.22 : 0.42,
+        ),
         _EdgeEmphasis.background => Colors.white.withValues(
           alpha: hasSelection ? 0.12 : 0.24,
         ),

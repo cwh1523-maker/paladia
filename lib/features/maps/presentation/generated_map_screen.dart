@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
@@ -26,9 +27,9 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
   static const double _fitPadding = 32;
   static const double _minReadableScale = 0.92;
   static const double _bottomPanelReserve = 92;
-  static const Color _darkCanvas = Color(0xFF1A1918);
-  static const Color _primaryPurple = Color(0xFFC8BCF6);
-  static const Color _textGrey = Color(0xFFC0BFBD);
+  static const Color _darkCanvas = NexusColors.darkCanvas;
+  static const Color _primaryPurple = NexusColors.studioMagenta;
+  static const Color _textGrey = NexusColors.darkTextSecondary;
 
   final _mapsRepository = const MapsRepository();
   final TransformationController _transformController =
@@ -808,14 +809,14 @@ bool _hasNodeEvidence(MapNodeModel node) {
 }
 
 String _previewTextForNode(MapNodeModel node) {
-  final body = node.body?.trim();
-  if (body != null && body.isNotEmpty) {
-    return body;
-  }
-
   final evidence = node.evidence?.trim();
   if (evidence != null && evidence.isNotEmpty) {
     return evidence;
+  }
+
+  final body = node.body?.trim();
+  if (body != null && body.isNotEmpty) {
+    return body;
   }
 
   return 'Review this concept and its saved map connections.';
@@ -904,32 +905,36 @@ class _ReviewEvidenceButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: _GeneratedMapScreenState._primaryPurple,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
+    return Semantics(
+      button: true,
+      label: 'Review full evidence',
+      child: Material(
+        color: _GeneratedMapScreenState._primaryPurple,
         borderRadius: BorderRadius.circular(999),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Review',
-                style: TextStyle(
-                  color: _GeneratedMapScreenState._darkCanvas,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Evidence',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_up_rounded,
-                size: 16,
-                color: _GeneratedMapScreenState._darkCanvas,
-              ),
-            ],
+                SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -942,14 +947,14 @@ class _NodeEvidenceSheet extends StatelessWidget {
 
   final MapEvidenceDetails details;
 
-  static const Color _sheetSurface = Color(0xFF242220);
-  static const Color _textMuted = Color(0xFFC0BFBD);
-  static const Color _accent = Color(0xFFC8BCF6);
+  static const Color _sheetSurface = NexusColors.darkSurfaceStrong;
+  static const Color _textMuted = NexusColors.darkTextSecondary;
+  static const Color _accent = NexusColors.studioMagenta;
 
   @override
   Widget build(BuildContext context) {
     final node = details.selectedNode;
-    final body = node.body?.trim();
+    final summary = node.body?.trim();
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -1016,31 +1021,23 @@ class _NodeEvidenceSheet extends StatelessWidget {
                     height: 1.18,
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  body == null || body.isEmpty
-                      ? 'No node summary saved for this concept.'
-                      : body,
-                  style: const TextStyle(
-                    color: _textMuted,
-                    fontSize: 14,
-                    height: 1.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
                 const _EvidenceSectionTitle(
-                  label: 'Node evidence',
+                  label: 'Evidence snippet',
                   icon: Icons.fact_check_outlined,
                 ),
                 const SizedBox(height: 10),
                 _EvidenceBlock(
                   evidence: node.evidence,
-                  fallback: 'No evidence was saved for this node yet.',
+                  fallback: 'No evidence snippet was saved for this node yet.',
                 ),
+                if (summary != null && summary.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _NodeSummaryBlock(summary: summary),
+                ],
                 const SizedBox(height: 24),
                 const _EvidenceSectionTitle(
-                  label: 'Related connections',
+                  label: 'Connection context',
                   icon: Icons.account_tree_outlined,
                 ),
                 const SizedBox(height: 10),
@@ -1154,6 +1151,52 @@ class _EmptyEvidenceState extends StatelessWidget {
                   height: 1.4,
                   fontWeight: FontWeight.w500,
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NodeSummaryBlock extends StatelessWidget {
+  const _NodeSummaryBlock({required this.summary});
+
+  final String summary;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Concept summary',
+              style: TextStyle(
+                color: _NodeEvidenceSheet._textMuted,
+                fontSize: 11,
+                height: 1,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              summary,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: _NodeEvidenceSheet._textMuted,
+                fontSize: 13,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],

@@ -24,7 +24,25 @@ Target feel:
 - Theme toggle: not implemented yet.
 - Home graph UI/UX stabilization: implemented.
 - Notes / Reader / Studio alignment: implemented as a scoped token and semantic-accent pass. Notes stays lavender, Reader/source stays amber, and Studio output actions use magenta. Workflows are unchanged.
+- Generated Map / Evidence polish: implemented for review. Generated-map colors now use semantic tokens, Studio magenta is applied as the map/evidence accent, reduced-motion support is scoped to this slice, and evidence hierarchy prioritizes node snippets before connection context.
 - Full screen migration to tokens: in progress; migrate screens during their ranked polish slices instead of doing a broad rewrite.
+
+## UI/UX Skill Usage
+
+`ui-ux-pro-max` is available as an advisory review tool for UI/UX slices. It should support this document, not replace it.
+
+Use it for:
+
+- Flutter-specific checks with `--stack flutter`.
+- Accessibility, touch target, motion, spacing, and contrast review with `--domain ux`.
+- Optional product, typography, color, or style exploration when a future screen needs comparison ideas.
+
+Rules:
+
+- Do not run `--persist` over this file unless a redraft is explicitly approved.
+- Treat generated design-system output as reference material only; Nexus-specific rules in this file remain the source of truth.
+- Ignore web-only advice such as `cursor-pointer`, hover-first behavior, Tailwind classes, or landing-page patterns unless the task is actually web-facing.
+- Prefer project-specific tokens, Flutter semantics, safe areas, dynamic text checks, and physical-device review over generic generated recommendations.
 
 ## Product Principles
 
@@ -468,7 +486,9 @@ Rules:
 
 - Keep node and edge clarity higher than ambient Home graph.
 - Selected node should reveal compact evidence preview.
+- Evidence preview should prioritize the node evidence snippet first, then connection metadata second.
 - Evidence Inspector remains the detailed view.
+- Evidence Inspector should show node evidence before summary or connection context.
 - Keep status dock compact.
 - Use evidence and connection counts as metadata.
 - Avoid decorative graph effects that reduce explainability.
@@ -531,8 +551,8 @@ Graph accessibility:
 4. Notes / Reader / Studio alignment. Completed.
    Bring the core note workflow into the locked semantic identity: lavender Notes, amber Reader, magenta Studio.
 
-5. Generated Map / Evidence polish.
-   Already strong. Tune analytical clarity, selected/related node emphasis, and evidence hierarchy.
+5. Generated Map / Evidence polish. Implemented for review.
+   Tuned analytical clarity, selected/related node emphasis, tokenized generated-map colors, reduced-motion handling, and evidence hierarchy.
 
 6. Auth + side drawer theme compliance.
    Add the side drawer theme selector and make auth respond to light/dark direction.
@@ -554,7 +574,7 @@ Graph accessibility:
 1. Review and approve this `MASTER.md`.
 2. Implement Slice 2: Home graph UI/UX stabilization.
 3. Implement Slice 3: Notes / Reader / Studio consistency pass. Completed.
-4. Implement Slice 4: Generated Map / Evidence final polish.
+4. Implement Slice 4: Generated Map / Evidence final polish. Implemented for review.
 5. Implement Slice 5: Auth / side drawer / profile theme compliance.
 6. Add light/dark theme toggle and persistence.
 7. Run final physical-device demo audit.
