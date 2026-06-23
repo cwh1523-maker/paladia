@@ -507,6 +507,7 @@ Rules:
 - Profile access now belongs inside Settings. The drawer should show only a compact account/settings entry at the bottom; profile editing routes from the Settings account/profile header.
 - Profile page should stay focused on editable user-facing identity. Keep auth provider, profile source, created date, and other implementation details in Settings or a later account/details surface.
 - Device image avatar upload stores the uploaded image in Supabase Storage and saves the resulting URL in `profiles.avatar_url`; do not store raw image bytes in the profile row.
+- If Supabase auth metadata exposes a Google identity photo, the profile editor may offer a compact `Use Google photo` action that writes that URL back to `profiles.avatar_url`; hide the action when no identity photo is available.
 - Live Supabase bucket verified on 2026-06-23: `profile-avatars`, public, 5 MB file size limit, image MIME types only, with authenticated insert/select/update/delete policies scoped to each user's folder.
 - Avatar picker may later add preset avatars, but it must not ship as non-persistent placeholder UI.
 - Keep persistence/source-of-truth copy out of the primary profile-edit flow.

@@ -31,6 +31,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ProfileModel? _profile;
   File? _selectedAvatarFile;
   String? _selectedAvatarName;
+  String? _selectedRemoteAvatarUrl;
   bool _removeAvatar = false;
   bool _isSaving = false;
 
@@ -59,6 +60,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _displayNameController.text = profile.displayName ?? '';
     _selectedAvatarFile = null;
     _selectedAvatarName = null;
+    _selectedRemoteAvatarUrl = null;
     _removeAvatar = false;
   }
 
@@ -70,7 +72,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _isSaving = true);
 
     try {
-      var avatarUrl = _removeAvatar ? null : _profile?.avatarUrl;
+      var avatarUrl = _removeAvatar
+          ? null
+          : (_selectedRemoteAvatarUrl ?? _profile?.avatarUrl);
       if (_selectedAvatarFile != null) {
         avatarUrl = await _avatarStorageService.uploadAvatar(
           file: _selectedAvatarFile!,
@@ -140,6 +144,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() {
       _selectedAvatarFile = file;
       _selectedAvatarName = selected.name;
+      _selectedRemoteAvatarUrl = null;
       _removeAvatar = false;
     });
   }
@@ -148,8 +153,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() {
       _selectedAvatarFile = null;
       _selectedAvatarName = null;
+      _selectedRemoteAvatarUrl = null;
       _removeAvatar = true;
     });
+  }
+
+  void _useGooglePhoto() {
+    final googleAvatarUrl = _googleAvatarUrl();
+    if (!_hasRemoteImage(googleAvatarUrl)) {
+      return;
+    }
+
+    setState(() {
+      _selectedAvatarFile = null;
+      _selectedAvatarName = null;
+      _selectedRemoteAvatarUrl = googleAvatarUrl!.trim();
+      _removeAvatar = false;
+    });
+  }
+
+  String? _googleAvatarUrl() {
+    return _profileRepository.currentIdentityAvatarUrl();
+  }
+
+  String? _activeRemoteAvatarUrl(ProfileModel profile) {
+    if (_removeAvatar) return null;
+
+    return (_selectedRemoteAvatarUrl ?? profile.avatarUrl)?.trim();
   }
 
   bool _hasRemoteImage(String? url) {
@@ -271,7 +301,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildHeader(ProfileModel profile) {
-    final avatarUrl = _removeAvatar ? null : profile.avatarUrl?.trim();
+    final avatarUrl = _activeRemoteAvatarUrl(profile);
     final hasLocalImage = _selectedAvatarFile != null;
     final hasRemoteImage = !hasLocalImage && _hasRemoteImage(avatarUrl);
 
@@ -413,11 +443,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildPhotoPicker(ProfileModel profile) {
-    final hasSavedPhoto = !_removeAvatar && _hasRemoteImage(profile.avatarUrl);
+    final activeRemoteAvatarUrl = _activeRemoteAvatarUrl(profile);
+    final googleAvatarUrl = _googleAvatarUrl();
+    final hasSavedPhoto = _hasRemoteImage(activeRemoteAvatarUrl);
     final hasSelectedPhoto = _selectedAvatarFile != null;
     final hasPhoto = hasSavedPhoto || hasSelectedPhoto;
+    final isGooglePhoto =
+        !hasSelectedPhoto &&
+        _hasRemoteImage(googleAvatarUrl) &&
+        activeRemoteAvatarUrl == googleAvatarUrl?.trim();
+    final canUseGooglePhoto =
+        _hasRemoteImage(googleAvatarUrl) &&
+        (hasSelectedPhoto || activeRemoteAvatarUrl != googleAvatarUrl?.trim());
     final statusText = hasSelectedPhoto
         ? (_selectedAvatarName ?? 'Selected image')
+        : isGooglePhoto
+        ? 'Google profile photo'
         : hasSavedPhoto
         ? 'Current profile photo'
         : 'Initials are shown';
@@ -472,6 +513,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
+                if (canUseGooglePhoto) ...[
+                  const SizedBox(height: 7),
+                  InkWell(
+                    onTap: _isSaving ? null : _useGooglePhoto,
+                    borderRadius: BorderRadius.circular(NexusRadius.sm),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 3,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.account_circle_rounded,
+                            color: _tokens.notes,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Use Google photo',
+                            style: TextStyle(
+                              color: _tokens.notes,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

@@ -32,7 +32,9 @@ class ProfileRepository {
         .select()
         .eq('id', user.id)
         .maybeSingle();
-    final existing = existingData == null ? null : ProfileModel.fromMap(existingData);
+    final existing = existingData == null
+        ? null
+        : ProfileModel.fromMap(existingData);
 
     final payload = buildProfilePayload(
       userId: user.id,
@@ -73,6 +75,13 @@ class ProfileRepository {
     return ProfileModel.fromMap(row);
   }
 
+  String? currentIdentityAvatarUrl() {
+    final user = supabaseClient.auth.currentUser;
+    if (user == null) return null;
+
+    return _extractIdentityAvatarUrl(user);
+  }
+
   @visibleForTesting
   static Map<String, dynamic> buildProfilePayload({
     required String userId,
@@ -88,10 +97,7 @@ class ProfileRepository {
         existing?.displayName,
         identityDisplayName,
       ),
-      'avatar_url': _preferExisting(
-        existing?.avatarUrl,
-        identityAvatarUrl,
-      ),
+      'avatar_url': _preferExisting(existing?.avatarUrl, identityAvatarUrl),
     };
   }
 
@@ -112,17 +118,15 @@ class ProfileRepository {
   }
 
   String? _extractIdentityDisplayName(User user) {
-    return _firstMetadataString(
-      user,
-      const ['display_name', 'full_name', 'name'],
-    );
+    return _firstMetadataString(user, const [
+      'display_name',
+      'full_name',
+      'name',
+    ]);
   }
 
   String? _extractIdentityAvatarUrl(User user) {
-    return _firstMetadataString(
-      user,
-      const ['avatar_url', 'picture'],
-    );
+    return _firstMetadataString(user, const ['avatar_url', 'picture']);
   }
 
   String? _firstMetadataString(User user, List<String> keys) {
