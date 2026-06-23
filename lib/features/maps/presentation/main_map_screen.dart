@@ -1,11 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:nexus/core/config/ai_config.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
@@ -17,7 +16,7 @@ import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/features/notes/presentation/notes_directory_screen.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
-import 'package:nexus/features/profile/presentation/profile_screen.dart';
+import 'package:nexus/features/settings/presentation/settings_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
@@ -61,7 +60,6 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   late Future<List<MapModel>> _mapsFuture;
   late Future<ProfileModel?> _profileFuture;
-  late Future<_WorkspaceStatusSnapshot> _statusFuture;
   late Stream<List<NoteModel>> _notesStream;
   Map<String, Offset> _mainGraphPositions = const {};
   String? _mainGraphFitSignature;
@@ -72,7 +70,6 @@ class _MainMapScreenState extends State<MainMapScreen>
     WidgetsBinding.instance.addObserver(this);
     _mapsFuture = _mapsRepository.fetchMaps();
     _profileFuture = _profileRepository.loadCurrentProfile();
-    _statusFuture = _loadWorkspaceStatus();
     _notesStream = _buildNotesStream();
     _transformController.value = Matrix4.identity();
     _transformController.addListener(_onTransformChanged);
@@ -105,7 +102,6 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       _mapsFuture = _mapsRepository.fetchMaps();
       _profileFuture = _profileRepository.loadCurrentProfile();
-      _statusFuture = _loadWorkspaceStatus();
       _notesStream = _buildNotesStream();
     });
   }
@@ -181,12 +177,197 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
-  Future<void> _openProfile() async {
-    await Navigator.push(context, _buildWorkspaceRoute(const ProfileScreen()));
+  Future<void> _openSettings() async {
+    await Navigator.push(context, _buildWorkspaceRoute(const SettingsScreen()));
     if (!mounted) return;
     setState(() {
       _profileFuture = _profileRepository.loadCurrentProfile();
     });
+  }
+
+  Widget _buildWorkspaceDrawer() {
+    final tokens = AppThemeTokens.dark;
+    final drawerWidth = math.min(
+      380.0,
+      math.max(324.0, MediaQuery.sizeOf(context).width * 0.86),
+    );
+
+    return Drawer(
+      width: drawerWidth,
+      semanticLabel: 'Workspace and account drawer',
+      backgroundColor: tokens.canvas,
+      surfaceTintColor: Colors.transparent,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [_buildDrawerBrandHeader(tokens)],
+                ),
+              ),
+            ),
+            FutureBuilder<ProfileModel?>(
+              future: _profileFuture,
+              builder: (context, snapshot) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+                  child: _buildDrawerAccountBar(
+                    tokens: tokens,
+                    profile: snapshot.data,
+                    isLoading:
+                        snapshot.connectionState == ConnectionState.waiting,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawerBrandHeader(AppThemeTokens tokens) {
+    return Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: tokens.brandSoft.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: tokens.brand.withValues(alpha: 0.22)),
+          ),
+          child: Icon(
+            Icons.account_tree_rounded,
+            color: tokens.brand,
+            size: 24,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'NEXUS',
+                style: TextStyle(
+                  color: tokens.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2,
+                  height: 1,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Visual study workspace',
+                style: TextStyle(
+                  color: tokens.textMuted,
+                  fontSize: 12,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDrawerAccountBar({
+    required AppThemeTokens tokens,
+    required ProfileModel? profile,
+    required bool isLoading,
+  }) {
+    final avatarUrl = profile?.avatarUrl?.trim();
+    final hasRemoteImage =
+        avatarUrl != null &&
+        avatarUrl.isNotEmpty &&
+        (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://'));
+    final fallbackEmail = Supabase.instance.client.auth.currentUser?.email
+        ?.trim();
+    final displayName =
+        profile?.effectiveDisplayName ?? fallbackEmail ?? 'Nexus User';
+
+    return Semantics(
+      button: true,
+      label: 'Open account and settings',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () async {
+            Navigator.pop(context);
+            await Future<void>.delayed(const Duration(milliseconds: 70));
+            if (!mounted) return;
+            await _openSettings();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: tokens.surfaceStrong,
+                  backgroundImage: hasRemoteImage
+                      ? NetworkImage(avatarUrl)
+                      : null,
+                  child: hasRemoteImage
+                      ? null
+                      : isLoading
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: tokens.brandAccent,
+                          ),
+                        )
+                      : Text(
+                          profile?.initials ?? _fallbackInitial(displayName),
+                          style: TextStyle(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Icon(
+                  Icons.settings_outlined,
+                  color: tokens.textSecondary,
+                  size: 23,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _fallbackInitial(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return 'N';
+    return trimmed.substring(0, 1).toUpperCase();
   }
 
   Stream<List<NoteModel>> _buildNotesStream() {
@@ -219,94 +400,6 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       _currentScale = nextScale;
     });
-  }
-
-  Future<_StatusIndicatorState> _checkSupabaseReachability() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) {
-      return const _StatusIndicatorState(
-        label: 'Signed out',
-        tone: _IndicatorTone.warning,
-      );
-    }
-
-    try {
-      await Supabase.instance.client
-          .from('profiles')
-          .select('id')
-          .eq('id', user.id)
-          .maybeSingle();
-      return const _StatusIndicatorState(
-        label: 'Reachable',
-        tone: _IndicatorTone.success,
-      );
-    } catch (_) {
-      return const _StatusIndicatorState(
-        label: 'Unavailable',
-        tone: _IndicatorTone.error,
-      );
-    }
-  }
-
-  Future<_StatusIndicatorState> _checkBackendReachability() async {
-    if (!AiConfig.isConfigured) {
-      return const _StatusIndicatorState(
-        label: 'Not configured',
-        tone: _IndicatorTone.warning,
-      );
-    }
-
-    final client = HttpClient();
-    try {
-      final request = await client.getUrl(
-        Uri.parse('${AiConfig.baseUrl}/health'),
-      );
-      final response = await request.close().timeout(
-        const Duration(seconds: 4),
-      );
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return const _StatusIndicatorState(
-          label: 'Reachable',
-          tone: _IndicatorTone.success,
-        );
-      }
-
-      return _StatusIndicatorState(
-        label: 'HTTP ${response.statusCode}',
-        tone: _IndicatorTone.error,
-      );
-    } catch (_) {
-      return const _StatusIndicatorState(
-        label: 'Unavailable',
-        tone: _IndicatorTone.error,
-      );
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<_WorkspaceStatusSnapshot> _loadWorkspaceStatus() async {
-    final session = Supabase.instance.client.auth.currentSession;
-    final sessionState = session == null
-        ? const _StatusIndicatorState(
-            label: 'No session',
-            tone: _IndicatorTone.error,
-          )
-        : const _StatusIndicatorState(
-            label: 'Active',
-            tone: _IndicatorTone.success,
-          );
-
-    final checks = await Future.wait<_StatusIndicatorState>([
-      _checkSupabaseReachability(),
-      _checkBackendReachability(),
-    ]);
-
-    return _WorkspaceStatusSnapshot(
-      session: sessionState,
-      supabase: checks[0],
-      backend: checks[1],
-    );
   }
 
   Map<String, Offset> _buildMainGraphPositions(List<NoteModel> notes) {
@@ -665,175 +758,6 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
   }
 
-  Future<void> _signOut(BuildContext context) async {
-    final accountEmail =
-        Supabase.instance.client.auth.currentUser?.email?.trim() ?? '';
-    final shouldSignOut = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          top: false,
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1F1F22),
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Colors.white10),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.34),
-                  blurRadius: 22,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: Colors.redAccent.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: Colors.redAccent.withValues(alpha: 0.24),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.logout_rounded,
-                    color: Colors.redAccent,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  'Leave this workspace session?',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  accountEmail.isEmpty
-                      ? 'You will return to the sign-in screen. Your notes, maps, and profile remain saved in Supabase.'
-                      : 'You are signed in as $accountEmail. Logging out only ends this device session. Your notes, maps, and profile remain saved in Supabase.',
-                  style: const TextStyle(
-                    color: Color(0xFFC0BFBD),
-                    fontSize: 14,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.04),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.cloud_done_outlined,
-                        color: Color(0xFFC8BCF6),
-                        size: 18,
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Everything in your workspace stays synced. You will just need to sign in again to continue.',
-                          style: TextStyle(
-                            color: Color(0xFFC0BFBD),
-                            fontSize: 12,
-                            height: 1.45,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFC8BCF6),
-                      foregroundColor: const Color(0xFF1A1918),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                    ),
-                    onPressed: () => Navigator.pop(sheetContext, false),
-                    child: const Text(
-                      'Stay In Workspace',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.redAccent,
-                      side: BorderSide(
-                        color: Colors.redAccent.withValues(alpha: 0.36),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                    ),
-                    onPressed: () => Navigator.pop(sheetContext, true),
-                    child: const Text(
-                      'Log Out Now',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (shouldSignOut != true || !context.mounted) return;
-
-    try {
-      await Supabase.instance.client.auth.signOut();
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error logging out: $error'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-    }
-  }
-
   String _relativeTime(DateTime dateTime) {
     final diff = DateTime.now().difference(dateTime.toLocal());
     if (diff.inMinutes < 1) return 'just now';
@@ -852,250 +776,11 @@ class _MainMapScreenState extends State<MainMapScreen>
     const Color primaryPurple = Color(0xFFC8BCF6);
     const Color textGrey = Color(0xFFC0BFBD);
 
-    final currentBrightness = Theme.of(context).brightness;
-
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: currentBrightness == Brightness.dark
-          ? SystemUiOverlayStyle.light
-          : SystemUiOverlayStyle.dark,
+      value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: darkCanvas,
-        drawer: Drawer(
-          backgroundColor: darkPanel,
-          child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.account_tree_rounded,
-                              color: primaryPurple,
-                              size: 32,
-                            ),
-                            SizedBox(width: 16),
-                            Text(
-                              'NEXUS',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 2,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-                        FutureBuilder<ProfileModel?>(
-                          future: _profileFuture,
-                          builder: (context, snapshot) {
-                            final profile = snapshot.data;
-                            final avatarUrl = profile?.avatarUrl?.trim();
-                            final hasRemoteImage =
-                                avatarUrl != null && avatarUrl.isNotEmpty;
-
-                            return FutureBuilder<_WorkspaceStatusSnapshot>(
-                              future: _statusFuture,
-                              builder: (context, statusSnapshot) {
-                                final status =
-                                    statusSnapshot.data ??
-                                    const _WorkspaceStatusSnapshot(
-                                      session: _StatusIndicatorState(
-                                        label: 'Unavailable',
-                                        tone: _IndicatorTone.error,
-                                      ),
-                                      supabase: _StatusIndicatorState(
-                                        label: 'Unavailable',
-                                        tone: _IndicatorTone.error,
-                                      ),
-                                      backend: _StatusIndicatorState(
-                                        label: 'Unavailable',
-                                        tone: _IndicatorTone.error,
-                                      ),
-                                    );
-
-                                return Container(
-                                  padding: const EdgeInsets.all(18),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.04),
-                                    borderRadius: BorderRadius.circular(24),
-                                    border: Border.all(color: Colors.white12),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Workspace Summary',
-                                        style: TextStyle(
-                                          color: textGrey,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 0.9,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 14),
-                                      Row(
-                                        children: [
-                                          CircleAvatar(
-                                            radius: 24,
-                                            backgroundColor: primaryPurple
-                                                .withValues(alpha: 0.18),
-                                            backgroundImage: hasRemoteImage
-                                                ? NetworkImage(avatarUrl)
-                                                : null,
-                                            child: hasRemoteImage
-                                                ? null
-                                                : Text(
-                                                    profile?.initials ?? 'N',
-                                                    style: const TextStyle(
-                                                      color: primaryPurple,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                          ),
-                                          const SizedBox(width: 14),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  profile?.effectiveDisplayName ??
-                                                      'User',
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.w600,
-                                                    fontSize: 16,
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  _selectedMapId == null
-                                                      ? 'Workspace overview'
-                                                      : 'Viewing ${_selectedMapTitle ?? 'map canvas'}',
-                                                  style: const TextStyle(
-                                                    color: textGrey,
-                                                    fontSize: 12,
-                                                    height: 1.3,
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 14),
-                                      _StatusStrip(
-                                        textGrey: textGrey,
-                                        crossAxisCount: 1,
-                                        showTitle: false,
-                                        items: [
-                                          _StatusPresentationItem(
-                                            title: 'Session',
-                                            state: status.session,
-                                          ),
-                                          _StatusPresentationItem(
-                                            title: 'Supabase',
-                                            state: status.supabase,
-                                          ),
-                                          _StatusPresentationItem(
-                                            title: 'Backend',
-                                            state: status.backend,
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 22),
-                        const Text(
-                          'Account',
-                          style: TextStyle(
-                            color: textGrey,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.9,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        ListTile(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          splashColor: primaryPurple.withValues(alpha: 0.08),
-                          hoverColor: primaryPurple.withValues(alpha: 0.04),
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(
-                            Icons.account_circle_outlined,
-                            color: textGrey,
-                          ),
-                          title: const Text(
-                            'Profile',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                          subtitle: const Text(
-                            'View and edit your account details',
-                            style: TextStyle(color: textGrey, fontSize: 12),
-                          ),
-                          trailing: const Icon(
-                            Icons.chevron_right_rounded,
-                            color: textGrey,
-                          ),
-                          onTap: () async {
-                            Navigator.pop(context);
-                            await Future<void>.delayed(
-                              const Duration(milliseconds: 250),
-                            );
-                            if (!mounted) return;
-                            await _openProfile();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const Divider(color: Colors.white12, endIndent: 24, indent: 24),
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  splashColor: Colors.redAccent.withValues(alpha: 0.08),
-                  leading: const Icon(Icons.logout, color: textGrey),
-                  title: const Text(
-                    'Logout',
-                    style: TextStyle(color: textGrey),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(context);
-                    await Future<void>.delayed(
-                      const Duration(milliseconds: 250),
-                    );
-                    if (!context.mounted) return;
-                    await _signOut(context);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
+        drawer: _buildWorkspaceDrawer(),
         body: Stack(
           children: [
             InteractiveViewer(
@@ -1821,139 +1506,6 @@ class _MainMapScreenState extends State<MainMapScreen>
           : Colors.black.withValues(alpha: 0.22),
       foregroundColor: active ? const Color(0xFFC8BCF6) : Colors.white,
       highlightColor: const Color(0xFFC8BCF6).withValues(alpha: 0.16),
-    );
-  }
-}
-
-enum _IndicatorTone { success, warning, error }
-
-class _StatusIndicatorState {
-  const _StatusIndicatorState({required this.label, required this.tone});
-
-  final String label;
-  final _IndicatorTone tone;
-}
-
-class _WorkspaceStatusSnapshot {
-  const _WorkspaceStatusSnapshot({
-    required this.session,
-    required this.supabase,
-    required this.backend,
-  });
-
-  final _StatusIndicatorState session;
-  final _StatusIndicatorState supabase;
-  final _StatusIndicatorState backend;
-}
-
-class _StatusPresentationItem {
-  const _StatusPresentationItem({required this.title, required this.state});
-
-  final String title;
-  final _StatusIndicatorState state;
-}
-
-class _StatusStrip extends StatelessWidget {
-  const _StatusStrip({
-    required this.textGrey,
-    required this.items,
-    this.crossAxisCount = 3,
-    this.showTitle = true,
-  });
-
-  final Color textGrey;
-  final List<_StatusPresentationItem> items;
-  final int crossAxisCount;
-  final bool showTitle;
-
-  Color _toneColor(_IndicatorTone tone) {
-    switch (tone) {
-      case _IndicatorTone.success:
-        return const Color(0xFF68D391);
-      case _IndicatorTone.warning:
-        return const Color(0xFFF6D365);
-      case _IndicatorTone.error:
-        return const Color(0xFFFC8181);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tiles = items
-        .map(
-          (item) => Container(
-            margin: EdgeInsets.only(
-              right: crossAxisCount == 1 || item == items.last ? 0 : 10,
-              bottom: crossAxisCount == 1 && item != items.last ? 10 : 0,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.title,
-                  style: TextStyle(
-                    color: textGrey.withValues(alpha: 0.72),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: _toneColor(item.state.tone),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item.state.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        )
-        .toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (showTitle)
-          Text(
-            'Workspace Status',
-            style: TextStyle(
-              color: textGrey.withValues(alpha: 0.85),
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-            ),
-          ),
-        if (showTitle) const SizedBox(height: 10),
-        if (crossAxisCount == 1)
-          Column(children: tiles)
-        else
-          Row(children: tiles.map((tile) => Expanded(child: tile)).toList()),
-      ],
     );
   }
 }

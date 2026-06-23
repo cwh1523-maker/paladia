@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 
 class LegalDocumentScreen extends StatelessWidget {
   const LegalDocumentScreen({
@@ -14,12 +15,13 @@ class LegalDocumentScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
 
     return Scaffold(
-      backgroundColor: AppTheme.darkCanvas,
-      appBar: AppBar(title: Text(title), foregroundColor: Colors.white),
+      backgroundColor: tokens.canvas,
+      appBar: AppBar(title: Text(title), foregroundColor: tokens.textInverse),
       body: DecoratedBox(
-        decoration: BoxDecoration(gradient: AppTheme.authBackgroundGradient),
+        decoration: BoxDecoration(gradient: tokens.authBackgroundGradient),
         child: SafeArea(
           top: false,
           child: ListView.separated(
@@ -44,12 +46,12 @@ class LegalDocumentScreen extends StatelessWidget {
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryAccent.withValues(alpha: 0.18),
+                          color: tokens.brandSoft.withValues(alpha: 0.18),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.shield_outlined,
-                          color: AppTheme.primaryAccent,
+                          color: tokens.brandSoft,
                         ),
                       ),
                       const SizedBox(height: 16),

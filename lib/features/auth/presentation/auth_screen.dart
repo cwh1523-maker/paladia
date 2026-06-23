@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/forgot_password_screen.dart';
 import 'package:nexus/features/auth/presentation/legal_document_screen.dart';
@@ -182,11 +183,12 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
 
     return Scaffold(
-      backgroundColor: AppTheme.darkCanvas,
+      backgroundColor: tokens.canvas,
       body: DecoratedBox(
-        decoration: BoxDecoration(gradient: AppTheme.authBackgroundGradient),
+        decoration: BoxDecoration(gradient: tokens.authBackgroundGradient),
         child: Stack(
           children: [
             const _AuthBackdrop(),
@@ -574,6 +576,8 @@ class _AuthBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+
     return IgnorePointer(
       child: Stack(
         children: [
@@ -585,7 +589,7 @@ class _AuthBackdrop extends StatelessWidget {
               height: 220,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppTheme.primaryAccent.withValues(alpha: 0.16),
+                color: tokens.brandSoft.withValues(alpha: 0.18),
               ),
             ),
           ),
@@ -597,7 +601,7 @@ class _AuthBackdrop extends StatelessWidget {
               height: 180,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppTheme.secondaryAccent.withValues(alpha: 0.10),
+                color: tokens.source.withValues(alpha: 0.12),
               ),
             ),
           ),
@@ -615,6 +619,7 @@ class _BrandHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
 
     return Column(
       children: [
@@ -626,10 +631,10 @@ class _BrandHeader extends StatelessWidget {
             shape: BoxShape.circle,
             border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.account_tree_rounded,
             size: 38,
-            color: AppTheme.primaryAccent,
+            color: tokens.brandSoft,
           ),
         ),
         const SizedBox(height: 18),

@@ -71,7 +71,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
             icon: const Icon(Icons.filter_list, color: Colors.white),
             color: darkPanel,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(12),
             ),
             onSelected: (value) {
               setState(() {
@@ -228,7 +228,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: darkPanel,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
           boxShadow: [
             BoxShadow(
@@ -253,7 +253,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: darkCanvas,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
                 Icons.account_tree_outlined,
