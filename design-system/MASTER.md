@@ -27,6 +27,8 @@ Target feel:
 - Generated Map / Evidence polish: implemented for review. Generated-map colors now use semantic tokens, Studio magenta is applied as the map/evidence accent, reduced-motion support is scoped to this slice, and evidence hierarchy prioritizes node snippets before connection context.
 - Auth + side drawer theme compliance: implemented for review. Auth entry, reset, and legal screens now read outer surfaces from theme tokens; side drawer uses a wider dark workspace structure, a Claude-inspired bottom account/settings bar, and Settings as a full page instead of a drawer/dropdown scaffold. Logout now belongs at the bottom of Settings instead of the drawer.
 - Profile screen redesign: implemented for review. Profile editing is now a focused full-page edit flow with a gradient header, display name editing, device image selection backed by Supabase Storage, and no provider/source/debug copy on the edit page. Account provider/source/created details remain available in Settings / Account.
+- Celebratory modal system: implemented for review as a restrained major-win sheet for PDF import and node-map generation only.
+- Icon asset integration: in progress. Curated coolicons SVG assets are registered for Settings and My Notes first; app-wide replacement should wait until those screens are reviewed.
 - Full screen migration to tokens: in progress; migrate screens during their ranked polish slices instead of doing a broad rewrite.
 
 ## UI/UX Skill Usage
@@ -570,10 +572,10 @@ Graph accessibility:
    Brought the secondary account edit screen into the system, removed implementation-detail copy, added device image avatar upload through Supabase Storage, and kept account/provider metadata in Settings.
 
 8. Celebratory modal system.
-   Use for PDF imported, map generated, and other major wins only.
+   Implemented for review. Use for PDF imported, map generated, and other major wins only; minor actions should keep compact feedback.
 
 9. Icon asset integration.
-   Curate selected coolicons/custom SVGs into clean repo assets after visual targets are approved.
+   In progress. Curated selected coolicons SVGs into clean repo assets and applied them to Settings and My Notes first before broader replacements.
 
 10. Advanced interaction polish.
    Add draggable/long-press note behavior, richer loaders, avatar picker, and other optional components after the core demo path is stable.

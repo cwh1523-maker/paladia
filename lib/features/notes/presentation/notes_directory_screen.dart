@@ -6,6 +6,7 @@ import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
+import 'package:nexus/shared/widgets/nexus_icon.dart';
 
 class NotesDirectoryScreen extends StatefulWidget {
   const NotesDirectoryScreen({super.key});
@@ -64,11 +65,21 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         centerTitle: false,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
+            icon: const NexusIcon(
+              NexusIcons.refresh,
+              color: Colors.white,
+              size: 23,
+              semanticLabel: 'Refresh notes',
+            ),
             onPressed: _reloadNotes,
           ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.filter_list, color: Colors.white),
+            icon: const NexusIcon(
+              NexusIcons.filter,
+              color: Colors.white,
+              size: 23,
+              semanticLabel: 'Sort notes',
+            ),
             color: darkPanel,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -166,7 +177,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         onPressed: () {
           _openEditor();
         },
-        child: const Icon(Icons.add, color: darkCanvas),
+        child: const NexusIcon(NexusIcons.addPlus, color: darkCanvas, size: 23),
       ),
     );
   }
@@ -255,10 +266,10 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                 color: darkCanvas,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(
-                Icons.account_tree_outlined,
+              child: NexusIcon(
+                NexusIcons.note,
                 color: note.isPinned ? primaryPurple : textGrey,
-                size: 24,
+                size: 23,
               ),
             ),
             const SizedBox(width: 16),

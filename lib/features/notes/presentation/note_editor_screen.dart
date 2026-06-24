@@ -18,6 +18,8 @@ import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
 import 'package:nexus/features/notes/presentation/widgets/source_reader_screen.dart';
+import 'package:nexus/shared/widgets/nexus_icon.dart';
+import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
 
 enum _NoteWorkspaceTab { sources, notes, studio }
 
@@ -449,7 +451,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     setState(() {
       _pendingBackgroundImportedPdf = null;
     });
-    _applyImportedPdfToWorkspace(imported, action: action);
+    await _applyImportedPdfToWorkspace(imported, action: action);
   }
 
   void _reloadNoteOutputs() {
@@ -554,6 +556,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     required String text,
     required bool replace,
     required String successMessage,
+    bool showFeedback = true,
   }) {
     final trimmedText = text.trim();
     if (trimmedText.isEmpty) {
@@ -585,13 +588,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _applySystemTitle(_titleFromPdfName(activeImportedPdf.fileName));
     }
 
-    _showMessage(successMessage);
+    if (showFeedback) {
+      _showMessage(successMessage);
+    }
   }
 
-  void _applyImportedPdfToWorkspace(
+  Future<void> _applyImportedPdfToWorkspace(
     NotePdfImportResult imported, {
     required _ImportedPdfAction action,
-  }) {
+  }) async {
     final shouldAdoptTitle = _shouldAutoAdoptPdfTitle(imported.fileName);
     _dismissWorkspaceNotice();
 
@@ -620,15 +625,36 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     switch (action) {
       case _ImportedPdfAction.sourceOnly:
-        _showMessage(
-          'PDF linked in Sources. Move selected content into Notes when you are ready.',
+        final openReader = await showNexusSuccessSheet(
+          context: context,
+          title: 'PDF source ready',
+          message:
+              '${imported.fileName} is linked in Sources. Review the reader when you are ready to move useful sections into Notes.',
+          accent: softGold,
+          iconAsset: NexusIcons.fileDocument,
+          primaryLabel: 'Open reader',
+          secondaryLabel: 'Stay here',
         );
+        if (!mounted) return;
+        if (openReader == true) {
+          await _openSourceReader();
+        }
         break;
       case _ImportedPdfAction.replace:
         _syncImportedPdfIntoNote(
           text: imported.extractedText,
           replace: true,
           successMessage: 'Full PDF extract moved into the note draft.',
+          showFeedback: false,
+        );
+        await showNexusSuccessSheet(
+          context: context,
+          title: 'PDF moved into Notes',
+          message:
+              '${imported.fileName} replaced the note draft. Review the text before saving this workspace.',
+          accent: noteLavender,
+          iconAsset: NexusIcons.note,
+          primaryLabel: 'Continue',
         );
         break;
       case _ImportedPdfAction.append:
@@ -636,6 +662,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           text: imported.extractedText,
           replace: false,
           successMessage: 'Full PDF extract appended to the note draft.',
+          showFeedback: false,
+        );
+        await showNexusSuccessSheet(
+          context: context,
+          title: 'PDF appended to Notes',
+          message:
+              '${imported.fileName} was added below the existing note content. Review the text before saving this workspace.',
+          accent: noteLavender,
+          iconAsset: NexusIcons.note,
+          primaryLabel: 'Continue',
         );
         break;
     }
@@ -1140,11 +1176,23 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       if (!mounted) return;
       _dismissWorkspaceNotice();
       _reloadNoteOutputs();
-      _showMessage('Node map generated for this workspace.');
       setState(() {
         _currentTab = _NoteWorkspaceTab.studio;
       });
-      await _openGeneratedMap(createdMap);
+      final openMap = await showNexusSuccessSheet(
+        context: context,
+        title: 'Node map generated',
+        message:
+            '${createdMap.title} is saved to this workspace. Open it now to review the generated concepts and evidence.',
+        accent: accentMagenta,
+        iconAsset: NexusIcons.star,
+        primaryLabel: 'Open map',
+        secondaryLabel: 'Stay in Studio',
+      );
+      if (!mounted) return;
+      if (openMap != false) {
+        await _openGeneratedMap(createdMap);
+      }
     } on AppException catch (error) {
       if (!mounted) return;
       _showMessage(error.message);
@@ -1597,7 +1645,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     if (!mounted || action == null) return;
 
-    _applyImportedPdfToWorkspace(imported, action: action);
+    await _applyImportedPdfToWorkspace(imported, action: action);
   }
 
   Future<void> _confirmDeleteNote() async {

@@ -5,6 +5,7 @@ import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:nexus/features/profile/presentation/profile_screen.dart';
 import 'package:nexus/features/settings/data/workspace_status_repository.dart';
+import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -172,10 +173,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 color: tokens.source.withValues(alpha: 0.16),
                                 shape: BoxShape.circle,
                               ),
-                              child: Icon(
-                                Icons.storage_rounded,
-                                color: tokens.source,
-                                size: 23,
+                              child: Center(
+                                child: NexusIcon(
+                                  NexusIcons.data,
+                                  color: tokens.source,
+                                  size: 23,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 14),
@@ -471,7 +474,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.alternate_email_rounded,
+                              iconAsset: NexusIcons.mail,
                               iconColor: tokens.brandAccent,
                               title: 'Email',
                               subtitle: email,
@@ -479,7 +482,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.verified_user_outlined,
+                              iconAsset: NexusIcons.shieldCheck,
                               iconColor: tokens.success,
                               title: 'Auth provider',
                               subtitle: provider,
@@ -487,7 +490,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.storage_outlined,
+                              iconAsset: NexusIcons.data,
                               iconColor: tokens.brandAccent,
                               title: 'Profile source',
                               subtitle: 'Supabase profile row',
@@ -496,7 +499,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             if (profile != null)
                               _SettingsRow(
                                 tokens: tokens,
-                                icon: Icons.calendar_today_outlined,
+                                iconAsset: NexusIcons.calendar,
                                 iconColor: tokens.textMuted,
                                 title: 'Created',
                                 subtitle: _formatDateTime(profile.createdAt),
@@ -511,7 +514,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.brightness_6_outlined,
+                              iconAsset: NexusIcons.palette,
                               iconColor: tokens.source,
                               title: 'Appearance / Theme',
                               subtitle:
@@ -522,7 +525,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.notifications_none_rounded,
+                              iconAsset: NexusIcons.bellNotification,
                               iconColor: tokens.brandAccent,
                               title: 'Notifications',
                               subtitle: 'Study reminders and workspace updates',
@@ -530,7 +533,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.vibration_rounded,
+                              iconAsset: NexusIcons.mobileButton,
                               iconColor: tokens.warning,
                               title: 'Haptics',
                               subtitle:
@@ -546,7 +549,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.storage_rounded,
+                              iconAsset: NexusIcons.data,
                               iconColor: tokens.source,
                               title: 'Data & Storage',
                               subtitle:
@@ -555,7 +558,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.shield_outlined,
+                              iconAsset: NexusIcons.lock,
                               iconColor: tokens.success,
                               title: 'Privacy',
                               subtitle:
@@ -564,7 +567,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.auto_awesome_outlined,
+                              iconAsset: NexusIcons.star,
                               iconColor: tokens.studio,
                               title: 'AI / Generation',
                               subtitle:
@@ -581,7 +584,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           children: [
                             _SettingsRow(
                               tokens: tokens,
-                              icon: Icons.info_outline_rounded,
+                              iconAsset: NexusIcons.info,
                               iconColor: tokens.brandAccent,
                               title: 'About Nexus',
                               subtitle:
@@ -935,10 +938,12 @@ class _SettingsLogoutTile extends StatelessWidget {
                     color: tokens.danger.withValues(alpha: 0.13),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    Icons.logout_rounded,
-                    color: tokens.danger,
-                    size: 22,
+                  child: Center(
+                    child: NexusIcon(
+                      NexusIcons.logOut,
+                      color: tokens.danger,
+                      size: 22,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -984,17 +989,19 @@ class _SettingsLogoutTile extends StatelessWidget {
 class _SettingsRow extends StatelessWidget {
   const _SettingsRow({
     required this.tokens,
-    required this.icon,
     required this.iconColor,
     required this.title,
     required this.subtitle,
+    this.icon,
+    this.iconAsset,
     this.onTap,
     this.trailingLabel,
     this.showChevron = true,
-  });
+  }) : assert(icon != null || iconAsset != null);
 
   final AppThemeTokens tokens;
-  final IconData icon;
+  final IconData? icon;
+  final String? iconAsset;
   final Color iconColor;
   final String title;
   final String subtitle;
@@ -1015,7 +1022,11 @@ class _SettingsRow extends StatelessWidget {
               color: iconColor.withValues(alpha: 0.18),
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: iconColor, size: 22),
+            child: Center(
+              child: iconAsset == null
+                  ? Icon(icon, color: iconColor, size: 22)
+                  : NexusIcon(iconAsset!, color: iconColor, size: 22),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
