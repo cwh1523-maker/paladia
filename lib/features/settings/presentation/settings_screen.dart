@@ -413,6 +413,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     try {
       await Supabase.instance.client.auth.signOut();
+      if (!mounted) return;
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).popUntil((route) => route.isFirst);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

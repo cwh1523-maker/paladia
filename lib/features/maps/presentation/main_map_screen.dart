@@ -20,6 +20,7 @@ import 'package:nexus/features/settings/presentation/settings_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
+import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MainMapScreen extends StatefulWidget {
@@ -38,7 +39,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   static const double _mainFitPadding = 44;
   static const double _mainMinReadableScale = 0.68;
   static const double _mainTopPanelReserve = 150;
-  static const double _mainBottomPanelReserve = 148;
+  static const double _mainBottomPanelReserve = 56;
 
   final _mapsRepository = const MapsRepository();
   final _profileRepository = const ProfileRepository();
@@ -185,6 +186,13 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
+  Future<void> _closeDrawerThen(Future<void> Function() action) async {
+    Navigator.pop(context);
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
+    await action();
+  }
+
   Widget _buildWorkspaceDrawer() {
     final tokens = AppThemeTokens.dark;
     final drawerWidth = math.min(
@@ -206,7 +214,52 @@ class _MainMapScreenState extends State<MainMapScreen>
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [_buildDrawerBrandHeader(tokens)],
+                  children: [
+                    _buildDrawerBrandHeader(tokens),
+                    const SizedBox(height: 30),
+                    _buildDrawerPrimaryAction(
+                      tokens: tokens,
+                      icon: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: tokens.source.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Center(
+                          child: NexusIcon(
+                            NexusIcons.addPlus,
+                            color: tokens.source,
+                            size: 18,
+                            semanticLabel: 'New note',
+                          ),
+                        ),
+                      ),
+                      label: 'New Note',
+                      isAccent: true,
+                      onTap: () => _closeDrawerThen(_openNewNote),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildDrawerPrimaryAction(
+                      tokens: tokens,
+                      icon: NexusIcon(
+                        NexusIcons.notebook,
+                        color: tokens.textSecondary,
+                        size: 21,
+                        semanticLabel: 'Notes',
+                      ),
+                      label: 'Notes',
+                      onTap: () => _closeDrawerThen(_openNotesWorkspace),
+                    ),
+                    const SizedBox(height: 30),
+                    _buildDrawerSectionLabel(tokens, 'Pinned Maps'),
+                    const SizedBox(height: 10),
+                    _buildDrawerPinnedMaps(tokens),
+                    const SizedBox(height: 26),
+                    _buildDrawerSectionLabel(tokens, 'Recent Maps'),
+                    const SizedBox(height: 10),
+                    _buildDrawerRecentMaps(tokens),
+                  ],
                 ),
               ),
             ),
@@ -276,6 +329,243 @@ class _MainMapScreenState extends State<MainMapScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDrawerPrimaryAction({
+    required AppThemeTokens tokens,
+    required Widget icon,
+    required String label,
+    required VoidCallback onTap,
+    bool isAccent = false,
+  }) {
+    final tone = isAccent ? tokens.source : tokens.textSecondary;
+    final labelColor = isAccent
+        ? tokens.source.withValues(alpha: 0.92)
+        : tokens.textSecondary.withValues(alpha: 0.88);
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          splashColor: tone.withValues(alpha: 0.1),
+          highlightColor: tone.withValues(alpha: 0.06),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            child: Row(
+              children: [
+                SizedBox(width: 32, height: 32, child: Center(child: icon)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: labelColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawerSectionLabel(AppThemeTokens tokens, String label) {
+    return Text(
+      label,
+      style: TextStyle(
+        color: tokens.textMuted.withValues(alpha: 0.78),
+        fontSize: 12,
+        fontWeight: FontWeight.w800,
+        height: 1.2,
+        letterSpacing: 0.4,
+      ),
+    );
+  }
+
+  Widget _buildDrawerPinnedMaps(AppThemeTokens tokens) {
+    return FutureBuilder<List<MapModel>>(
+      future: _mapsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return _buildDrawerQuietLine(tokens, 'Loading pinned maps...');
+        }
+        if (snapshot.hasError) {
+          return _buildDrawerQuietLine(tokens, 'Could not load pinned maps.');
+        }
+
+        final pinnedMaps = (snapshot.data ?? const <MapModel>[])
+            .where((map) => map.isPinned)
+            .toList();
+        if (pinnedMaps.isEmpty) {
+          return _buildDrawerQuietLine(tokens, 'No pinned maps');
+        }
+
+        return Column(
+          children: [
+            for (final map in pinnedMaps.take(6))
+              _buildDrawerMapRow(tokens: tokens, map: map, isPinned: true),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDrawerRecentMaps(AppThemeTokens tokens) {
+    return FutureBuilder<List<MapModel>>(
+      future: _mapsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return _buildDrawerQuietLine(tokens, 'Loading recent maps...');
+        }
+        if (snapshot.hasError) {
+          return _buildDrawerQuietLine(tokens, 'Could not load recent maps.');
+        }
+
+        final recentMaps = (snapshot.data ?? const <MapModel>[])
+            .where((map) => !map.isPinned)
+            .toList();
+        if (recentMaps.isEmpty) {
+          return _buildDrawerQuietLine(tokens, 'No recent maps');
+        }
+
+        return Column(
+          children: [
+            for (final map in recentMaps.take(5))
+              _buildDrawerMapRow(tokens: tokens, map: map, isPinned: false),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDrawerQuietLine(AppThemeTokens tokens, String message) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+      child: Text(
+        message,
+        style: TextStyle(
+          color: tokens.textMuted.withValues(alpha: 0.72),
+          fontSize: 13,
+          height: 1.35,
+          letterSpacing: 0,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawerMapRow({
+    required AppThemeTokens tokens,
+    required MapModel map,
+    required bool isPinned,
+  }) {
+    final title = map.title.trim().isEmpty ? 'Generated Node Map' : map.title;
+    final timeLabel = _relativeTime(map.updatedAt);
+
+    return Semantics(
+      button: true,
+      label: 'Open ${isPinned ? 'pinned' : 'recent'} map $title',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          splashColor: tokens.brandAccent.withValues(alpha: 0.09),
+          highlightColor: tokens.brandAccent.withValues(alpha: 0.05),
+          onTap: () => _closeDrawerThen(() => _openMap(map)),
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            _confirmDeleteMap(map);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: Center(
+                    child: Icon(
+                      Icons.account_tree_rounded,
+                      color: isPinned
+                          ? tokens.brandAccent
+                          : tokens.textSecondary.withValues(alpha: 0.7),
+                      size: 21,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textPrimary.withValues(alpha: 0.9),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        timeLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textMuted.withValues(alpha: 0.72),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          height: 1.2,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  button: true,
+                  label: isPinned ? 'Unpin map' : 'Pin map',
+                  child: IconButton(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 36,
+                      height: 36,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    tooltip: isPinned ? 'Unpin map' : 'Pin map',
+                    onPressed: () => _togglePin(map),
+                    icon: NexusIcon(
+                      NexusIcons.star,
+                      color: isPinned
+                          ? tokens.source
+                          : tokens.textMuted.withValues(alpha: 0.55),
+                      size: 18,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1060,104 +1350,6 @@ class _MainMapScreenState extends State<MainMapScreen>
                 ),
               ),
             ),
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              bottom: 32,
-              left: 24,
-              right: 24,
-              child: Container(
-                height: 64,
-                decoration: BoxDecoration(
-                  color: darkPanel,
-                  borderRadius: BorderRadius.circular(32),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                  border: Border.all(color: Colors.white12),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    IconButton(
-                      style: _workspaceIconButtonStyle(
-                        active: _isDashboardOpen,
-                      ),
-                      icon: Icon(
-                        Icons.view_agenda_rounded,
-                        color: _isDashboardOpen ? primaryPurple : textGrey,
-                      ),
-                      onPressed: _toggleDashboard,
-                      tooltip: 'Toggle Dashboard',
-                    ),
-                    Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(24),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(24),
-                        splashColor: darkCanvas.withValues(alpha: 0.08),
-                        highlightColor: darkCanvas.withValues(alpha: 0.06),
-                        onTap: () {
-                          _openNewNote();
-                        },
-                        child: AnimatedScale(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          scale: _isDashboardOpen ? 0.97 : 1,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 24,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: primaryPurple,
-                              borderRadius: BorderRadius.circular(24),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: primaryPurple.withValues(alpha: 0.18),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.edit_note_rounded,
-                                  color: darkCanvas,
-                                  size: 20,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'New Note',
-                                  style: TextStyle(
-                                    color: darkCanvas,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      style: _workspaceIconButtonStyle(),
-                      icon: const Icon(
-                        Icons.folder_copy_outlined,
-                        color: textGrey,
-                      ),
-                      onPressed: _openNotesWorkspace,
-                      tooltip: 'Open Notes Directory',
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
         ),
       ),
@@ -1169,6 +1361,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     Color primaryPurple,
     Color textGrey,
   ) {
+    final bottomPadding = MediaQuery.paddingOf(context).bottom + 24;
     final overlayHeight = math.min(
       440.0,
       MediaQuery.sizeOf(context).height * 0.48,
@@ -1187,7 +1380,7 @@ class _MainMapScreenState extends State<MainMapScreen>
           filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
           child: Container(
             color: darkPanel.withValues(alpha: 0.85),
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 92),
+            padding: EdgeInsets.fromLTRB(24, 16, 24, bottomPadding),
             child: FutureBuilder<List<MapModel>>(
               future: _mapsFuture,
               builder: (context, snapshot) {

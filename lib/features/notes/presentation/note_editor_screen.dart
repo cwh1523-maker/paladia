@@ -2509,7 +2509,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 iconTint: accentMagenta,
                 title: 'Node Map',
                 subtitle:
-                    'Turn the saved note into a visual map after you refine the source material in Notes.',
+                    'Turn the saved note into a source-backed visual map with node and connection evidence ready for inspection.',
                 statusLabel: !_hasSavedWorkspace
                     ? 'Save note first'
                     : _isContentEmpty
@@ -2524,7 +2524,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     !_hasSavedWorkspace || _isGeneratingMap || _isContentEmpty
                     ? null
                     : _generateNodeMap,
-                secondaryActionLabel: latestMap == null ? null : 'Open latest',
+                secondaryActionLabel: latestMap == null
+                    ? null
+                    : 'Open evidence map',
                 onSecondaryAction: latestMap == null
                     ? null
                     : () => _openGeneratedMap(latestMap),
@@ -2607,7 +2609,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   iconTint: primaryPurple,
                   title: 'No outputs saved yet',
                   subtitle:
-                      'Generate the first node map here so the source-to-output flow is grounded on this note.',
+                      'Generate the first evidence-backed node map so the source-to-output flow is grounded on this note.',
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton(
@@ -2624,7 +2626,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: _OutputCard(
                             title: map.title,
-                            subtitle: _formatDate(map.updatedAt),
+                            subtitle:
+                                '${_formatDate(map.updatedAt)} - Evidence-ready',
                             tag: map.isPinned ? 'Pinned map' : 'Node map',
                             icon: Icons.account_tree_outlined,
                             accent: accentMagenta,
