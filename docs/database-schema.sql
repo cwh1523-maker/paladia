@@ -22,6 +22,7 @@ revoke all on schema private from authenticated;
 create or replace function private.set_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.updated_at = timezone('utc'::text, now());
@@ -162,6 +163,50 @@ create table if not exists public.map_edges (
 alter table public.map_edges
   add column if not exists metadata jsonb not null default '{}'::jsonb;
 
+create table if not exists public.quizzes (
+  id uuid primary key default extensions.gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  source_note_id uuid references public.notes(id) on delete cascade,
+  title text not null,
+  source_mode text not null default 'note',
+  source_summary text,
+  source_warning text,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now())
+);
+
+create table if not exists public.quiz_questions (
+  id uuid primary key default extensions.gen_random_uuid(),
+  quiz_id uuid not null references public.quizzes(id) on delete cascade,
+  position integer not null,
+  question_type text not null,
+  prompt text not null,
+  difficulty text not null default 'university_revision',
+  correct_option_key text not null,
+  explanation text not null,
+  source_snippet text,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint quiz_questions_position_positive check (position > 0),
+  constraint quiz_questions_type_check check (
+    question_type in ('multiple_choice', 'true_false')
+  )
+);
+
+create table if not exists public.quiz_question_options (
+  id uuid primary key default extensions.gen_random_uuid(),
+  question_id uuid not null references public.quiz_questions(id) on delete cascade,
+  position integer not null,
+  option_key text not null,
+  text text not null,
+  is_correct boolean not null default false,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint quiz_question_options_position_positive check (position > 0),
+  constraint quiz_question_options_key_not_blank check (btrim(option_key) <> '')
+);
+
 -- Helpful indexes for ownership filtering and map loading.
 create index if not exists profiles_email_idx on public.profiles(email);
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
@@ -174,6 +219,12 @@ create index if not exists map_nodes_map_idx on public.map_nodes(map_id);
 create index if not exists map_edges_map_idx on public.map_edges(map_id);
 create index if not exists map_edges_source_idx on public.map_edges(source_node_id);
 create index if not exists map_edges_target_idx on public.map_edges(target_node_id);
+create index if not exists quizzes_owner_updated_idx on public.quizzes(owner_id, updated_at desc);
+create index if not exists quizzes_source_note_idx on public.quizzes(source_note_id);
+create index if not exists quiz_questions_quiz_position_idx
+  on public.quiz_questions(quiz_id, position);
+create index if not exists quiz_question_options_question_position_idx
+  on public.quiz_question_options(question_id, position);
 
 -- Keep updated_at current.
 drop trigger if exists set_profiles_updated_at on public.profiles;
@@ -201,6 +252,21 @@ create trigger set_map_edges_updated_at
 before update on public.map_edges
 for each row execute function private.set_updated_at();
 
+drop trigger if exists set_quizzes_updated_at on public.quizzes;
+create trigger set_quizzes_updated_at
+before update on public.quizzes
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_quiz_questions_updated_at on public.quiz_questions;
+create trigger set_quiz_questions_updated_at
+before update on public.quiz_questions
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_quiz_question_options_updated_at on public.quiz_question_options;
+create trigger set_quiz_question_options_updated_at
+before update on public.quiz_question_options
+for each row execute function private.set_updated_at();
+
 -- Data API access. RLS policies below still decide which rows are visible.
 grant usage on schema public to authenticated;
 
@@ -214,12 +280,18 @@ revoke all on public.notes from anon, authenticated;
 revoke all on public.maps from anon, authenticated;
 revoke all on public.map_nodes from anon, authenticated;
 revoke all on public.map_edges from anon, authenticated;
+revoke all on public.quizzes from anon, authenticated;
+revoke all on public.quiz_questions from anon, authenticated;
+revoke all on public.quiz_question_options from anon, authenticated;
 
 grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.notes to authenticated;
 grant select, insert, update, delete on public.maps to authenticated;
 grant select, insert, update, delete on public.map_nodes to authenticated;
 grant select, insert, update, delete on public.map_edges to authenticated;
+grant select, insert, update, delete on public.quizzes to authenticated;
+grant select, insert, update, delete on public.quiz_questions to authenticated;
+grant select, insert, update, delete on public.quiz_question_options to authenticated;
 
 -- Row Level Security.
 alter table public.profiles enable row level security;
@@ -227,6 +299,9 @@ alter table public.notes enable row level security;
 alter table public.maps enable row level security;
 alter table public.map_nodes enable row level security;
 alter table public.map_edges enable row level security;
+alter table public.quizzes enable row level security;
+alter table public.quiz_questions enable row level security;
+alter table public.quiz_question_options enable row level security;
 
 -- Profiles policies.
 drop policy if exists "profiles_select_own" on public.profiles;
@@ -460,6 +535,193 @@ using (
     from public.maps
     where maps.id = map_edges.map_id
       and maps.owner_id = (select auth.uid())
+  )
+);
+
+-- Quiz policies.
+drop policy if exists "quizzes_select_own" on public.quizzes;
+create policy "quizzes_select_own"
+on public.quizzes
+for select
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+drop policy if exists "quizzes_insert_own" on public.quizzes;
+create policy "quizzes_insert_own"
+on public.quizzes
+for insert
+to authenticated
+with check (
+  (select auth.uid()) = owner_id
+  and (
+    source_note_id is null
+    or exists (
+      select 1
+      from public.notes
+      where notes.id = source_note_id
+        and notes.owner_id = (select auth.uid())
+    )
+  )
+);
+
+drop policy if exists "quizzes_update_own" on public.quizzes;
+create policy "quizzes_update_own"
+on public.quizzes
+for update
+to authenticated
+using ((select auth.uid()) = owner_id)
+with check (
+  (select auth.uid()) = owner_id
+  and (
+    source_note_id is null
+    or exists (
+      select 1
+      from public.notes
+      where notes.id = source_note_id
+        and notes.owner_id = (select auth.uid())
+    )
+  )
+);
+
+drop policy if exists "quizzes_delete_own" on public.quizzes;
+create policy "quizzes_delete_own"
+on public.quizzes
+for delete
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+-- Quiz question policies.
+drop policy if exists "quiz_questions_select_own" on public.quiz_questions;
+create policy "quiz_questions_select_own"
+on public.quiz_questions
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from public.quizzes
+    where quizzes.id = quiz_questions.quiz_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "quiz_questions_insert_own" on public.quiz_questions;
+create policy "quiz_questions_insert_own"
+on public.quiz_questions
+for insert
+to authenticated
+with check (
+  exists (
+    select 1
+    from public.quizzes
+    where quizzes.id = quiz_questions.quiz_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "quiz_questions_update_own" on public.quiz_questions;
+create policy "quiz_questions_update_own"
+on public.quiz_questions
+for update
+to authenticated
+using (
+  exists (
+    select 1
+    from public.quizzes
+    where quizzes.id = quiz_questions.quiz_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+)
+with check (
+  exists (
+    select 1
+    from public.quizzes
+    where quizzes.id = quiz_questions.quiz_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "quiz_questions_delete_own" on public.quiz_questions;
+create policy "quiz_questions_delete_own"
+on public.quiz_questions
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.quizzes
+    where quizzes.id = quiz_questions.quiz_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+-- Quiz option policies.
+drop policy if exists "quiz_question_options_select_own" on public.quiz_question_options;
+create policy "quiz_question_options_select_own"
+on public.quiz_question_options
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from public.quiz_questions
+    join public.quizzes on quizzes.id = quiz_questions.quiz_id
+    where quiz_questions.id = quiz_question_options.question_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "quiz_question_options_insert_own" on public.quiz_question_options;
+create policy "quiz_question_options_insert_own"
+on public.quiz_question_options
+for insert
+to authenticated
+with check (
+  exists (
+    select 1
+    from public.quiz_questions
+    join public.quizzes on quizzes.id = quiz_questions.quiz_id
+    where quiz_questions.id = quiz_question_options.question_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "quiz_question_options_update_own" on public.quiz_question_options;
+create policy "quiz_question_options_update_own"
+on public.quiz_question_options
+for update
+to authenticated
+using (
+  exists (
+    select 1
+    from public.quiz_questions
+    join public.quizzes on quizzes.id = quiz_questions.quiz_id
+    where quiz_questions.id = quiz_question_options.question_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+)
+with check (
+  exists (
+    select 1
+    from public.quiz_questions
+    join public.quizzes on quizzes.id = quiz_questions.quiz_id
+    where quiz_questions.id = quiz_question_options.question_id
+      and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "quiz_question_options_delete_own" on public.quiz_question_options;
+create policy "quiz_question_options_delete_own"
+on public.quiz_question_options
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.quiz_questions
+    join public.quizzes on quizzes.id = quiz_questions.quiz_id
+    where quiz_questions.id = quiz_question_options.question_id
+      and quizzes.owner_id = (select auth.uid())
   )
 );
 

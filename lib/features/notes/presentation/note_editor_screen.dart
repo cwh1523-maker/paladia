@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
+import 'package:nexus/features/ai/data/ai_quiz_repository.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/features/notes/data/note_quiz_source_resolver.dart';
 import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
 import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
 import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
@@ -18,6 +20,9 @@ import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
 import 'package:nexus/features/notes/presentation/widgets/source_reader_screen.dart';
+import 'package:nexus/features/quiz/data/quiz_model.dart';
+import 'package:nexus/features/quiz/data/quiz_repository.dart';
+import 'package:nexus/features/quiz/presentation/quiz_screen.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
 
@@ -124,7 +129,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   final _notesRepository = const NotesRepository();
   final _mapsRepository = const MapsRepository();
+  final _quizRepository = const QuizRepository();
   final _aiMapRepository = const AiMapRepository();
+  final _aiQuizRepository = const AiQuizRepository();
+  final _quizSourceResolver = const NoteQuizSourceResolver();
   final _translationService = NoteTranslationService();
   final _pdfExportService = const NotePdfExportService();
   final _pdfImportService = const NotePdfImportService();
@@ -136,6 +144,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   NoteModel? _currentNote;
   Future<List<MapModel>>? _noteMapsFuture;
+  Future<List<QuizModel>>? _noteQuizzesFuture;
   String _savedTitle = '';
   String _savedContent = '';
   String? _savedCategory;
@@ -151,6 +160,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   int _sourceReaderLoadToken = 0;
   bool _isSaving = false;
   bool _isGeneratingMap = false;
+  bool _isGeneratingQuiz = false;
   bool _isDeletingNote = false;
   bool _isTranslating = false;
   bool _isExportingPdf = false;
@@ -173,6 +183,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   bool get _isAnyBlockingAction {
     return _isSaving ||
         _isGeneratingMap ||
+        _isGeneratingQuiz ||
         _isDeletingNote ||
         _isTranslating ||
         _isExportingPdf ||
@@ -302,6 +313,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _autoImportedPdfTitle = _savedTitle;
       }
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
+      _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(note.id);
       unawaited(_hydrateStoredReaderCache());
     }
 
@@ -459,6 +471,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     if (note == null) return;
     setState(() {
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
+      _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(note.id);
     });
   }
 
@@ -998,6 +1011,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _reloadNoteOutputs();
   }
 
+  Future<void> _openQuiz(QuizModel quiz) async {
+    await Navigator.push(context, _buildWorkspaceRoute(QuizScreen(quiz: quiz)));
+    if (!mounted) return;
+    _reloadNoteOutputs();
+  }
+
   Future<bool> _saveNote({bool showFeedback = true}) async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
@@ -1096,6 +1115,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _draftPdfSource = _savedPdfSource;
         _latestImportedPdfPageCount = _savedPdfSource?.pageCount;
         _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
+        _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(savedNote.id);
       });
 
       if (uploadedPdfSource != null && importedPdfForCache != null) {
@@ -1206,6 +1226,121 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       if (mounted) {
         setState(() {
           _isGeneratingMap = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _generateQuiz() async {
+    if (_isGeneratingQuiz) {
+      _showMessage('Quiz generation already in progress.');
+      return;
+    }
+
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      _showMessage('Add a note title before generating a quiz.');
+      return;
+    }
+
+    final saved = await _saveNote(showFeedback: false);
+    if (!saved) return;
+
+    final note = _currentNote;
+    if (note == null) return;
+
+    setState(() {
+      _isGeneratingQuiz = true;
+    });
+
+    try {
+      final sourceMaterial = await _runWithBusyOverlay<NoteQuizSourceMaterial>(
+        title: 'Preparing Quiz Source',
+        initialMessage:
+            'Checking the saved note and PDF source before quiz generation.',
+        action: (updateMessage) {
+          return _quizSourceResolver.resolve(
+            note: note,
+            activeImport: _activeImportedPdf,
+            onProgress: updateMessage,
+          );
+        },
+      );
+
+      if (!sourceMaterial.hasUsableSource) {
+        throw const AppException(
+          'Add a PDF source or write note content before generating a quiz.',
+        );
+      }
+
+      final generated = await _aiQuizRepository.generateQuizFromNote(
+        note: note,
+        pdfSourceText: sourceMaterial.pdfSourceText,
+      );
+      final createdQuiz = await _quizRepository.createGeneratedQuizFromNote(
+        noteId: note.id,
+        quiz: generated,
+      );
+      if (!mounted) return;
+      _dismissWorkspaceNotice();
+      _reloadNoteOutputs();
+      setState(() {
+        _currentTab = _NoteWorkspaceTab.studio;
+      });
+      final openQuiz = await showNexusSuccessSheet(
+        context: context,
+        title: 'Quiz generated',
+        message:
+            '${createdQuiz.title} is saved to this workspace. Open it now to answer questions and review source-backed explanations.',
+        accent: accentMagenta,
+        iconAsset: NexusIcons.star,
+        primaryLabel: 'Open quiz',
+        secondaryLabel: 'Stay in Studio',
+      );
+      if (!mounted) return;
+      if (openQuiz != false) {
+        await _openQuiz(createdQuiz);
+      }
+    } on _BusyOverlayCancelled {
+      if (!mounted) return;
+      _showMessage('Quiz source preparation was cancelled.');
+    } on AppException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.quiz_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Quiz generation paused',
+          message: error.message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateQuiz());
+          },
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      const message = 'Failed to generate AI quiz.';
+      _showMessage(message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.quiz_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Quiz generation paused',
+          message: message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateQuiz());
+          },
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGeneratingQuiz = false;
         });
       }
     }
@@ -2450,195 +2585,252 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return FutureBuilder<List<MapModel>>(
       key: const ValueKey<String>('studio'),
       future: _noteMapsFuture,
-      builder: (context, snapshot) {
-        final savedMaps = snapshot.data ?? const <MapModel>[];
-        final latestMap = savedMaps.isEmpty ? null : savedMaps.first;
+      builder: (context, mapSnapshot) {
+        return FutureBuilder<List<QuizModel>>(
+          future: _noteQuizzesFuture,
+          builder: (context, quizSnapshot) {
+            final savedMaps = mapSnapshot.data ?? const <MapModel>[];
+            final savedQuizzes = quizSnapshot.data ?? const <QuizModel>[];
+            final latestMap = savedMaps.isEmpty ? null : savedMaps.first;
+            final latestQuiz = savedQuizzes.isEmpty ? null : savedQuizzes.first;
+            final isLoadingOutputs =
+                mapSnapshot.connectionState == ConnectionState.waiting ||
+                quizSnapshot.connectionState == ConnectionState.waiting;
+            final hasOutputError =
+                mapSnapshot.hasError || quizSnapshot.hasError;
+            final hasSavedOutputs =
+                savedMaps.isNotEmpty || savedQuizzes.isNotEmpty;
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_hasImportedPdfSource) ...[
-                _buildSectionLabel('Active Source'),
-                _InfoCard(
-                  icon: Icons.picture_as_pdf_outlined,
-                  iconTint: softGold,
-                  title: _activePdfSourceLabel!,
-                  subtitle:
-                      'Studio generation will use the latest saved note text derived from this imported PDF source.',
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      const NoteMetaChip(label: 'PDF source'),
-                      if (_latestImportedPdfPageCount != null)
-                        NoteMetaChip(
-                          label: '${_latestImportedPdfPageCount!} pages',
-                        ),
-                      NoteMetaChip(
-                        label: _hasUnsavedChanges
-                            ? 'Save before generate'
-                            : 'Ready for generate',
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_hasImportedPdfSource) ...[
+                    _buildSectionLabel('Active Source'),
+                    _InfoCard(
+                      icon: Icons.picture_as_pdf_outlined,
+                      iconTint: softGold,
+                      title: _activePdfSourceLabel!,
+                      subtitle:
+                          'Quiz can use the stored PDF text directly. Node Map still uses the refined note text.',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          const NoteMetaChip(label: 'PDF source'),
+                          if (_latestImportedPdfPageCount != null)
+                            NoteMetaChip(
+                              label: '${_latestImportedPdfPageCount!} pages',
+                            ),
+                          NoteMetaChip(
+                            label: _hasUnsavedChanges
+                                ? 'Save before generate'
+                                : 'Ready for generate',
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-              ],
-              if (_hasImportedPdfSource && _isContentEmpty) ...[
-                _InfoCard(
-                  icon: Icons.edit_note_rounded,
-                  iconTint: softGold,
-                  title: 'Studio waits for refined note content',
-                  subtitle:
-                      'A linked PDF source is not enough on its own. Move selected pages or excerpts into Notes first, then save before generating.',
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () => _switchTab(_NoteWorkspaceTab.sources),
-                      child: const Text('Open Sources'),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-              ],
-              _buildSectionLabel('Generate'),
-              _StudioActionCard(
-                icon: Icons.account_tree_rounded,
-                iconTint: accentMagenta,
-                title: 'Node Map',
-                subtitle:
-                    'Turn the saved note into a source-backed visual map with node and connection evidence ready for inspection.',
-                statusLabel: !_hasSavedWorkspace
-                    ? 'Save note first'
-                    : _isContentEmpty
-                    ? 'Add note content first'
-                    : (latestMap == null
-                          ? 'Ready to generate'
-                          : 'Ready to regenerate'),
-                primaryActionLabel: latestMap == null
-                    ? 'Generate'
-                    : 'Regenerate',
-                onPrimaryAction:
-                    !_hasSavedWorkspace || _isGeneratingMap || _isContentEmpty
-                    ? null
-                    : _generateNodeMap,
-                secondaryActionLabel: latestMap == null
-                    ? null
-                    : 'Open evidence map',
-                onSecondaryAction: latestMap == null
-                    ? null
-                    : () => _openGeneratedMap(latestMap),
-                isBusy: _isGeneratingMap,
-              ),
-              const SizedBox(height: 14),
-              const _StudioActionCard(
-                icon: Icons.quiz_outlined,
-                iconTint: accentMagenta,
-                title: 'Quiz',
-                subtitle:
-                    'Generate a guided question set from the same source once this workflow batch is stable.',
-                statusLabel: 'Planned output',
-              ),
-              const SizedBox(height: 14),
-              const _StudioActionCard(
-                icon: Icons.style_outlined,
-                iconTint: textGrey,
-                title: 'Flashcards',
-                subtitle:
-                    'Create compact revision cards later without changing the source or note structure.',
-                statusLabel: 'Planned output',
-              ),
-              const SizedBox(height: 22),
-              _buildSectionLabel('Saved Outputs'),
-              if (!_hasSavedWorkspace)
-                _InfoCard(
-                  icon: Icons.lock_outline_rounded,
-                  iconTint: Colors.white,
-                  title: 'Studio unlocks after first save',
-                  subtitle:
-                      'Save the note once so outputs can stay linked to a stable workspace record.',
-                  child: const SizedBox.shrink(),
-                )
-              else if (snapshot.connectionState == ConnectionState.waiting)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: darkPanel,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: const Column(
-                    children: [
-                      SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: primaryPurple,
+                    const SizedBox(height: 18),
+                  ],
+                  if (_hasImportedPdfSource && _isContentEmpty) ...[
+                    _InfoCard(
+                      icon: Icons.edit_note_rounded,
+                      iconTint: softGold,
+                      title: 'Node Map waits for refined note content',
+                      subtitle:
+                          'Quiz can use the saved PDF source. Move selected pages or excerpts into Notes when you want maps and quizzes to follow your refined focus.',
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () =>
+                              _switchTab(_NoteWorkspaceTab.sources),
+                          child: const Text('Open Sources'),
                         ),
                       ),
-                      SizedBox(height: 14),
-                      Text(
-                        'Loading saved outputs...',
-                        style: TextStyle(color: textGrey, fontSize: 13),
+                    ),
+                    const SizedBox(height: 18),
+                  ],
+                  _buildSectionLabel('Generate'),
+                  _StudioActionCard(
+                    icon: Icons.account_tree_rounded,
+                    iconTint: accentMagenta,
+                    title: 'Node Map',
+                    subtitle:
+                        'Turn the saved note into a source-backed visual map with node and connection evidence ready for inspection.',
+                    statusLabel: !_hasSavedWorkspace
+                        ? 'Save note first'
+                        : _isContentEmpty
+                        ? 'Add note content first'
+                        : (latestMap == null
+                              ? 'Ready to generate'
+                              : 'Ready to regenerate'),
+                    primaryActionLabel: latestMap == null
+                        ? 'Generate'
+                        : 'Regenerate',
+                    onPrimaryAction:
+                        !_hasSavedWorkspace ||
+                            _isGeneratingMap ||
+                            _isContentEmpty
+                        ? null
+                        : _generateNodeMap,
+                    secondaryActionLabel: latestMap == null
+                        ? null
+                        : 'Open evidence map',
+                    onSecondaryAction: latestMap == null
+                        ? null
+                        : () => _openGeneratedMap(latestMap),
+                    isBusy: _isGeneratingMap,
+                  ),
+                  const SizedBox(height: 14),
+                  _StudioActionCard(
+                    icon: Icons.quiz_outlined,
+                    iconTint: accentMagenta,
+                    title: 'Generate Quiz',
+                    subtitle:
+                        'Create revision questions from this note and its source-backed concepts.',
+                    statusLabel: !_hasSavedWorkspace
+                        ? 'Save note first'
+                        : (!_hasImportedPdfSource && _isContentEmpty)
+                        ? 'Add PDF or note text first'
+                        : (latestQuiz == null
+                              ? 'Ready to generate'
+                              : 'Ready to regenerate'),
+                    primaryActionLabel: latestQuiz == null
+                        ? 'Generate Quiz'
+                        : 'Regenerate',
+                    onPrimaryAction:
+                        !_hasSavedWorkspace ||
+                            _isGeneratingQuiz ||
+                            (!_hasImportedPdfSource && _isContentEmpty)
+                        ? null
+                        : _generateQuiz,
+                    secondaryActionLabel: latestQuiz == null
+                        ? null
+                        : 'Open quiz',
+                    onSecondaryAction: latestQuiz == null
+                        ? null
+                        : () => _openQuiz(latestQuiz),
+                    isBusy: _isGeneratingQuiz,
+                  ),
+                  const SizedBox(height: 14),
+                  const _StudioActionCard(
+                    icon: Icons.style_outlined,
+                    iconTint: textGrey,
+                    title: 'Flashcards',
+                    subtitle:
+                        'Create compact revision cards later without changing the source or note structure.',
+                    statusLabel: 'Planned output',
+                  ),
+                  const SizedBox(height: 22),
+                  _buildSectionLabel('Saved Outputs'),
+                  if (!_hasSavedWorkspace)
+                    _InfoCard(
+                      icon: Icons.lock_outline_rounded,
+                      iconTint: Colors.white,
+                      title: 'Studio unlocks after first save',
+                      subtitle:
+                          'Save the note once so outputs can stay linked to a stable workspace record.',
+                      child: const SizedBox.shrink(),
+                    )
+                  else if (isLoadingOutputs)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: darkPanel,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: Colors.white10),
                       ),
-                    ],
-                  ),
-                )
-              else if (snapshot.hasError)
-                _InfoCard(
-                  icon: Icons.error_outline_rounded,
-                  iconTint: Colors.redAccent,
-                  title: 'Failed to load outputs',
-                  subtitle:
-                      'The note is still intact. Refresh this screen or save again after connectivity stabilizes.',
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: _reloadNoteOutputs,
-                      child: const Text('Retry'),
-                    ),
-                  ),
-                )
-              else if (savedMaps.isEmpty)
-                _InfoCard(
-                  icon: Icons.layers_clear_outlined,
-                  iconTint: primaryPurple,
-                  title: 'No outputs saved yet',
-                  subtitle:
-                      'Generate the first evidence-backed node map so the source-to-output flow is grounded on this note.',
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: _isGeneratingMap ? null : _generateNodeMap,
-                      child: const Text('Generate Node Map'),
-                    ),
-                  ),
-                )
-              else
-                Column(
-                  children: savedMaps
-                      .map(
-                        (map) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _OutputCard(
-                            title: map.title,
-                            subtitle:
-                                '${_formatDate(map.updatedAt)} - Evidence-ready',
-                            tag: map.isPinned ? 'Pinned map' : 'Node map',
-                            icon: Icons.account_tree_outlined,
-                            accent: accentMagenta,
-                            onTap: () => _openGeneratedMap(map),
+                      child: const Column(
+                        children: [
+                          SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: primaryPurple,
+                            ),
+                          ),
+                          SizedBox(height: 14),
+                          Text(
+                            'Loading saved outputs...',
+                            style: TextStyle(color: textGrey, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (hasOutputError)
+                    _InfoCard(
+                      icon: Icons.error_outline_rounded,
+                      iconTint: Colors.redAccent,
+                      title: 'Failed to load outputs',
+                      subtitle:
+                          'The note is still intact. Refresh this screen or save again after connectivity stabilizes.',
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: _reloadNoteOutputs,
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                    )
+                  else if (!hasSavedOutputs)
+                    _InfoCard(
+                      icon: Icons.layers_clear_outlined,
+                      iconTint: primaryPurple,
+                      title: 'No outputs saved yet',
+                      subtitle:
+                          'Generate an evidence-backed node map or source quiz so outputs stay grounded on this note.',
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed:
+                              _isGeneratingQuiz ||
+                                  (!_hasImportedPdfSource && _isContentEmpty)
+                              ? null
+                              : _generateQuiz,
+                          child: const Text('Generate Quiz'),
+                        ),
+                      ),
+                    )
+                  else
+                    Column(
+                      children: [
+                        ...savedMaps.map(
+                          (map) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _OutputCard(
+                              title: map.title,
+                              subtitle:
+                                  '${_formatDate(map.updatedAt)} - Evidence-ready',
+                              tag: map.isPinned ? 'Pinned map' : 'Node map',
+                              icon: Icons.account_tree_outlined,
+                              accent: accentMagenta,
+                              onTap: () => _openGeneratedMap(map),
+                            ),
                           ),
                         ),
-                      )
-                      .toList(),
-                ),
-            ],
-          ),
+                        ...savedQuizzes.map(
+                          (quiz) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _OutputCard(
+                              title: quiz.title,
+                              subtitle:
+                                  '${_formatDate(quiz.updatedAt)} - Source quiz ready',
+                              tag: 'Quiz',
+                              icon: Icons.quiz_outlined,
+                              accent: accentMagenta,
+                              onTap: () => _openQuiz(quiz),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            );
+          },
         );
       },
     );

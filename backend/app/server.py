@@ -16,6 +16,9 @@ _LLM_PROVIDER_OPENAI_COMPATIBLE = 'openai_compatible'
 _LLM_PROVIDER_DISABLED_VALUES = {'', 'disabled', 'off', 'false', 'none', 'deterministic'}
 _LLM_TIMEOUT_SECONDS = 20
 _MAX_EVIDENCE_WORDS = 25
+_QUIZ_TARGET_QUESTION_COUNT = 8
+_QUIZ_MIN_SOURCE_WORDS = 35
+_QUIZ_LIMITED_SOURCE_WORDS = 100
 _VAGUE_EDGE_LABELS = {
     'associated with',
     'about',
@@ -49,6 +52,28 @@ _LLM_SYSTEM_PROMPT = (
     'leads to, is part of, is example of, explains, improves, reduces, or requires. '
     'Avoid vague edge labels like related to, connected to, associated with, or is a unless no clearer relationship exists.'
 )
+_QUIZ_SYSTEM_PROMPT = (
+    'You are an extraction engine for Nexus, an educational revision app. '
+    'Create a university-level quiz using only the supplied source material. '
+    'Prioritize understanding and relationships between concepts, not isolated recall. '
+    'Do not use outside knowledge, assumptions, or facts not present in the source. '
+    'Return valid JSON only, with no markdown, code fences, prose, or explanation. '
+    'The JSON object must contain exactly quiz_title, source_summary, and questions. '
+    'Create exactly 8 questions when the source can support it. '
+    'Use only multiple_choice and true_false question_type values. '
+    'Each question must include id, question_type, prompt, difficulty, options, correct_option_id, explanation, and source_snippet. '
+    'Each options list must include 2 options for true_false and 4 options for multiple_choice. '
+    'Exactly one option must be correct. '
+    'Every explanation must explain why the correct answer is right and why common confusion would be wrong. '
+    'Every source_snippet must quote or closely paraphrase the provided source in under 25 words. '
+    'Avoid generic prompts such as "What is the main topic?" or questions answerable without reading the source.'
+)
+_GENERIC_QUIZ_PROMPT_FRAGMENTS = {
+    'what is the main topic',
+    'what is this about',
+    'what does the text discuss',
+    'what is the passage about',
+}
 
 
 def create_app() -> Flask:
@@ -195,6 +220,166 @@ def create_app() -> Flask:
         )
         return response
 
+    @app.post('/generate-quiz-from-note')
+    def generate_quiz_from_note() -> tuple[Any, int]:
+        request_id = str(uuid.uuid4())
+        started_at = time.perf_counter()
+
+        if not _is_supabase_backend_configured():
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=500,
+                reason='missing_supabase_backend_config',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'backend Supabase configuration is missing'}), 500
+
+        access_token = _extract_bearer_token()
+        if access_token is None:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=401,
+                reason='missing_auth_header',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'missing or invalid Authorization header'}), 401
+
+        user_id = _resolve_user_id(access_token)
+        if user_id is None:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=401,
+                reason='invalid_or_expired_token',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'invalid or expired access token'}), 401
+
+        data = request.get_json(silent=True) or {}
+        note_id = str(data.get('note_id', '')).strip()
+        title = str(data.get('title', '')).strip()
+        note_content = str(data.get('content', '')).strip()
+        pdf_source_text = str(data.get('pdf_source_text', '')).strip()
+        map_context = str(data.get('map_context', '')).strip()
+
+        if not note_id:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                status_code=400,
+                reason='missing_note_id',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'note_id is required'}), 400
+        if not title:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=400,
+                reason='missing_title',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'title is required'}), 400
+
+        source_material = _build_quiz_source_material(
+            pdf_source_text=pdf_source_text,
+            note_content=note_content,
+            map_context=map_context,
+        )
+        if source_material['word_count'] == 0:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=400,
+                reason='missing_quiz_source',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'PDF source text or note content is required'}), 400
+        if source_material['word_count'] < _QUIZ_MIN_SOURCE_WORDS:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=422,
+                reason='insufficient_quiz_source',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify(
+                {
+                    'error': 'Add more PDF source text or note content before generating a quiz.',
+                    'word_count': source_material['word_count'],
+                }
+            ), 422
+
+        ownership = _verify_note_ownership(note_id=note_id, access_token=access_token)
+        if ownership == 'not_found':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=404,
+                reason='note_not_found',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'note not found'}), 404
+        if ownership == 'forbidden':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=403,
+                reason='forbidden_note_access',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'forbidden'}), 403
+        if ownership == 'error':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=500,
+                reason='ownership_check_failed',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'ownership check failed'}), 500
+
+        generated_quiz = _generate_quiz(
+            title=title,
+            source_text=source_material['source_text'],
+            source_mode=source_material['source_mode'],
+            source_warning=source_material['source_warning'],
+        )
+
+        response_payload = {
+            'quiz_title': generated_quiz['quiz_title'],
+            'source_mode': source_material['source_mode'],
+            'source_warning': source_material['source_warning'],
+            'source_summary': generated_quiz['source_summary'],
+            'questions': generated_quiz['questions'],
+        }
+        _log_generation_event(
+            logger=logger,
+            request_id=request_id,
+            user_id=user_id,
+            note_id=note_id,
+            status_code=200,
+            reason='ok',
+            elapsed_ms=_elapsed_ms(started_at),
+            question_count=len(generated_quiz['questions']),
+        )
+        return jsonify(response_payload), 200
+
     return app
 
 
@@ -203,6 +388,252 @@ def _generate_map(*, title: str, content: str) -> dict[str, Any]:
     if generated_map is not None:
         return generated_map
     return _generate_map_deterministic(title=title, content=content)
+
+
+def _build_quiz_source_material(
+    *,
+    pdf_source_text: str,
+    note_content: str,
+    map_context: str,
+) -> dict[str, Any]:
+    source_parts: list[str] = []
+    source_mode = 'note'
+    if pdf_source_text:
+        source_parts.append(f'PDF source material:\n{pdf_source_text}')
+        source_mode = 'pdf'
+    if note_content:
+        source_parts.append(f'Refined note focus:\n{note_content}')
+        source_mode = 'pdf_note' if pdf_source_text else 'note'
+    if map_context:
+        source_parts.append(f'Optional map/evidence context:\n{map_context}')
+        if source_mode == 'pdf':
+            source_mode = 'pdf_map'
+        elif source_mode == 'pdf_note':
+            source_mode = 'pdf_note_map'
+        elif source_mode == 'note':
+            source_mode = 'note_map'
+
+    source_text = '\n\n'.join(source_parts).strip()
+    word_count = _word_count(source_text)
+    source_warning = None
+    if 0 < word_count < _QUIZ_LIMITED_SOURCE_WORDS:
+        source_warning = (
+            'The available source is limited, so this quiz may be shorter or less comprehensive.'
+        )
+
+    return {
+        'source_text': source_text,
+        'source_mode': source_mode,
+        'source_warning': source_warning,
+        'word_count': word_count,
+    }
+
+
+def _generate_quiz(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> dict[str, Any]:
+    generated_quiz = _generate_quiz_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+    )
+    if generated_quiz is not None:
+        return generated_quiz
+    return _generate_quiz_deterministic(
+        title=title,
+        source_text=source_text,
+        source_warning=source_warning,
+    )
+
+
+def _generate_quiz_with_llm(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> dict[str, Any] | None:
+    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
+    if provider in _LLM_PROVIDER_DISABLED_VALUES:
+        return None
+    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
+        return None
+
+    api_key = os.getenv('LLM_API_KEY', '').strip()
+    model = os.getenv('LLM_MODEL', '').strip()
+    base_url = os.getenv('LLM_BASE_URL', '').strip()
+    if not api_key or not model or not base_url:
+        return None
+
+    try:
+        payload = _call_openai_compatible_quiz_provider(
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            title=title,
+            source_text=source_text,
+            source_mode=source_mode,
+            source_warning=source_warning,
+        )
+        generated_payload = _extract_provider_quiz_payload(payload)
+        return _normalize_generated_quiz_payload(
+            generated_payload,
+            fallback_title=title,
+            require_source_snippet=True,
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        error.URLError,
+        error.HTTPError,
+        json.JSONDecodeError,
+        TimeoutError,
+    ):
+        return None
+
+
+def _call_openai_compatible_quiz_provider(
+    *,
+    api_key: str,
+    model: str,
+    base_url: str,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> dict[str, Any]:
+    request_payload = {
+        'model': model,
+        'messages': _build_llm_quiz_messages(
+            title=title,
+            source_text=source_text,
+            source_mode=source_mode,
+            source_warning=source_warning,
+        ),
+        'temperature': 0.2,
+        'response_format': {'type': 'json_object'},
+    }
+    data = json.dumps(request_payload).encode('utf-8')
+    req = urlrequest.Request(base_url, data=data, method='POST')
+    req.add_header('Authorization', f'Bearer {api_key}')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Accept', 'application/json')
+
+    with urlrequest.urlopen(req, timeout=_LLM_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _build_llm_quiz_messages(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> list[dict[str, str]]:
+    warning = f'\nSource limitation: {source_warning}' if source_warning else ''
+    return [
+        {
+            'role': 'system',
+            'content': _QUIZ_SYSTEM_PROMPT,
+        },
+        {
+            'role': 'user',
+            'content': (
+                f'Title: {title}\n'
+                f'Source mode: {source_mode}{warning}\n\n'
+                f'Source material:\n{source_text}'
+            ),
+        },
+    ]
+
+
+def _extract_provider_quiz_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
+    choices = response_payload.get('choices')
+    if isinstance(choices, list) and choices:
+        message = choices[0].get('message') if isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return _load_json_object_from_text(content)
+
+    if {'quiz_title', 'questions'}.intersection(response_payload.keys()):
+        return response_payload
+    raise ValueError('provider response did not include a quiz payload')
+
+
+def _generate_quiz_deterministic(
+    *,
+    title: str,
+    source_text: str,
+    source_warning: str | None,
+) -> dict[str, Any]:
+    segments = _source_segments(source_text)
+    if not segments:
+        segments = [source_text[:220].strip() or title]
+
+    questions: list[dict[str, Any]] = []
+    target_count = min(_QUIZ_TARGET_QUESTION_COUNT, max(4, len(segments) + 2))
+    mcq_count = 6 if len(segments) >= 6 else 4
+    mcq_count = min(mcq_count, target_count)
+
+    for index in range(mcq_count):
+        source = segments[index % len(segments)]
+        distractors = _distractor_segments(segments, source)
+        options = [source, *distractors[:3]]
+        while len(options) < 4:
+            options.append(f'The source does not support option {len(options) + 1}.')
+        questions.append(
+            {
+                'id': f'q{len(questions) + 1}',
+                'question_type': 'multiple_choice',
+                'prompt': (
+                    'Which statement is best supported by the source material?'
+                    if index == 0
+                    else 'Which option most accurately reflects the source relationship or concept?'
+                ),
+                'difficulty': 'university_revision',
+                'options': _option_rows(options[:4], correct_index=0),
+                'correct_option_id': 'a',
+                'explanation': (
+                    'The correct option is directly supported by the source. '
+                    'The other choices either come from different points or are not the best match for this question.'
+                ),
+                'source_snippet': source,
+            }
+        )
+
+    while len(questions) < target_count:
+        source = segments[len(questions) % len(segments)]
+        questions.append(
+            {
+                'id': f'q{len(questions) + 1}',
+                'question_type': 'true_false',
+                'prompt': f'True or false: {source}',
+                'difficulty': 'university_revision',
+                'options': _option_rows(['True', 'False'], correct_index=0),
+                'correct_option_id': 'a',
+                'explanation': (
+                    'This statement is true because it is directly grounded in the provided source material.'
+                ),
+                'source_snippet': source,
+            }
+        )
+
+    normalized = _normalize_generated_quiz_payload(
+        {
+            'quiz_title': f'{title} Quiz',
+            'source_summary': source_warning
+            or 'Generated from the available source material.',
+            'questions': questions,
+        },
+        fallback_title=title,
+    )
+    return normalized
 
 
 def _generate_map_with_llm(*, title: str, content: str) -> dict[str, Any] | None:
@@ -294,6 +725,176 @@ def _extract_provider_map_payload(response_payload: dict[str, Any]) -> dict[str,
     if {'map_title', 'nodes', 'edges'}.intersection(response_payload.keys()):
         return response_payload
     raise ValueError('provider response did not include a map payload')
+
+
+def _normalize_generated_quiz_payload(
+    payload: dict[str, Any],
+    *,
+    fallback_title: str,
+    require_source_snippet: bool = False,
+) -> dict[str, Any]:
+    quiz_title = _string_or_none(payload.get('quiz_title')) or f'{fallback_title} Quiz'
+    source_summary = (
+        _string_or_none(payload.get('source_summary'))
+        or 'Generated from the available source material.'
+    )
+    raw_questions = payload.get('questions')
+    if not isinstance(raw_questions, list):
+        raise ValueError('generated quiz payload must include a questions list')
+
+    questions: list[dict[str, Any]] = []
+    used_question_ids: set[str] = set()
+    for index, raw_question in enumerate(raw_questions):
+        if not isinstance(raw_question, dict):
+            continue
+
+        question_type = _normalize_question_type(raw_question.get('question_type'))
+        prompt = _quality_checked_quiz_prompt(raw_question.get('prompt'))
+        if question_type is None or prompt is None:
+            continue
+
+        raw_options = raw_question.get('options')
+        if not isinstance(raw_options, list):
+            continue
+        options = _normalize_quiz_options(raw_options)
+        expected_options = 2 if question_type == 'true_false' else 4
+        if len(options) != expected_options:
+            continue
+
+        correct_option_ids = [option['id'] for option in options if option['is_correct']]
+        raw_correct_id = _string_or_none(raw_question.get('correct_option_id'))
+        if raw_correct_id is not None:
+            raw_correct_id = raw_correct_id.lower()
+        if len(correct_option_ids) != 1:
+            if raw_correct_id is None:
+                continue
+            for option in options:
+                option['is_correct'] = option['id'] == raw_correct_id
+            correct_option_ids = [option['id'] for option in options if option['is_correct']]
+        if len(correct_option_ids) != 1:
+            continue
+
+        explanation = _string_or_none(raw_question.get('explanation'))
+        if explanation is None:
+            continue
+        source_snippet = _quality_checked_evidence(
+            raw_question.get('source_snippet'),
+            map_title=quiz_title,
+            fallback_title=fallback_title,
+        )
+        if require_source_snippet and source_snippet is None:
+            continue
+
+        question_id = _string_or_none(raw_question.get('id')) or f'q{index + 1}'
+        if question_id in used_question_ids:
+            question_id = f'q{index + 1}'
+        used_question_ids.add(question_id)
+
+        questions.append(
+            {
+                'id': question_id,
+                'question_type': question_type,
+                'prompt': prompt,
+                'difficulty': _string_or_none(raw_question.get('difficulty'))
+                or 'university_revision',
+                'options': options,
+                'correct_option_id': correct_option_ids[0],
+                'explanation': explanation,
+                'source_snippet': source_snippet,
+            }
+        )
+        if len(questions) == _QUIZ_TARGET_QUESTION_COUNT:
+            break
+
+    if len(questions) < 4:
+        raise ValueError('generated quiz payload must include at least four valid questions')
+
+    return {
+        'quiz_title': quiz_title,
+        'source_summary': source_summary,
+        'questions': questions,
+    }
+
+
+def _normalize_quiz_options(raw_options: list[Any]) -> list[dict[str, Any]]:
+    options: list[dict[str, Any]] = []
+    used_ids: set[str] = set()
+    for index, raw_option in enumerate(raw_options):
+        if not isinstance(raw_option, dict):
+            continue
+        text = _string_or_none(raw_option.get('text'))
+        if text is None:
+            continue
+        option_id = _string_or_none(raw_option.get('id')) or chr(ord('a') + index)
+        option_id = option_id.lower()
+        if option_id in used_ids:
+            option_id = chr(ord('a') + index)
+        used_ids.add(option_id)
+        options.append(
+            {
+                'id': option_id,
+                'text': text,
+                'is_correct': bool(raw_option.get('is_correct')),
+            }
+        )
+    return options
+
+
+def _normalize_question_type(value: Any) -> str | None:
+    question_type = _string_or_none(value)
+    if question_type not in {'multiple_choice', 'true_false'}:
+        return None
+    return question_type
+
+
+def _quality_checked_quiz_prompt(value: Any) -> str | None:
+    prompt = _string_or_none(value)
+    if prompt is None:
+        return None
+    normalized = _normalize_comparison_text(prompt)
+    if any(fragment in normalized for fragment in _GENERIC_QUIZ_PROMPT_FRAGMENTS):
+        return None
+    return prompt
+
+
+def _option_rows(values: list[str], *, correct_index: int) -> list[dict[str, Any]]:
+    option_ids = ['a', 'b', 'c', 'd']
+    return [
+        {
+            'id': option_ids[index],
+            'text': _limit_words(value.strip(), _MAX_EVIDENCE_WORDS),
+            'is_correct': index == correct_index,
+        }
+        for index, value in enumerate(values)
+        if index < len(option_ids) and value.strip()
+    ]
+
+
+def _source_segments(source_text: str) -> list[str]:
+    segments = [
+        segment.strip()
+        for segment in re.split(r'[\n\r]+|(?<=[.!?])\s+', source_text)
+        if _word_count(segment) >= 6
+    ]
+    return [_limit_words(segment, _MAX_EVIDENCE_WORDS) for segment in segments[:12]]
+
+
+def _distractor_segments(segments: list[str], correct: str) -> list[str]:
+    distractors = [segment for segment in segments if segment != correct]
+    if not distractors:
+        distractors = [
+            'The source does not provide enough support for this option.',
+            'This option changes the meaning of the source material.',
+            'This option is less directly supported by the source.',
+        ]
+    return distractors
+
+
+def _word_count(value: str) -> int:
+    stripped = value.strip()
+    if not stripped:
+        return 0
+    return len(stripped.split())
 
 
 def _load_json_object_from_text(text: str) -> dict[str, Any]:
@@ -677,9 +1278,10 @@ def _log_generation_event(
     note_id: str | None = None,
     node_count: int | None = None,
     edge_count: int | None = None,
+    question_count: int | None = None,
 ) -> None:
     fields = [
-        'event=generate_map_from_note',
+        'event=ai_generation',
         f'request_id={request_id}',
         f'status={status_code}',
         f'reason={reason}',
@@ -691,4 +1293,6 @@ def _log_generation_event(
         fields.append(f'nodes={node_count}')
     if edge_count is not None:
         fields.append(f'edges={edge_count}')
+    if question_count is not None:
+        fields.append(f'questions={question_count}')
     logger.info(' '.join(fields))

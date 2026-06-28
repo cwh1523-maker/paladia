@@ -3,12 +3,16 @@ import unittest
 from unittest.mock import patch
 
 from app.server import (
+    _build_llm_quiz_messages,
+    _build_quiz_source_material,
     _build_llm_map_messages,
     _call_openai_compatible_provider,
     _generate_map,
     _generate_map_deterministic,
     _generate_map_with_llm,
+    _generate_quiz,
     _load_json_object_from_text,
+    _normalize_generated_quiz_payload,
     _normalize_generated_map_payload,
     create_app,
 )
@@ -147,6 +151,85 @@ class GenerateMapFromNoteEndpointTests(unittest.TestCase):
         self.assertIn('edges', data)
         self.assertGreaterEqual(len(data['nodes']), 1)
         self.assertGreaterEqual(len(data['edges']), 0)
+
+
+class GenerateQuizFromNoteEndpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.app = create_app()
+        self.client = self.app.test_client()
+        self.payload = {
+            'note_id': 'test-note-id',
+            'title': 'ERD Revision',
+            'content': 'Entity relationship diagrams model entities, attributes, and relationships. '
+            'Cardinality explains how many instances may participate in a relationship. '
+            'Primary keys uniquely identify records. Foreign keys connect related tables. '
+            'One-to-many relationships show that one entity instance can connect to many instances of another entity. '
+            'Many-to-many relationships usually require a bridge table so each side can be represented clearly.',
+        }
+
+    def _post(self, token: str | None = None, payload: dict | None = None):
+        headers = {}
+        if token is not None:
+            headers['Authorization'] = f'Bearer {token}'
+        return self.client.post(
+            '/generate-quiz-from-note',
+            json=payload if payload is not None else self.payload,
+            headers=headers,
+        )
+
+    def test_returns_401_when_auth_header_is_missing(self):
+        with patch('app.server._is_supabase_backend_configured', return_value=True):
+            response = self._post(token=None)
+        self.assertEqual(response.status_code, 401)
+
+    def test_returns_400_when_quiz_source_is_missing(self):
+        with (
+            patch('app.server._is_supabase_backend_configured', return_value=True),
+            patch('app.server._resolve_user_id', return_value='user-1234'),
+        ):
+            response = self._post(
+                token='ok-token',
+                payload={
+                    'note_id': 'test-note-id',
+                    'title': 'Empty Note',
+                    'content': '',
+                    'pdf_source_text': '',
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.get_json()['error'],
+            'PDF source text or note content is required',
+        )
+
+    def test_returns_422_when_quiz_source_is_too_short(self):
+        with (
+            patch('app.server._is_supabase_backend_configured', return_value=True),
+            patch('app.server._resolve_user_id', return_value='user-1234'),
+        ):
+            response = self._post(
+                token='ok-token',
+                payload={
+                    'note_id': 'test-note-id',
+                    'title': 'Short Note',
+                    'content': 'too short for quiz',
+                },
+            )
+        self.assertEqual(response.status_code, 422)
+
+    def test_returns_200_with_questions_on_success(self):
+        with (
+            patch('app.server._is_supabase_backend_configured', return_value=True),
+            patch('app.server._resolve_user_id', return_value='user-1234'),
+            patch('app.server._verify_note_ownership', return_value='ok'),
+        ):
+            response = self._post(token='ok-token')
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertIn('quiz_title', data)
+        self.assertIn('questions', data)
+        self.assertGreaterEqual(len(data['questions']), 4)
+        self.assertIn(data['source_mode'], {'note', 'pdf', 'pdf_note'})
 
 
 class MapGenerationHelperTests(unittest.TestCase):
@@ -794,6 +877,83 @@ class MapGenerationHelperTests(unittest.TestCase):
                 },
                 fallback_title='Psychology',
                 require_evidence=True,
+            )
+
+
+class QuizGenerationHelperTests(unittest.TestCase):
+    def test_quiz_source_material_prioritizes_pdf_and_warns_when_limited(self):
+        material = _build_quiz_source_material(
+            pdf_source_text='PDF source explains entities and relationships. ' * 8,
+            note_content='Focus on cardinality.',
+            map_context='',
+        )
+
+        self.assertEqual(material['source_mode'], 'pdf_note')
+        self.assertIn('PDF source material', material['source_text'])
+        self.assertIn('Refined note focus', material['source_text'])
+        self.assertIsNotNone(material['source_warning'])
+
+    def test_llm_quiz_prompt_requires_grounded_mixed_quiz_output(self):
+        messages = _build_llm_quiz_messages(
+            title='ERD',
+            source_text='Entities connect through relationships.',
+            source_mode='pdf_note',
+            source_warning=None,
+        )
+
+        self.assertEqual(messages[0]['role'], 'system')
+        system_prompt = messages[0]['content']
+        self.assertIn('university-level quiz', system_prompt)
+        self.assertIn('understanding and relationships', system_prompt)
+        self.assertIn('multiple_choice and true_false', system_prompt)
+        self.assertIn('source_snippet', system_prompt)
+        self.assertIn('Do not use outside knowledge', system_prompt)
+        self.assertIn('Title: ERD', messages[1]['content'])
+        self.assertIn('Source mode: pdf_note', messages[1]['content'])
+
+    def test_deterministic_quiz_returns_valid_question_shape(self):
+        generated = _generate_quiz(
+            title='Virtualisation',
+            source_text=(
+                'Virtualisation abstracts physical hardware into logical resources. '
+                'A hypervisor manages virtual machines on shared infrastructure. '
+                'Isolation helps workloads run independently. '
+                'Resource pooling improves utilization across servers. '
+                'Snapshots preserve virtual machine state for recovery.'
+            ),
+            source_mode='note',
+            source_warning=None,
+        )
+
+        self.assertEqual(generated['quiz_title'], 'Virtualisation Quiz')
+        self.assertGreaterEqual(len(generated['questions']), 4)
+        first_question = generated['questions'][0]
+        self.assertIn(first_question['question_type'], {'multiple_choice', 'true_false'})
+        self.assertIn('options', first_question)
+        self.assertIn('source_snippet', first_question)
+
+    def test_normalize_quiz_rejects_generic_prompts(self):
+        with self.assertRaises(ValueError):
+            _normalize_generated_quiz_payload(
+                {
+                    'quiz_title': 'Generic Quiz',
+                    'questions': [
+                        {
+                            'id': f'q{index}',
+                            'question_type': 'true_false',
+                            'prompt': 'What is the main topic?',
+                            'options': [
+                                {'id': 'a', 'text': 'True', 'is_correct': True},
+                                {'id': 'b', 'text': 'False', 'is_correct': False},
+                            ],
+                            'correct_option_id': 'a',
+                            'explanation': 'Too generic.',
+                            'source_snippet': 'Source text',
+                        }
+                        for index in range(4)
+                    ],
+                },
+                fallback_title='Generic',
             )
 
 
