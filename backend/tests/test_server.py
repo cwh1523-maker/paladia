@@ -4,15 +4,19 @@ from unittest.mock import patch
 
 from app.server import (
     _build_llm_quiz_messages,
+    _build_llm_slides_messages,
     _build_quiz_source_material,
+    _build_slides_source_material,
     _build_llm_map_messages,
     _call_openai_compatible_provider,
     _generate_map,
     _generate_map_deterministic,
     _generate_map_with_llm,
     _generate_quiz,
+    _generate_slides,
     _load_json_object_from_text,
     _normalize_generated_quiz_payload,
+    _normalize_generated_slides_payload,
     _normalize_generated_map_payload,
     create_app,
 )
@@ -229,6 +233,91 @@ class GenerateQuizFromNoteEndpointTests(unittest.TestCase):
         self.assertIn('quiz_title', data)
         self.assertIn('questions', data)
         self.assertGreaterEqual(len(data['questions']), 4)
+        self.assertIn(data['source_mode'], {'note', 'pdf', 'pdf_note'})
+
+
+class GenerateSlidesFromNoteEndpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.app = create_app()
+        self.client = self.app.test_client()
+        self.payload = {
+            'note_id': 'test-note-id',
+            'title': 'ERD Revision',
+            'content': 'Entity relationship diagrams model entities, attributes, and relationships. '
+            'Cardinality explains how many instances may participate in a relationship. '
+            'Primary keys uniquely identify records. Foreign keys connect related tables. '
+            'One-to-many relationships show that one entity instance can connect to many instances of another entity. '
+            'Many-to-many relationships usually require a bridge table so each side can be represented clearly.',
+            'style': 'neutral_simple',
+            'include_evidence': True,
+        }
+
+    def _post(self, token: str | None = None, payload: dict | None = None):
+        headers = {}
+        if token is not None:
+            headers['Authorization'] = f'Bearer {token}'
+        return self.client.post(
+            '/generate-slides-from-note',
+            json=payload if payload is not None else self.payload,
+            headers=headers,
+        )
+
+    def test_returns_401_when_auth_header_is_missing(self):
+        with patch('app.server._is_supabase_backend_configured', return_value=True):
+            response = self._post(token=None)
+        self.assertEqual(response.status_code, 401)
+
+    def test_returns_400_when_slide_source_is_missing(self):
+        with (
+            patch('app.server._is_supabase_backend_configured', return_value=True),
+            patch('app.server._resolve_user_id', return_value='user-1234'),
+        ):
+            response = self._post(
+                token='ok-token',
+                payload={
+                    'note_id': 'test-note-id',
+                    'title': 'Empty Note',
+                    'content': '',
+                    'pdf_source_text': '',
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.get_json()['error'],
+            'PDF source text or note content is required',
+        )
+
+    def test_returns_422_when_slide_source_is_too_short(self):
+        with (
+            patch('app.server._is_supabase_backend_configured', return_value=True),
+            patch('app.server._resolve_user_id', return_value='user-1234'),
+        ):
+            response = self._post(
+                token='ok-token',
+                payload={
+                    'note_id': 'test-note-id',
+                    'title': 'Short Note',
+                    'content': 'too short for slides',
+                },
+            )
+        self.assertEqual(response.status_code, 422)
+
+    def test_returns_200_with_slides_on_success(self):
+        with (
+            patch('app.server._is_supabase_backend_configured', return_value=True),
+            patch('app.server._resolve_user_id', return_value='user-1234'),
+            patch('app.server._verify_note_ownership', return_value='ok'),
+        ):
+            response = self._post(token='ok-token')
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(data['style'], 'neutral_simple')
+        self.assertTrue(data['include_evidence'])
+        self.assertIn('deck_title', data)
+        self.assertIn('canva_outline', data)
+        self.assertIn('slides', data)
+        self.assertGreaterEqual(len(data['slides']), 4)
+        self.assertLessEqual(len(data['slides']), 8)
         self.assertIn(data['source_mode'], {'note', 'pdf', 'pdf_note'})
 
 
@@ -955,6 +1044,97 @@ class QuizGenerationHelperTests(unittest.TestCase):
                 },
                 fallback_title='Generic',
             )
+
+
+class SlideGenerationHelperTests(unittest.TestCase):
+    def test_slides_source_material_prioritizes_pdf_and_warns_when_limited(self):
+        material = _build_slides_source_material(
+            pdf_source_text='PDF source explains entities and relationships. ' * 8,
+            note_content='Focus on cardinality.',
+            map_context='',
+        )
+
+        self.assertEqual(material['source_mode'], 'pdf_note')
+        self.assertIn('PDF source material', material['source_text'])
+        self.assertIn('Refined note focus', material['source_text'])
+        self.assertIsNotNone(material['source_warning'])
+
+    def test_llm_slides_prompt_requires_revision_deck_planning(self):
+        messages = _build_llm_slides_messages(
+            title='ERD',
+            source_text='Entities connect through relationships.',
+            source_mode='pdf_note',
+            source_warning=None,
+            style='clean_light',
+            include_evidence=True,
+        )
+
+        self.assertEqual(messages[0]['role'], 'system')
+        system_prompt = messages[0]['content']
+        self.assertIn('university revision-deck planner', system_prompt)
+        self.assertIn('learning structure', system_prompt)
+        self.assertIn('4 to 8 slides', system_prompt)
+        self.assertIn('Canva layout hints', system_prompt)
+        self.assertIn('Evidence setting', messages[1]['content'])
+        self.assertIn('Visual style: clean_light', messages[1]['content'])
+
+    def test_deterministic_slides_returns_valid_deck_shape(self):
+        generated = _generate_slides(
+            title='Virtualisation',
+            source_text=(
+                'Virtualisation abstracts physical hardware into logical resources. '
+                'A hypervisor manages virtual machines on shared infrastructure. '
+                'Isolation helps workloads run independently. '
+                'Resource pooling improves utilization across servers. '
+                'Snapshots preserve virtual machine state for recovery. '
+                'Live migration moves workloads with limited service interruption.'
+            ),
+            source_mode='note',
+            source_warning=None,
+            style='dark_minimalist',
+            include_evidence=True,
+        )
+
+        self.assertEqual(generated['deck_title'], 'Virtualisation Revision Deck')
+        self.assertGreaterEqual(len(generated['slides']), 4)
+        self.assertLessEqual(len(generated['slides']), 8)
+        first_slide = generated['slides'][0]
+        self.assertIn('layout_type', first_slide)
+        self.assertIn('learning_goal', first_slide)
+        self.assertIn('bullets', first_slide)
+        self.assertIn('evidence_snippets', first_slide)
+        self.assertIn('canva_layout_hint', first_slide)
+        self.assertIn('canva_outline', generated)
+
+    def test_normalize_slides_respects_disabled_evidence(self):
+        normalized = _normalize_generated_slides_payload(
+            {
+                'deck_title': 'ERD Deck',
+                'source_summary': 'Generated from ERD source.',
+                'slides': [
+                    {
+                        'id': f'slide_{index}',
+                        'layout_type': 'concept_cards',
+                        'title': f'Slide {index}',
+                        'learning_goal': 'Understand the concept.',
+                        'bullets': ['Entities represent objects in a system.'],
+                        'study_notes': 'Review the definition.',
+                        'memory_hook': '',
+                        'self_check_questions': [],
+                        'evidence_snippets': [
+                            {'text': 'Entities represent objects.', 'source': 'PDF'}
+                        ],
+                        'canva_layout_hint': 'Use clean concept cards.',
+                    }
+                    for index in range(1, 5)
+                ],
+            },
+            fallback_title='ERD',
+            include_evidence=False,
+        )
+
+        self.assertEqual(len(normalized['slides']), 4)
+        self.assertEqual(normalized['slides'][0]['evidence_snippets'], [])
 
 
 if __name__ == '__main__':

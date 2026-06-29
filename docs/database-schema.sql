@@ -207,6 +207,64 @@ create table if not exists public.quiz_question_options (
   constraint quiz_question_options_key_not_blank check (btrim(option_key) <> '')
 );
 
+create table if not exists public.slide_decks (
+  id uuid primary key default extensions.gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  source_note_id uuid references public.notes(id) on delete cascade,
+  title text not null,
+  style text not null default 'clean_light',
+  source_mode text not null default 'note',
+  source_summary text,
+  source_warning text,
+  include_evidence boolean not null default true,
+  canva_outline text,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint slide_decks_style_check check (
+    style in ('clean_light', 'dark_minimalist', 'neutral_simple')
+  )
+);
+
+create table if not exists public.slide_deck_slides (
+  id uuid primary key default extensions.gen_random_uuid(),
+  deck_id uuid not null references public.slide_decks(id) on delete cascade,
+  position integer not null,
+  layout_type text not null default 'concept_cards',
+  title text not null,
+  learning_goal text not null,
+  bullets jsonb not null default '[]'::jsonb,
+  study_notes text,
+  memory_hook text,
+  self_check_questions jsonb not null default '[]'::jsonb,
+  evidence_snippets jsonb not null default '[]'::jsonb,
+  canva_layout_hint text,
+  is_deleted boolean not null default false,
+  deleted_at timestamptz,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint slide_deck_slides_position_positive check (position > 0),
+  constraint slide_deck_slides_layout_check check (
+    layout_type in (
+      'title_focus',
+      'concept_cards',
+      'relationship_flow',
+      'process_steps',
+      'comparison_table',
+      'example_application',
+      'revision_check',
+      'summary'
+    )
+  ),
+  constraint slide_deck_slides_bullets_array check (jsonb_typeof(bullets) = 'array'),
+  constraint slide_deck_slides_self_check_array check (
+    jsonb_typeof(self_check_questions) = 'array'
+  ),
+  constraint slide_deck_slides_evidence_array check (
+    jsonb_typeof(evidence_snippets) = 'array'
+  )
+);
+
 -- Helpful indexes for ownership filtering and map loading.
 create index if not exists profiles_email_idx on public.profiles(email);
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
@@ -225,6 +283,14 @@ create index if not exists quiz_questions_quiz_position_idx
   on public.quiz_questions(quiz_id, position);
 create index if not exists quiz_question_options_question_position_idx
   on public.quiz_question_options(question_id, position);
+create index if not exists slide_decks_owner_updated_idx
+  on public.slide_decks(owner_id, updated_at desc);
+create index if not exists slide_decks_source_note_idx
+  on public.slide_decks(source_note_id);
+create index if not exists slide_deck_slides_deck_position_idx
+  on public.slide_deck_slides(deck_id, position);
+create index if not exists slide_deck_slides_deck_deleted_idx
+  on public.slide_deck_slides(deck_id, is_deleted, position);
 
 -- Keep updated_at current.
 drop trigger if exists set_profiles_updated_at on public.profiles;
@@ -267,6 +333,16 @@ create trigger set_quiz_question_options_updated_at
 before update on public.quiz_question_options
 for each row execute function private.set_updated_at();
 
+drop trigger if exists set_slide_decks_updated_at on public.slide_decks;
+create trigger set_slide_decks_updated_at
+before update on public.slide_decks
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_slide_deck_slides_updated_at on public.slide_deck_slides;
+create trigger set_slide_deck_slides_updated_at
+before update on public.slide_deck_slides
+for each row execute function private.set_updated_at();
+
 -- Data API access. RLS policies below still decide which rows are visible.
 grant usage on schema public to authenticated;
 
@@ -283,6 +359,8 @@ revoke all on public.map_edges from anon, authenticated;
 revoke all on public.quizzes from anon, authenticated;
 revoke all on public.quiz_questions from anon, authenticated;
 revoke all on public.quiz_question_options from anon, authenticated;
+revoke all on public.slide_decks from anon, authenticated;
+revoke all on public.slide_deck_slides from anon, authenticated;
 
 grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.notes to authenticated;
@@ -292,6 +370,8 @@ grant select, insert, update, delete on public.map_edges to authenticated;
 grant select, insert, update, delete on public.quizzes to authenticated;
 grant select, insert, update, delete on public.quiz_questions to authenticated;
 grant select, insert, update, delete on public.quiz_question_options to authenticated;
+grant select, insert, update, delete on public.slide_decks to authenticated;
+grant select, insert, update, delete on public.slide_deck_slides to authenticated;
 
 -- Row Level Security.
 alter table public.profiles enable row level security;
@@ -302,6 +382,8 @@ alter table public.map_edges enable row level security;
 alter table public.quizzes enable row level security;
 alter table public.quiz_questions enable row level security;
 alter table public.quiz_question_options enable row level security;
+alter table public.slide_decks enable row level security;
+alter table public.slide_deck_slides enable row level security;
 
 -- Profiles policies.
 drop policy if exists "profiles_select_own" on public.profiles;
@@ -722,6 +804,123 @@ using (
     join public.quizzes on quizzes.id = quiz_questions.quiz_id
     where quiz_questions.id = quiz_question_options.question_id
       and quizzes.owner_id = (select auth.uid())
+  )
+);
+
+-- Slide deck policies.
+drop policy if exists "slide_decks_select_own" on public.slide_decks;
+create policy "slide_decks_select_own"
+on public.slide_decks
+for select
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+drop policy if exists "slide_decks_insert_own" on public.slide_decks;
+create policy "slide_decks_insert_own"
+on public.slide_decks
+for insert
+to authenticated
+with check (
+  (select auth.uid()) = owner_id
+  and (
+    source_note_id is null
+    or exists (
+      select 1
+      from public.notes
+      where notes.id = source_note_id
+        and notes.owner_id = (select auth.uid())
+    )
+  )
+);
+
+drop policy if exists "slide_decks_update_own" on public.slide_decks;
+create policy "slide_decks_update_own"
+on public.slide_decks
+for update
+to authenticated
+using ((select auth.uid()) = owner_id)
+with check (
+  (select auth.uid()) = owner_id
+  and (
+    source_note_id is null
+    or exists (
+      select 1
+      from public.notes
+      where notes.id = source_note_id
+        and notes.owner_id = (select auth.uid())
+    )
+  )
+);
+
+drop policy if exists "slide_decks_delete_own" on public.slide_decks;
+create policy "slide_decks_delete_own"
+on public.slide_decks
+for delete
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+-- Slide policies.
+drop policy if exists "slide_deck_slides_select_own" on public.slide_deck_slides;
+create policy "slide_deck_slides_select_own"
+on public.slide_deck_slides
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from public.slide_decks
+    where slide_decks.id = slide_deck_slides.deck_id
+      and slide_decks.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "slide_deck_slides_insert_own" on public.slide_deck_slides;
+create policy "slide_deck_slides_insert_own"
+on public.slide_deck_slides
+for insert
+to authenticated
+with check (
+  exists (
+    select 1
+    from public.slide_decks
+    where slide_decks.id = slide_deck_slides.deck_id
+      and slide_decks.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "slide_deck_slides_update_own" on public.slide_deck_slides;
+create policy "slide_deck_slides_update_own"
+on public.slide_deck_slides
+for update
+to authenticated
+using (
+  exists (
+    select 1
+    from public.slide_decks
+    where slide_decks.id = slide_deck_slides.deck_id
+      and slide_decks.owner_id = (select auth.uid())
+  )
+)
+with check (
+  exists (
+    select 1
+    from public.slide_decks
+    where slide_decks.id = slide_deck_slides.deck_id
+      and slide_decks.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "slide_deck_slides_delete_own" on public.slide_deck_slides;
+create policy "slide_deck_slides_delete_own"
+on public.slide_deck_slides
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.slide_decks
+    where slide_decks.id = slide_deck_slides.deck_id
+      and slide_decks.owner_id = (select auth.uid())
   )
 );
 
