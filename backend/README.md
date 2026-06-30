@@ -26,6 +26,10 @@ Health check: `GET /health`
 
 Map generation: `POST /generate-map-from-note`
 
+Quiz generation: `POST /generate-quiz-from-note`
+
+Revision slides generation: `POST /generate-slides-from-note`
+
 Authorization header is required:
 
 ```http
@@ -43,6 +47,14 @@ Request body:
 ```
 
 Map generation first tries optional provider-backed structured output when LLM config is present, then falls back to deterministic extraction from note text whenever the provider is disabled, missing config, unavailable, or returns unusable output. Provider output must include useful evidence and meaningful edge labels before it is trusted. The Flutter contract stays the same: `map_title`, `nodes`, and `edges`.
+
+Quiz and revision slide generation follow the same backend boundary:
+
+- Flutter sends saved note/source material with a Supabase bearer token.
+- Backend validates the session and note ownership.
+- Backend returns provider-neutral structured JSON only.
+- Flutter owns persistence of generated quizzes, questions, options, slide decks, and slides.
+- Provider-specific `LLM_*` details stay backend-only and deterministic fallback remains available.
 
 Optional provider-neutral LLM config:
 

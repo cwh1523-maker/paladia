@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-18
+Last updated: 2026-06-30
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -127,6 +127,15 @@ Purpose: execute the agreed priority order without scope drift.
   - Flutter preserves generated evidence from direct fields or metadata
   - generated-map layout/readability now includes better initial placement, an expanded interactive canvas, clearer node/edge hierarchy, a compact floating status dock, and a two-step evidence preview with full Evidence Inspector
   - physical device checks passed for the latest preview and sheet interaction
+- Completed evidence-backed quiz generation MVP:
+  - backend endpoint validates bearer session and note ownership before generation
+  - generated quiz payloads include questions, options, explanations, and source snippets
+  - Flutter persists and reopens quizzes from the note `Studio` flow
+  - attempts/history are intentionally deferred
+- Completed revision slide deck MVP:
+  - backend endpoint generates structured revision decks with evidence and Canva layout hints
+  - Flutter persists/reopens slide decks and slides
+  - viewer supports evidence toggle, slide delete/restore, regenerate, Canva handoff, and editable `.pptx` export
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -229,9 +238,9 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 ## 4) Build One Beyond-Foundation Slice (Choose One Only)
 
 - [x] Option A: `PDF import -> note -> map` local note-preparation flow.
-- [ ] Option B: `map -> quiz generation` end-to-end.
-- [ ] Add minimal tests for chosen slice.
-- [ ] Do not start the other slice until the note/PDF workflow is stable after device review.
+- [x] Option B: `note/PDF source -> quiz generation` MVP.
+- [x] Add minimal tests for chosen slice.
+- [ ] Improve Quiz quality before transcription capture.
 
 ## 4A) Current Note/PDF Polish Queue
 
@@ -273,60 +282,32 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 Use this roadmap before starting another feature. It is ranked by priority and risk-reward from highest to lowest.
 
-1. [ ] Final demo-path UI/UX stabilization.
-   - Risk-reward: highest reward, low implementation risk.
-   - Goal: make the existing core demo feel deliberate before adding more surface area.
+1. [ ] Preserve current Slides checkpoint.
+   - Risk-reward: highest risk reduction, low implementation risk.
+   - Goal: push the current branch after docs and validation are clean.
    - Scope:
-     - clarify visual differentiation across `Sources`, `Notes`, and `Studio`
-     - check the demo path on device: auth -> note workspace -> source/notes/studio -> generate map -> preview evidence -> open Evidence Inspector -> reset view
-     - confirm loading, empty, error, disabled, and success states are visible and recoverable on the demo path
-     - tighten icon-only affordances and touch targets where they appear in the demo path
-   - Do not include:
-     - new map modes
-     - quiz generation
-     - guided tour
-     - backend contract changes
-2. [ ] Small presentation-component extraction.
-   - Risk-reward: high reward, medium risk if kept too broad.
-   - Goal: reduce future editing risk in the largest UI files without changing behavior.
+     - keep generated platform registrants unstaged
+     - run `git diff --check`, `flutter analyze`, and `flutter test`
+     - push `codex/sources-uiux-stabilization`
+2. [ ] Return to Quiz quality debt.
+   - Risk-reward: high demo reward, medium implementation risk.
+   - Goal: improve the existing Quiz MVP before opening transcription scope.
    - Scope:
-     - extract obvious reusable/presentation-only pieces from `note_editor_screen.dart`
-     - extract only stable visual pieces from `generated_map_screen.dart` if they are needed for UI polish
-     - keep state, data loading, Supabase persistence, and generation behavior unchanged
+     - improve generated question/fallback quality
+     - keep explanations and source snippets evidence-backed
+     - add focused tests for parser/backend/repository changes
    - Do not include:
-     - state-management migration
-     - route-system rewrite
-     - repository refactor
-3. [ ] Theme and spacing consistency pass.
-   - Risk-reward: medium-high reward, low-to-medium risk.
-   - Goal: stop local screen styling from drifting away from the Nexus identity.
-   - Scope:
-     - align dark workspace colors, radii, text sizes, and chip/card spacing with `AppTheme` and nearby screens
-     - keep the existing dark workspace direction
-     - prefer small token reuse over a broad design-system rewrite
-   - Do not include:
-     - full visual redesign
-     - new brand direction
-     - new UI library
-4. [ ] Demo-readiness package.
-   - Risk-reward: high presentation reward, low code risk.
-   - Goal: make the current implemented product easy to present and defend.
-   - Scope:
-     - prepare a clean demo seed account/data set
-     - write a timed walkthrough script
-     - record known fallback behavior for hosted backend wake-up, deterministic generation, and missing evidence cases
-     - verify final `flutter analyze` and `flutter test`
-   - Do not include:
-     - additional AI capabilities
-     - schema changes
-     - platform build refresh unless required
-5. [ ] Decide one next feature only after the above is stable.
-   - Risk-reward: depends on chosen feature; highest control comes from choosing one.
-   - Goal: choose from the planned-but-not-started inventory only after the current demo path is stable.
-   - Entry condition:
-     - demo path is stable
-     - large-screen complexity has been reduced enough for safe edits
-     - final presentation script has no unresolved blockers
+     - attempts/history persistence unless explicitly selected
+     - Supabase schema changes unless explicitly required
+3. [ ] Sync docs after Quiz work.
+   - Risk-reward: high project clarity, low code risk.
+   - Goal: make README, architecture plan, and checklist reflect implemented Quiz and Slides state.
+4. [ ] Merge stable branch back to `main`.
+   - Risk-reward: high integration value, medium conflict risk.
+   - Goal: make the completed demo baseline official before the next feature branch.
+5. [ ] Start transcription capture on a fresh branch.
+   - Risk-reward: high feature value, higher scope risk.
+   - Goal: begin from the updated baseline rather than stacking another large feature on a long-lived branch.
 
 ## Planned But Not Started Yet (Do Not Add To Roadmap Until Approved)
 
@@ -337,12 +318,10 @@ Keep this list visible so planned ideas are not forgotten, but do not treat thes
   - Notifications
   - Settings
 - Learning features:
-  - `map -> quiz generation`
   - AI verdict comparison with uploaded/provided conclusions
   - guided AI tour with text narration and node highlighting
 - Export and sharing:
   - richer export beyond current note PDF export
-  - slides or Canva-ready presentation export
   - full sharing/collaboration workflow
 - Input and ingestion:
   - broader document ingestion beyond current local PDF import/source reader

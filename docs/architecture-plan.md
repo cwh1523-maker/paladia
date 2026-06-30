@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-18
+Last updated: 2026-06-30
 
 ## Purpose
 
@@ -15,7 +15,7 @@ Core loop:
 ## Current Project State
 
 - Feature-first Flutter structure is active: `lib/app`, `lib/core`, `lib/features`, `lib/shared`.
-- Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`.
+- Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`, `quiz`, `slides`.
 - Supabase is the source of truth for auth and persistence.
 - Supabase `profiles` is the app-owned source of truth for editable profile data.
 - Auth provider metadata is used only to seed/backfill missing profile values.
@@ -87,6 +87,13 @@ Core loop:
   - `AiMapRepository` now maps backend/network failures to recovery-oriented messages
   - the `Studio` generation flow keeps an app-styled retry notice after failure
   - successful generation clears stale failure notices before reloading/opening the generated map
+- Quiz generation is implemented as an MVP:
+  - `POST /generate-quiz-from-note` uses the existing bearer-token and note-ownership validation pattern
+  - Flutter persists generated quizzes, questions, options, explanations, and source snippets
+  - quiz attempts/history are intentionally deferred until the next explicit scope decision
+- Revision slide decks are implemented as an MVP:
+  - `POST /generate-slides-from-note` returns structured deck/slides data with evidence snippets and Canva layout hints
+  - Flutter persists slide decks/slides, supports reopen, soft-delete/restore, regenerate, Canva handoff, and editable `.pptx` export
 
 ## Data Flow (Current)
 
@@ -108,6 +115,14 @@ Core loop:
    - the main workspace dashboard
 6. Reopened maps render on the dedicated generated-map detail screen.
 7. Tapping a node opens a read-only evidence sheet that derives related incoming/outgoing connections from the already-loaded nodes and edges.
+
+### Studio Generated Outputs
+
+1. Flutter sends the saved note/source payload and Supabase bearer token to the backend.
+2. Backend validates session and note ownership before generation.
+3. Backend returns provider-neutral structured JSON for maps, quizzes, or revision slide decks.
+4. Flutter persists the generated output into Supabase-owned user data tables.
+5. Users reopen outputs from the note `Studio` tab and review evidence/export options in-app.
 
 ## Hardening Baseline (Completed)
 
@@ -138,11 +153,13 @@ Core loop:
 ## Backend Contract (Current)
 
 - Endpoint: `POST /generate-map-from-note`
+- Endpoint: `POST /generate-quiz-from-note`
+- Endpoint: `POST /generate-slides-from-note`
 - Required header: `Authorization: Bearer <supabase_access_token>`
 - Backend env required:
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
-- Backend role: validation + generation only; Flutter persists graph rows.
+- Backend role: validation + generation only; Flutter persists generated output rows.
 - Failure recovery remains Flutter-owned: the backend returns status/error information, while Flutter translates that into user-facing recovery guidance and retry actions.
 
 ## Build Progress
@@ -170,40 +187,32 @@ Core loop:
 - Step 21 Generated-map explainability persistence and display: completed.
 - Step 22 AI generation failure recovery and note-workspace component extraction checkpoint: completed.
 - Step 23 Generated-map output clarity and evidence preview/Inspector polish: completed.
+- Step 24 Evidence-backed quiz generation MVP: completed.
+- Step 25 Studio output navigation clarity: completed.
+- Step 26 Revision slide deck backend generation: completed.
+- Step 27 Revision slide deck Flutter persistence/view/export MVP: completed.
 
 ## Next Direction
 
-1. Final demo-path UI/UX stabilization:
-   - clarify visual differentiation across `Sources`, `Notes`, and `Studio`
-   - verify the existing demo path end to end on device
-   - tighten visible loading, empty, error, disabled, and success states on the demo path
-   - improve icon-only affordances and touch targets where needed
-2. Small presentation-component extraction:
-   - reduce future editing risk in `note_editor_screen.dart`
-   - extract only presentation-only pieces from `generated_map_screen.dart` when needed for UI polish
-   - avoid state-management, routing, repository, backend, or schema refactors
-3. Theme and spacing consistency pass:
-   - keep the existing Nexus dark workspace identity
-   - align local screen colors, card radii, text sizes, chips, and spacing with `AppTheme` and nearby screens
-   - avoid a full redesign or new UI library
-4. Demo-readiness package:
-   - prepare demo seed data
-   - write a timed walkthrough script
-   - record fallback behavior for hosted backend wake-up, deterministic generation, and missing evidence cases
-   - rerun final `flutter analyze` and `flutter test`
-5. Decide one next feature only after the above is stable:
-   - choose from the planned-but-not-started inventory only after the current demo path is stable
-   - do not start guided tour, Drive ingestion, export, direct edge tapping, or conversational explanation in parallel
+1. Preserve the current Slides checkpoint:
+   - keep generated platform registrant churn out of commits
+   - push `codex/sources-uiux-stabilization` once docs and validation are clean
+2. Return to Quiz quality debt:
+   - improve generated question quality and deterministic fallback quality
+   - keep provider details backend-only and preserve deterministic fallback
+   - avoid attempts/history schema work unless explicitly chosen
+3. Sync docs/checklists after the Quiz slice:
+   - keep README, architecture plan, and demo checklist aligned with implemented code
+4. Merge the stable branch back to `main` only after validation passes.
+5. Start transcription capture from the updated baseline on a fresh branch.
 
 ## Planned But Not Started Yet
 
 These are intentionally not part of the immediate roadmap. Keep them visible so originally planned scope is not lost.
 
 - Search, Notifications, and Settings workspace areas.
-- Minimal `map -> quiz generation`.
 - AI verdict comparison against uploaded/provided conclusions.
 - Guided AI tour with text narration and node highlighting.
-- Slides or Canva-ready presentation export.
 - Broader document ingestion beyond the current local PDF import/source reader.
 - Lecture transcript output choices.
 - Google Drive folder ingestion and master map.

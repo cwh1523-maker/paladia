@@ -1,6 +1,6 @@
 # Nexus
 
-Nexus is a Flutter-based FYP application for visual sensemaking. It helps a student turn dense study material into structured notes and interactive node maps that can be reopened, explored, and refined later.
+Nexus is a Flutter-based FYP application for visual sensemaking. It helps a student turn dense study material into structured notes, interactive node maps, evidence-backed quizzes, and revision slide decks that can be reopened, explored, and refined later.
 
 ## Current Stack
 
@@ -12,11 +12,11 @@ Nexus is a Flutter-based FYP application for visual sensemaking. It helps a stud
 
 1. User signs in with email/password or Google OAuth.
 2. User opens a note workspace with `Sources`, `Notes`, and `Studio` tabs.
-3. User writes or edits the source note in the `Notes` tab.
-4. Flutter sends the note payload and bearer token to the AI backend from `Studio`.
-5. Backend validates the token and note ownership, then returns structured map data.
-6. Flutter persists the generated map, nodes, and edges to Supabase.
-7. User reopens generated maps from the note workspace or main workspace, and views them on a dedicated map detail screen.
+3. User writes or edits the source note in the `Notes` tab, or imports/links PDF source material in `Sources`.
+4. Flutter sends the note/source payload and bearer token to the AI backend from `Studio`.
+5. Backend validates the token and note ownership, then returns structured generated output.
+6. Flutter persists generated maps, quizzes, or revision slide decks to Supabase.
+7. User reopens generated outputs from the note workspace and reviews evidence/export options.
 
 ## Run
 
@@ -66,7 +66,7 @@ set SUPABASE_ANON_KEY=<fill>
 
 - Core loop is implemented and verified locally: auth -> note create/edit -> AI map generation -> Supabase persistence -> map reopen from workspace.
 - Foundation verification is complete across happy path, negative auth, negative ownership, and partial-write rollback scenarios.
-- Local tooling verification is clean: `flutter analyze` passes and `flutter test` passes (`9` tests).
+- Local tooling verification is clean: `flutter analyze` passes and `flutter test` passes (`45` tests).
 - Google OAuth, profile persistence, auth bootstrap, and recovery-session cleanup are working.
 - Workspace shell and auth flow UI have been polished without changing the core data contracts.
 - Note workspace now uses `Sources`, `Notes`, and `Studio`, with read/edit mode, refined note actions, translation, PDF export, and dedicated generated-map viewing.
@@ -81,6 +81,14 @@ set SUPABASE_ANON_KEY=<fill>
   - tapping a generated-map node opens a compact evidence preview first
   - the full Evidence Inspector shows node details, related connection evidence, and incoming/outgoing context
   - generated maps use a roomier readable canvas, stronger node/edge visual hierarchy, and a compact floating status dock
+- Quiz MVP is implemented from saved note/PDF source material:
+  - backend quiz generation uses the same bearer-token and note-ownership validation model
+  - Flutter parses, persists, and reopens quizzes with questions, options, explanations, and source snippets
+  - the in-app quiz screen supports answer selection, reveal, scoring, and question review
+  - attempts/history remain deferred until explicitly chosen
+- Revision Slides MVP is implemented:
+  - backend slide generation returns structured revision decks with evidence and Canva-ready layout hints
+  - Flutter persists decks/slides, supports reopen, evidence toggle, delete/restore, regenerate, Canva handoff, and editable `.pptx` export
 
 ### Current Architecture State
 
@@ -89,6 +97,7 @@ set SUPABASE_ANON_KEY=<fill>
 - `profiles` is the editable profile source of truth; provider metadata is only for seed/backfill.
 - AI backend remains validation + generation only.
 - Flutter persists `maps`, `map_nodes`, and `map_edges`.
+- Flutter persists generated quizzes/questions/options and generated revision slide decks/slides.
 - `main_map_screen.dart` still orchestrates the main workspace; note-generated maps open on a dedicated detail screen.
 - Generated-map explainability remains node-driven and presentation-only after persistence:
   - backend prompt/output validation rejects vague provider edges before accepting generated output
@@ -141,6 +150,15 @@ set SUPABASE_ANON_KEY=<fill>
   - `lib/features/maps/data/map_node_model.dart`
   - `backend/app/server.py`
   - `backend/tests/test_server.py`
+- Quiz and slides:
+  - `lib/features/ai/data/ai_quiz_repository.dart`
+  - `lib/features/ai/data/ai_slides_repository.dart`
+  - `lib/features/quiz/...`
+  - `lib/features/slides/...`
+  - `test/features/ai/data/ai_quiz_repository_test.dart`
+  - `test/features/ai/data/ai_slides_repository_test.dart`
+  - `test/features/quiz/data/quiz_repository_test.dart`
+  - `test/features/slides/data/...`
 - Dependency/config:
   - `pubspec.yaml`
   - `pubspec.lock`
@@ -151,12 +169,6 @@ set SUPABASE_ANON_KEY=<fill>
 
 ### Next Recommended Steps
 
-- Follow the checkpoint audit roadmap before adding new features:
-  1. final demo-path UI/UX stabilization
-  2. small presentation-component extraction
-  3. theme and spacing consistency pass
-  4. demo-readiness package
-  5. one next feature decision only after the demo path is stable
+- Preserve the current Slides checkpoint on `codex/sources-uiux-stabilization`, then return to Quiz quality debt before starting transcription capture.
 - Keep generated Flutter registrant churn unstaged unless intentionally refreshing platform files.
-- Do not push `codex/generated-map-output-clarity` until the current documentation/planning sync is committed and the next UI/UX direction is chosen.
-- Keep radial/orbital interaction ideas, direct edge tapping, conversational explanation, Drive ingestion, quiz generation, and export features out of the immediate roadmap unless explicitly approved.
+- Keep radial/orbital interaction ideas, direct edge tapping, conversational explanation, Drive ingestion, and broader export/sharing features out of the immediate roadmap unless explicitly approved.
