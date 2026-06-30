@@ -6,11 +6,13 @@ import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
 import 'package:nexus/features/ai/data/ai_quiz_repository.dart';
+import 'package:nexus/features/ai/data/ai_slides_repository.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/note_quiz_source_resolver.dart';
+import 'package:nexus/features/notes/data/note_slide_source_resolver.dart';
 import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
 import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
 import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
@@ -23,6 +25,9 @@ import 'package:nexus/features/notes/presentation/widgets/source_reader_screen.d
 import 'package:nexus/features/quiz/data/quiz_model.dart';
 import 'package:nexus/features/quiz/data/quiz_repository.dart';
 import 'package:nexus/features/quiz/presentation/quiz_screen.dart';
+import 'package:nexus/features/slides/data/slide_deck_model.dart';
+import 'package:nexus/features/slides/data/slide_deck_repository.dart';
+import 'package:nexus/features/slides/presentation/slide_deck_screen.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
 
@@ -130,9 +135,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _notesRepository = const NotesRepository();
   final _mapsRepository = const MapsRepository();
   final _quizRepository = const QuizRepository();
+  final _slideDeckRepository = const SlideDeckRepository();
   final _aiMapRepository = const AiMapRepository();
   final _aiQuizRepository = const AiQuizRepository();
+  final _aiSlidesRepository = const AiSlidesRepository();
   final _quizSourceResolver = const NoteQuizSourceResolver();
+  final _slideSourceResolver = const NoteSlideSourceResolver();
   final _translationService = NoteTranslationService();
   final _pdfExportService = const NotePdfExportService();
   final _pdfImportService = const NotePdfImportService();
@@ -145,6 +153,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   NoteModel? _currentNote;
   Future<List<MapModel>>? _noteMapsFuture;
   Future<List<QuizModel>>? _noteQuizzesFuture;
+  Future<List<SlideDeckModel>>? _noteSlideDecksFuture;
   String _savedTitle = '';
   String _savedContent = '';
   String? _savedCategory;
@@ -161,6 +170,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   bool _isSaving = false;
   bool _isGeneratingMap = false;
   bool _isGeneratingQuiz = false;
+  bool _isGeneratingSlides = false;
   bool _isDeletingNote = false;
   bool _isTranslating = false;
   bool _isExportingPdf = false;
@@ -184,6 +194,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return _isSaving ||
         _isGeneratingMap ||
         _isGeneratingQuiz ||
+        _isGeneratingSlides ||
         _isDeletingNote ||
         _isTranslating ||
         _isExportingPdf ||
@@ -314,6 +325,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       }
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
       _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(note.id);
+      _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(note.id);
       unawaited(_hydrateStoredReaderCache());
     }
 
@@ -472,6 +484,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     setState(() {
       _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
       _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(note.id);
+      _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(note.id);
     });
   }
 
@@ -1017,6 +1030,26 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _reloadNoteOutputs();
   }
 
+  Future<void> _openSlideDeck(SlideDeckModel deck) async {
+    await Navigator.push(
+      context,
+      _buildWorkspaceRoute(
+        SlideDeckScreen(
+          deck: deck,
+          repository: _slideDeckRepository,
+          onRegenerate: () => _generateSlides(
+            styleOverride: deck.style,
+            showPreparationOverlay: false,
+            showSuccessSheet: false,
+            openAfterSuccess: false,
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _reloadNoteOutputs();
+  }
+
   Future<bool> _saveNote({bool showFeedback = true}) async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
@@ -1116,6 +1149,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _latestImportedPdfPageCount = _savedPdfSource?.pageCount;
         _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
         _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(savedNote.id);
+        _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(
+          savedNote.id,
+        );
       });
 
       if (uploadedPdfSource != null && importedPdfForCache != null) {
@@ -1344,6 +1380,157 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         });
       }
     }
+  }
+
+  Future<SlideDeckModel?> _generateSlides({
+    String? styleOverride,
+    bool showPreparationOverlay = true,
+    bool showSuccessSheet = true,
+    bool openAfterSuccess = true,
+  }) async {
+    if (_isGeneratingSlides) {
+      _showMessage('Slide generation already in progress.');
+      return null;
+    }
+
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      _showMessage('Add a note title before generating slides.');
+      return null;
+    }
+
+    final selectedStyle = styleOverride ?? await _promptSlideDeckStyle();
+    if (!mounted || selectedStyle == null) {
+      return null;
+    }
+
+    final saved = await _saveNote(showFeedback: false);
+    if (!saved) return null;
+
+    final note = _currentNote;
+    if (note == null) return null;
+
+    setState(() {
+      _isGeneratingSlides = true;
+    });
+
+    try {
+      final sourceMaterial = showPreparationOverlay
+          ? await _runWithBusyOverlay<NoteSlideSourceMaterial>(
+              title: 'Preparing Slide Source',
+              initialMessage:
+                  'Checking the saved note and PDF source before slide generation.',
+              action: (updateMessage) {
+                return _slideSourceResolver.resolve(
+                  note: note,
+                  activeImport: _activeImportedPdf,
+                  onProgress: updateMessage,
+                );
+              },
+            )
+          : await _slideSourceResolver.resolve(
+              note: note,
+              activeImport: _activeImportedPdf,
+            );
+
+      if (!sourceMaterial.hasUsableSource) {
+        throw const AppException(
+          'Add a PDF source or write note content before generating slides.',
+        );
+      }
+
+      final generated = await _aiSlidesRepository.generateSlidesFromNote(
+        note: note,
+        pdfSourceText: sourceMaterial.pdfSourceText,
+        style: selectedStyle,
+        includeEvidence: true,
+      );
+      final createdDeck = await _slideDeckRepository
+          .createGeneratedSlideDeckFromNote(noteId: note.id, deck: generated);
+      if (!mounted) return null;
+      _dismissWorkspaceNotice();
+      _reloadNoteOutputs();
+      setState(() {
+        _currentTab = _NoteWorkspaceTab.studio;
+      });
+      if (!showSuccessSheet) {
+        _showMessage('Slides regenerated. Open the latest deck from Studio.');
+        return createdDeck;
+      }
+      final openDeck = await showNexusSuccessSheet(
+        context: context,
+        title: 'Slides generated',
+        message:
+            '${createdDeck.title} is saved to this workspace. Open it now to review the revision deck and source evidence.',
+        accent: accentMagenta,
+        iconAsset: NexusIcons.star,
+        primaryLabel: 'Open slides',
+        secondaryLabel: 'Stay in Studio',
+      );
+      if (!mounted) return null;
+      if (openAfterSuccess && openDeck != false) {
+        await _openSlideDeck(createdDeck);
+      }
+      return createdDeck;
+    } on _BusyOverlayCancelled {
+      if (!mounted) return null;
+      _showMessage('Slide source preparation was cancelled.');
+      return null;
+    } on AppException catch (error) {
+      if (!mounted) return null;
+      _showMessage(error.message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.slideshow_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Slide generation paused',
+          message: error.message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateSlides());
+          },
+        ),
+      );
+      return null;
+    } catch (error) {
+      if (!mounted) return null;
+      final message = _unexpectedSlideFailureMessage(error);
+      _showMessage(message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.slideshow_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Slide generation paused',
+          message: message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateSlides());
+          },
+        ),
+      );
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGeneratingSlides = false;
+        });
+      }
+    }
+  }
+
+  Future<String?> _promptSlideDeckStyle() {
+    return showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return _SlideDeckStyleSheet(
+          onSelected: (style) => Navigator.pop(sheetContext, style),
+        );
+      },
+    );
   }
 
   void _switchTab(_NoteWorkspaceTab tab) {
@@ -2176,6 +2363,41 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
+  String _slideStyleLabel(String style) {
+    switch (style) {
+      case 'dark_minimalist':
+        return 'Dark deck';
+      case 'neutral_simple':
+        return 'Neutral deck';
+      case 'clean_light':
+      default:
+        return 'Light deck';
+    }
+  }
+
+  String _unexpectedSlideFailureMessage(Object error) {
+    final details = _compactErrorDetails(error);
+    if (details.isEmpty) {
+      return 'Failed to generate AI slides.';
+    }
+    return 'Slides were generated, but Nexus could not save or reopen the deck. Details: $details';
+  }
+
+  String _compactErrorDetails(Object error) {
+    final raw = error.toString().trim();
+    if (raw.isEmpty) return '';
+    final normalized = raw
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceFirst('PostgrestException(message:', '')
+        .replaceFirst('Exception:', '')
+        .trim();
+    const maxLength = 180;
+    if (normalized.length <= maxLength) {
+      return normalized;
+    }
+    return '${normalized.substring(0, maxLength).trim()}...';
+  }
+
   Widget _buildBody() {
     switch (_currentTab) {
       case _NoteWorkspaceTab.sources:
@@ -2589,246 +2811,293 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         return FutureBuilder<List<QuizModel>>(
           future: _noteQuizzesFuture,
           builder: (context, quizSnapshot) {
-            final savedMaps = mapSnapshot.data ?? const <MapModel>[];
-            final savedQuizzes = quizSnapshot.data ?? const <QuizModel>[];
-            final latestMap = savedMaps.isEmpty ? null : savedMaps.first;
-            final latestQuiz = savedQuizzes.isEmpty ? null : savedQuizzes.first;
-            final isLoadingOutputs =
-                mapSnapshot.connectionState == ConnectionState.waiting ||
-                quizSnapshot.connectionState == ConnectionState.waiting;
-            final hasOutputError =
-                mapSnapshot.hasError || quizSnapshot.hasError;
-            final hasSavedOutputs =
-                savedMaps.isNotEmpty || savedQuizzes.isNotEmpty;
+            return FutureBuilder<List<SlideDeckModel>>(
+              future: _noteSlideDecksFuture,
+              builder: (context, deckSnapshot) {
+                final savedMaps = mapSnapshot.data ?? const <MapModel>[];
+                final savedQuizzes = quizSnapshot.data ?? const <QuizModel>[];
+                final savedDecks =
+                    deckSnapshot.data ?? const <SlideDeckModel>[];
+                final latestMap = savedMaps.isEmpty ? null : savedMaps.first;
+                final latestQuiz = savedQuizzes.isEmpty
+                    ? null
+                    : savedQuizzes.first;
+                final latestDeck = savedDecks.isEmpty ? null : savedDecks.first;
+                final isLoadingOutputs =
+                    mapSnapshot.connectionState == ConnectionState.waiting ||
+                    quizSnapshot.connectionState == ConnectionState.waiting ||
+                    deckSnapshot.connectionState == ConnectionState.waiting;
+                final hasOutputError =
+                    mapSnapshot.hasError ||
+                    quizSnapshot.hasError ||
+                    deckSnapshot.hasError;
+                final hasSavedOutputs =
+                    savedMaps.isNotEmpty ||
+                    savedQuizzes.isNotEmpty ||
+                    savedDecks.isNotEmpty;
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_hasImportedPdfSource) ...[
-                    _buildSectionLabel('Active Source'),
-                    _InfoCard(
-                      icon: Icons.picture_as_pdf_outlined,
-                      iconTint: softGold,
-                      title: _activePdfSourceLabel!,
-                      subtitle:
-                          'Quiz can use the stored PDF text directly. Node Map still uses the refined note text.',
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          const NoteMetaChip(label: 'PDF source'),
-                          if (_latestImportedPdfPageCount != null)
-                            NoteMetaChip(
-                              label: '${_latestImportedPdfPageCount!} pages',
-                            ),
-                          NoteMetaChip(
-                            label: _hasUnsavedChanges
-                                ? 'Save before generate'
-                                : 'Ready for generate',
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-                  if (_hasImportedPdfSource && _isContentEmpty) ...[
-                    _InfoCard(
-                      icon: Icons.edit_note_rounded,
-                      iconTint: softGold,
-                      title: 'Node Map waits for refined note content',
-                      subtitle:
-                          'Quiz can use the saved PDF source. Move selected pages or excerpts into Notes when you want maps and quizzes to follow your refined focus.',
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: () =>
-                              _switchTab(_NoteWorkspaceTab.sources),
-                          child: const Text('Open Sources'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-                  _buildSectionLabel('Generate'),
-                  _StudioActionCard(
-                    icon: Icons.account_tree_rounded,
-                    iconTint: accentMagenta,
-                    title: 'Node Map',
-                    subtitle:
-                        'Turn the saved note into a source-backed visual map with node and connection evidence ready for inspection.',
-                    statusLabel: !_hasSavedWorkspace
-                        ? 'Save note first'
-                        : _isContentEmpty
-                        ? 'Add note content first'
-                        : (latestMap == null
-                              ? 'Ready to generate'
-                              : 'Ready to regenerate'),
-                    primaryActionLabel: latestMap == null
-                        ? 'Generate'
-                        : 'Regenerate',
-                    onPrimaryAction:
-                        !_hasSavedWorkspace ||
-                            _isGeneratingMap ||
-                            _isContentEmpty
-                        ? null
-                        : _generateNodeMap,
-                    secondaryActionLabel: latestMap == null
-                        ? null
-                        : 'Open evidence map',
-                    onSecondaryAction: latestMap == null
-                        ? null
-                        : () => _openGeneratedMap(latestMap),
-                    isBusy: _isGeneratingMap,
-                  ),
-                  const SizedBox(height: 14),
-                  _StudioActionCard(
-                    icon: Icons.quiz_outlined,
-                    iconTint: accentMagenta,
-                    title: 'Generate Quiz',
-                    subtitle:
-                        'Create revision questions from this note and its source-backed concepts.',
-                    statusLabel: !_hasSavedWorkspace
-                        ? 'Save note first'
-                        : (!_hasImportedPdfSource && _isContentEmpty)
-                        ? 'Add PDF or note text first'
-                        : (latestQuiz == null
-                              ? 'Ready to generate'
-                              : 'Ready to regenerate'),
-                    primaryActionLabel: latestQuiz == null
-                        ? 'Generate Quiz'
-                        : 'Regenerate',
-                    onPrimaryAction:
-                        !_hasSavedWorkspace ||
-                            _isGeneratingQuiz ||
-                            (!_hasImportedPdfSource && _isContentEmpty)
-                        ? null
-                        : _generateQuiz,
-                    secondaryActionLabel: latestQuiz == null
-                        ? null
-                        : 'Open quiz',
-                    onSecondaryAction: latestQuiz == null
-                        ? null
-                        : () => _openQuiz(latestQuiz),
-                    isBusy: _isGeneratingQuiz,
-                  ),
-                  const SizedBox(height: 14),
-                  const _StudioActionCard(
-                    icon: Icons.style_outlined,
-                    iconTint: textGrey,
-                    title: 'Flashcards',
-                    subtitle:
-                        'Create compact revision cards later without changing the source or note structure.',
-                    statusLabel: 'Planned output',
-                  ),
-                  const SizedBox(height: 22),
-                  _buildSectionLabel('Saved Outputs'),
-                  if (!_hasSavedWorkspace)
-                    _InfoCard(
-                      icon: Icons.lock_outline_rounded,
-                      iconTint: Colors.white,
-                      title: 'Studio unlocks after first save',
-                      subtitle:
-                          'Save the note once so outputs can stay linked to a stable workspace record.',
-                      child: const SizedBox.shrink(),
-                    )
-                  else if (isLoadingOutputs)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: darkPanel,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: Colors.white10),
-                      ),
-                      child: const Column(
-                        children: [
-                          SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: primaryPurple,
-                            ),
-                          ),
-                          SizedBox(height: 14),
-                          Text(
-                            'Loading saved outputs...',
-                            style: TextStyle(color: textGrey, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (hasOutputError)
-                    _InfoCard(
-                      icon: Icons.error_outline_rounded,
-                      iconTint: Colors.redAccent,
-                      title: 'Failed to load outputs',
-                      subtitle:
-                          'The note is still intact. Refresh this screen or save again after connectivity stabilizes.',
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: _reloadNoteOutputs,
-                          child: const Text('Retry'),
-                        ),
-                      ),
-                    )
-                  else if (!hasSavedOutputs)
-                    _InfoCard(
-                      icon: Icons.layers_clear_outlined,
-                      iconTint: primaryPurple,
-                      title: 'No outputs saved yet',
-                      subtitle:
-                          'Generate an evidence-backed node map or source quiz so outputs stay grounded on this note.',
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed:
-                              _isGeneratingQuiz ||
-                                  (!_hasImportedPdfSource && _isContentEmpty)
-                              ? null
-                              : _generateQuiz,
-                          child: const Text('Generate Quiz'),
-                        ),
-                      ),
-                    )
-                  else
-                    Column(
-                      children: [
-                        ...savedMaps.map(
-                          (map) => Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _OutputCard(
-                              title: map.title,
-                              subtitle:
-                                  '${_formatDate(map.updatedAt)} - Evidence-ready',
-                              tag: map.isPinned ? 'Pinned map' : 'Node map',
-                              icon: Icons.account_tree_outlined,
-                              accent: accentMagenta,
-                              onTap: () => _openGeneratedMap(map),
-                            ),
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_hasImportedPdfSource) ...[
+                        _buildSectionLabel('Active Source'),
+                        _InfoCard(
+                          icon: Icons.picture_as_pdf_outlined,
+                          iconTint: softGold,
+                          title: _activePdfSourceLabel!,
+                          subtitle:
+                              'Quiz and Slides can use the stored PDF text directly. Node Map still uses the refined note text.',
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              const NoteMetaChip(label: 'PDF source'),
+                              if (_latestImportedPdfPageCount != null)
+                                NoteMetaChip(
+                                  label:
+                                      '${_latestImportedPdfPageCount!} pages',
+                                ),
+                              NoteMetaChip(
+                                label: _hasUnsavedChanges
+                                    ? 'Save before generate'
+                                    : 'Ready for generate',
+                              ),
+                            ],
                           ),
                         ),
-                        ...savedQuizzes.map(
-                          (quiz) => Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _OutputCard(
-                              title: quiz.title,
-                              subtitle:
-                                  '${_formatDate(quiz.updatedAt)} - Source quiz ready',
-                              tag: 'Quiz',
-                              icon: Icons.quiz_outlined,
-                              accent: accentMagenta,
-                              onTap: () => _openQuiz(quiz),
-                            ),
-                          ),
-                        ),
+                        const SizedBox(height: 18),
                       ],
-                    ),
-                ],
-              ),
+                      if (_hasImportedPdfSource && _isContentEmpty) ...[
+                        _InfoCard(
+                          icon: Icons.edit_note_rounded,
+                          iconTint: softGold,
+                          title: 'Node Map waits for refined note content',
+                          subtitle:
+                              'Quiz and Slides can use the saved PDF source. Move selected pages or excerpts into Notes when you want maps to follow your refined focus.',
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () =>
+                                  _switchTab(_NoteWorkspaceTab.sources),
+                              child: const Text('Open Sources'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      _buildSectionLabel('Generate'),
+                      _StudioActionCard(
+                        icon: Icons.account_tree_rounded,
+                        iconTint: accentMagenta,
+                        title: 'Evidence Map',
+                        subtitle:
+                            'Map relationships from refined note text, then inspect node and connection evidence.',
+                        statusLabel: !_hasSavedWorkspace
+                            ? 'Save note first'
+                            : _isContentEmpty
+                            ? 'Add note content first'
+                            : 'Ready to Generate',
+                        primaryActionLabel: latestMap == null
+                            ? 'Build map'
+                            : 'Regenerate',
+                        onPrimaryAction:
+                            !_hasSavedWorkspace ||
+                                _isGeneratingMap ||
+                                _isContentEmpty
+                            ? null
+                            : _generateNodeMap,
+                        secondaryActionLabel: latestMap == null
+                            ? null
+                            : 'Inspect evidence',
+                        onSecondaryAction: latestMap == null
+                            ? null
+                            : () => _openGeneratedMap(latestMap),
+                        isBusy: _isGeneratingMap,
+                      ),
+                      const SizedBox(height: 14),
+                      _StudioActionCard(
+                        icon: Icons.quiz_outlined,
+                        iconTint: noteLavender,
+                        title: 'Practice Quiz',
+                        subtitle:
+                            'Create answerable revision checks with explanations after each reveal.',
+                        statusLabel: !_hasSavedWorkspace
+                            ? 'Save note first'
+                            : (!_hasImportedPdfSource && _isContentEmpty)
+                            ? 'Add PDF or note text first'
+                            : 'Ready to Generate',
+                        primaryActionLabel: latestQuiz == null
+                            ? 'Generate Quiz'
+                            : 'Regenerate',
+                        onPrimaryAction:
+                            !_hasSavedWorkspace ||
+                                _isGeneratingQuiz ||
+                                (!_hasImportedPdfSource && _isContentEmpty)
+                            ? null
+                            : _generateQuiz,
+                        secondaryActionLabel: latestQuiz == null
+                            ? null
+                            : 'Open quiz',
+                        onSecondaryAction: latestQuiz == null
+                            ? null
+                            : () => _openQuiz(latestQuiz),
+                        isBusy: _isGeneratingQuiz,
+                      ),
+                      const SizedBox(height: 14),
+                      _StudioActionCard(
+                        icon: Icons.slideshow_outlined,
+                        iconTint: softGold,
+                        title: 'Revision Slides',
+                        subtitle:
+                            'Turn the PDF-first source into a 4-8 slide study deck with style and evidence options.',
+                        statusLabel: !_hasSavedWorkspace
+                            ? 'Save note first'
+                            : (!_hasImportedPdfSource && _isContentEmpty)
+                            ? 'Add PDF or note text first'
+                            : 'Ready to Generate',
+                        primaryActionLabel: latestDeck == null
+                            ? 'Create deck'
+                            : 'Regenerate',
+                        onPrimaryAction:
+                            !_hasSavedWorkspace ||
+                                _isGeneratingSlides ||
+                                (!_hasImportedPdfSource && _isContentEmpty)
+                            ? null
+                            : _generateSlides,
+                        secondaryActionLabel: latestDeck == null
+                            ? null
+                            : 'Preview deck',
+                        onSecondaryAction: latestDeck == null
+                            ? null
+                            : () => _openSlideDeck(latestDeck),
+                        isBusy: _isGeneratingSlides,
+                      ),
+                      const SizedBox(height: 22),
+                      _buildSectionLabel('Saved Outputs'),
+                      if (!_hasSavedWorkspace)
+                        _InfoCard(
+                          icon: Icons.lock_outline_rounded,
+                          iconTint: Colors.white,
+                          title: 'Studio unlocks after first save',
+                          subtitle:
+                              'Save the note once so outputs can stay linked to a stable workspace record.',
+                          child: const SizedBox.shrink(),
+                        )
+                      else if (isLoadingOutputs)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: darkPanel,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: const Column(
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: primaryPurple,
+                                ),
+                              ),
+                              SizedBox(height: 14),
+                              Text(
+                                'Loading saved outputs...',
+                                style: TextStyle(color: textGrey, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (hasOutputError)
+                        _InfoCard(
+                          icon: Icons.error_outline_rounded,
+                          iconTint: Colors.redAccent,
+                          title: 'Failed to load outputs',
+                          subtitle:
+                              'The note is still intact. Refresh this screen or save again after connectivity stabilizes.',
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: _reloadNoteOutputs,
+                              child: const Text('Retry'),
+                            ),
+                          ),
+                        )
+                      else if (!hasSavedOutputs)
+                        _InfoCard(
+                          icon: Icons.layers_clear_outlined,
+                          iconTint: primaryPurple,
+                          title: 'No outputs saved yet',
+                          subtitle:
+                              'Generate an evidence-backed node map, source quiz, or revision deck so outputs stay grounded on this note.',
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed:
+                                  _isGeneratingSlides ||
+                                      (!_hasImportedPdfSource &&
+                                          _isContentEmpty)
+                                  ? null
+                                  : _generateSlides,
+                              child: const Text('Generate Slides'),
+                            ),
+                          ),
+                        )
+                      else
+                        Column(
+                          children: [
+                            ...savedMaps.map(
+                              (map) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _OutputCard(
+                                  title: map.title,
+                                  subtitle:
+                                      '${_formatDate(map.updatedAt)} - Evidence-ready',
+                                  tag: map.isPinned ? 'Pinned map' : 'Node map',
+                                  icon: Icons.account_tree_rounded,
+                                  accent: accentMagenta,
+                                  onTap: () => _openGeneratedMap(map),
+                                ),
+                              ),
+                            ),
+                            ...savedQuizzes.map(
+                              (quiz) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _OutputCard(
+                                  title: quiz.title,
+                                  subtitle:
+                                      '${_formatDate(quiz.updatedAt)} - Source quiz ready',
+                                  tag: 'Quiz',
+                                  icon: Icons.quiz_outlined,
+                                  accent: noteLavender,
+                                  onTap: () => _openQuiz(quiz),
+                                ),
+                              ),
+                            ),
+                            ...savedDecks.map(
+                              (deck) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _OutputCard(
+                                  title: deck.title,
+                                  subtitle:
+                                      '${_formatDate(deck.updatedAt)} - Revision deck ready',
+                                  tag: _slideStyleLabel(deck.style),
+                                  icon: Icons.slideshow_outlined,
+                                  accent: softGold,
+                                  onTap: () => _openSlideDeck(deck),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                );
+              },
             );
           },
         );
@@ -4209,6 +4478,89 @@ class _SourceStateBadge extends StatelessWidget {
           color: accent,
           fontSize: 11,
           fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
+class _SlideDeckStyleSheet extends StatelessWidget {
+  const _SlideDeckStyleSheet({required this.onSelected});
+
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          decoration: BoxDecoration(
+            color: _NoteEditorScreenState.darkPanelRaised,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const Text(
+                'Choose slide style',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The deck content stays academic and source-grounded. Style only affects the preview/export direction.',
+                style: TextStyle(
+                  color: _NoteEditorScreenState.textGrey.withValues(
+                    alpha: 0.84,
+                  ),
+                  fontSize: 13,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _SheetActionTile(
+                icon: Icons.light_mode_outlined,
+                title: 'Clean light',
+                subtitle: 'White academic deck with restrained accents.',
+                iconColor: _NoteEditorScreenState.softGold,
+                onTap: () => onSelected('clean_light'),
+              ),
+              _SheetActionTile(
+                icon: Icons.dark_mode_outlined,
+                title: 'Dark minimalist',
+                subtitle: 'Dark revision deck for focused study preview.',
+                iconColor: _NoteEditorScreenState.accentMagenta,
+                onTap: () => onSelected('dark_minimalist'),
+              ),
+              _SheetActionTile(
+                icon: Icons.tune_outlined,
+                title: 'Neutral simple',
+                subtitle: 'Muted low-distraction deck for broad topics.',
+                iconColor: _NoteEditorScreenState.primaryPurple,
+                onTap: () => onSelected('neutral_simple'),
+              ),
+            ],
+          ),
         ),
       ),
     );
