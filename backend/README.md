@@ -56,6 +56,8 @@ Quiz and revision slide generation follow the same backend boundary:
 - Flutter owns persistence of generated quizzes, questions, options, slide decks, and slides.
 - Provider-specific `LLM_*` details stay backend-only and deterministic fallback remains available.
 
+Quiz generation now applies quality rules before accepting provider output. Questions must stay source-grounded, include source snippets, avoid generic title-only prompts, vary correct-answer positions, and avoid repeated true/false answers that are all `True`. Deterministic fallback uses compact exam-style multiple-choice questions with plausible source-derived distractors instead of raw full source chunks as answer options.
+
 Optional provider-neutral LLM config:
 
 ```powershell

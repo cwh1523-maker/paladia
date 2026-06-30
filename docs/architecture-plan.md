@@ -90,6 +90,9 @@ Core loop:
 - Quiz generation is implemented as an MVP:
   - `POST /generate-quiz-from-note` uses the existing bearer-token and note-ownership validation pattern
   - Flutter persists generated quizzes, questions, options, explanations, and source snippets
+  - provider prompts prefer exam-style concept, comparison, consequence, and application questions over generic recall
+  - provider output is rejected when correct answers do not vary or repeated true/false questions are all true
+  - deterministic fallback remains provider-neutral and now builds compact multiple-choice questions with source snippets, concise options, plausible distractors, and rotated correct-answer positions
   - quiz attempts/history are intentionally deferred until the next explicit scope decision
 - Revision slide decks are implemented as an MVP:
   - `POST /generate-slides-from-note` returns structured deck/slides data with evidence snippets and Canva layout hints
@@ -142,6 +145,7 @@ Core loop:
 14. AI generation failure recovery is handled in Flutter with clearer messages and retry UI while preserving deterministic backend fallback and the `POST /generate-map-from-note` response contract.
 15. Provider-backed generated-map output is quality-gated for useful evidence and meaningful edge labels; rejected provider output falls back deterministically without changing the response contract.
 16. Generated-map evidence inspection is now demo-ready through a compact preview plus full Evidence Inspector rather than a single large sheet.
+17. Quiz generation quality has been tightened without changing the response contract: prompts require source-grounded exam-style questions, fallback avoids all-A/raw-sentence output, and every accepted question keeps a source snippet.
 
 ## Architecture Rules
 
@@ -191,20 +195,16 @@ Core loop:
 - Step 25 Studio output navigation clarity: completed.
 - Step 26 Revision slide deck backend generation: completed.
 - Step 27 Revision slide deck Flutter persistence/view/export MVP: completed.
+- Step 28 Quiz generation quality and docs sync: completed.
 
 ## Next Direction
 
-1. Preserve the current Slides checkpoint:
+1. Validate and push the current Quiz quality/docs checkpoint:
    - keep generated platform registrant churn out of commits
-   - push `codex/sources-uiux-stabilization` once docs and validation are clean
-2. Return to Quiz quality debt:
-   - improve generated question quality and deterministic fallback quality
-   - keep provider details backend-only and preserve deterministic fallback
-   - avoid attempts/history schema work unless explicitly chosen
-3. Sync docs/checklists after the Quiz slice:
-   - keep README, architecture plan, and demo checklist aligned with implemented code
-4. Merge the stable branch back to `main` only after validation passes.
-5. Start transcription capture from the updated baseline on a fresh branch.
+   - run `git diff --check`, backend tests, `flutter analyze`, and `flutter test`
+   - push `codex/sources-uiux-stabilization` after the checkpoint is clean
+2. Merge the stable branch back to `main` only after validation passes.
+3. Start transcription capture from the updated baseline on a fresh branch.
 
 ## Planned But Not Started Yet
 

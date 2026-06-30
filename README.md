@@ -85,6 +85,8 @@ set SUPABASE_ANON_KEY=<fill>
   - backend quiz generation uses the same bearer-token and note-ownership validation model
   - Flutter parses, persists, and reopens quizzes with questions, options, explanations, and source snippets
   - the in-app quiz screen supports answer selection, reveal, scoring, and question review
+  - provider prompts now prefer source-grounded exam-style questions, plausible distractors, varied correct-answer positions, and required source snippets
+  - deterministic fallback now produces compact multiple-choice revision questions instead of raw source-sentence options or always-true true/false padding
   - attempts/history remain deferred until explicitly chosen
 - Revision Slides MVP is implemented:
   - backend slide generation returns structured revision decks with evidence and Canva-ready layout hints
@@ -169,6 +171,7 @@ set SUPABASE_ANON_KEY=<fill>
 
 ### Next Recommended Steps
 
-- Preserve the current Slides checkpoint on `codex/sources-uiux-stabilization`, then return to Quiz quality debt before starting transcription capture.
+- Validate and push the current Quiz quality/docs checkpoint on `codex/sources-uiux-stabilization`.
+- Merge the stable branch back to `main` after validation is clean, then start transcription capture from a fresh branch.
 - Keep generated Flutter registrant churn unstaged unless intentionally refreshing platform files.
 - Keep radial/orbital interaction ideas, direct edge tapping, conversational explanation, Drive ingestion, and broader export/sharing features out of the immediate roadmap unless explicitly approved.

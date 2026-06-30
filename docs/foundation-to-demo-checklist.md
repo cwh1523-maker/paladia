@@ -131,6 +131,8 @@ Purpose: execute the agreed priority order without scope drift.
   - backend endpoint validates bearer session and note ownership before generation
   - generated quiz payloads include questions, options, explanations, and source snippets
   - Flutter persists and reopens quizzes from the note `Studio` flow
+  - provider prompts now target source-grounded exam-style questions with plausible distractors and varied correct-answer positions
+  - deterministic fallback now avoids raw source chunks as options and produces compact source-backed multiple-choice questions
   - attempts/history are intentionally deferred
 - Completed revision slide deck MVP:
   - backend endpoint generates structured revision decks with evidence and Canva layout hints
@@ -240,7 +242,7 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 - [x] Option A: `PDF import -> note -> map` local note-preparation flow.
 - [x] Option B: `note/PDF source -> quiz generation` MVP.
 - [x] Add minimal tests for chosen slice.
-- [ ] Improve Quiz quality before transcription capture.
+- [x] Improve Quiz quality before transcription capture.
 
 ## 4A) Current Note/PDF Polish Queue
 
@@ -289,17 +291,17 @@ Use this roadmap before starting another feature. It is ranked by priority and r
      - keep generated platform registrants unstaged
      - run `git diff --check`, `flutter analyze`, and `flutter test`
      - push `codex/sources-uiux-stabilization`
-2. [ ] Return to Quiz quality debt.
+2. [x] Return to Quiz quality debt.
    - Risk-reward: high demo reward, medium implementation risk.
    - Goal: improve the existing Quiz MVP before opening transcription scope.
    - Scope:
-     - improve generated question/fallback quality
-     - keep explanations and source snippets evidence-backed
-     - add focused tests for parser/backend/repository changes
+     - improved generated question/fallback quality
+     - kept explanations and source snippets evidence-backed
+     - added focused backend tests for provider prompt rules, fallback output quality, and answer-position variation
    - Do not include:
      - attempts/history persistence unless explicitly selected
      - Supabase schema changes unless explicitly required
-3. [ ] Sync docs after Quiz work.
+3. [x] Sync docs after Quiz work.
    - Risk-reward: high project clarity, low code risk.
    - Goal: make README, architecture plan, and checklist reflect implemented Quiz and Slides state.
 4. [ ] Merge stable branch back to `main`.
