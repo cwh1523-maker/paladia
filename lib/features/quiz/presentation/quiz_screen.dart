@@ -366,12 +366,21 @@ class _QuizScreenState extends State<QuizScreen> {
               ),
               const SizedBox(height: 12),
               for (var i = 0; i < questions.length; i++)
-                _ResultRow(
-                  number: i + 1,
-                  prompt: questions[i].question.prompt,
-                  isCorrect: questions[i].isCorrectAnswer(
-                    _selectedAnswers['q$i'] ?? '',
-                  ),
+                Builder(
+                  builder: (context) {
+                    final item = questions[i];
+                    final selectedKey = _selectedAnswers['q$i'];
+                    final selectedOption = _optionForKey(item, selectedKey);
+                    return _ResultRow(
+                      number: i + 1,
+                      prompt: item.question.prompt,
+                      isCorrect: item.isCorrectAnswer(selectedKey ?? ''),
+                      selectedAnswer: selectedOption?.text,
+                      correctAnswer: item.correctOption?.text,
+                      explanation: item.question.explanation,
+                      sourceSnippet: _trimmed(item.question.sourceSnippet),
+                    );
+                  },
                 ),
             ],
           ),
@@ -409,8 +418,15 @@ class _QuizScreenState extends State<QuizScreen> {
 
   String get _sourceLabel {
     switch (widget.quiz.sourceMode) {
+      case 'pdf_note':
       case 'pdf_and_note':
         return 'PDF and note focus';
+      case 'pdf_note_map':
+        return 'PDF, note, and map context';
+      case 'pdf_map':
+        return 'PDF and map context';
+      case 'note_map':
+        return 'note and map context';
       case 'pdf':
         return 'PDF source';
       case 'note':
@@ -418,6 +434,21 @@ class _QuizScreenState extends State<QuizScreen> {
       default:
         return 'saved source material';
     }
+  }
+
+  static QuizOptionModel? _optionForKey(
+    QuizQuestionWithOptions item,
+    String? optionKey,
+  ) {
+    if (optionKey == null) {
+      return null;
+    }
+    for (final option in item.options) {
+      if (option.optionKey == optionKey) {
+        return option;
+      }
+    }
+    return null;
   }
 
   static String _questionTypeLabel(String value) {
@@ -882,54 +913,113 @@ class _ResultRow extends StatelessWidget {
     required this.number,
     required this.prompt,
     required this.isCorrect,
+    required this.selectedAnswer,
+    required this.correctAnswer,
+    required this.explanation,
+    required this.sourceSnippet,
   });
 
   final int number;
   final String prompt;
   final bool isCorrect;
+  final String? selectedAnswer;
+  final String? correctAnswer;
+  final String explanation;
+  final String? sourceSnippet;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = isCorrect
+        ? _QuizScreenState._success
+        : _QuizScreenState._danger;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: _QuizScreenState._panelDecoration(
+        color: _QuizScreenState._darkPanelRaised,
+        borderColor: accent.withValues(alpha: 0.28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$number',
+                  style: TextStyle(color: accent, fontWeight: FontWeight.w900),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  prompt,
+                  style: const TextStyle(
+                    color: _QuizScreenState._textPrimary,
+                    height: 1.35,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Icon(
+                isCorrect ? Icons.check_circle_outline : Icons.cancel_outlined,
+                color: accent,
+                size: 20,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _ResultDetail(
+            label: 'Selected',
+            value: selectedAnswer ?? 'No answer',
+          ),
+          if (!isCorrect && correctAnswer != null)
+            _ResultDetail(label: 'Correct', value: correctAnswer!),
+          _ResultDetail(label: 'Why', value: explanation),
+          if (sourceSnippet != null)
+            _ResultDetail(label: 'Evidence', value: sourceSnippet!),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResultDetail extends StatelessWidget {
+  const _ResultDetail({required this.label, required this.value});
+
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color:
-                  (isCorrect
-                          ? _QuizScreenState._success
-                          : _QuizScreenState._danger)
-                      .withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              '$number',
-              style: TextStyle(
-                color: isCorrect
-                    ? _QuizScreenState._success
-                    : _QuizScreenState._danger,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
+      padding: const EdgeInsets.only(top: 8),
+      child: RichText(
+        text: TextSpan(
+          style: const TextStyle(
+            color: _QuizScreenState._textSecondary,
+            height: 1.38,
+            fontSize: 13,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              prompt,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+          children: [
+            TextSpan(
+              text: '$label: ',
               style: const TextStyle(
-                color: _QuizScreenState._textSecondary,
-                height: 1.35,
+                color: _QuizScreenState._textPrimary,
+                fontWeight: FontWeight.w800,
               ),
             ),
-          ),
-        ],
+            TextSpan(text: value),
+          ],
+        ),
       ),
     );
   }

@@ -13,6 +13,7 @@ from app.server import (
     _generate_map_deterministic,
     _generate_map_with_llm,
     _generate_quiz,
+    _generate_quiz_deterministic,
     _generate_slides,
     _load_json_object_from_text,
     _normalize_generated_quiz_payload,
@@ -993,15 +994,22 @@ class QuizGenerationHelperTests(unittest.TestCase):
         self.assertEqual(messages[0]['role'], 'system')
         system_prompt = messages[0]['content']
         self.assertIn('university-level quiz', system_prompt)
-        self.assertIn('understanding and relationships', system_prompt)
+        self.assertIn('understanding, comparing, applying, and explaining relationships', system_prompt)
         self.assertIn('multiple_choice and true_false', system_prompt)
         self.assertIn('source_snippet', system_prompt)
         self.assertIn('Do not use outside knowledge', system_prompt)
+        self.assertIn('not answerable from the title alone', system_prompt)
+        self.assertIn('Which statement best explains', system_prompt)
+        self.assertIn('What is the main consequence', system_prompt)
+        self.assertIn('Which comparison is accurate', system_prompt)
+        self.assertIn('plausible close distractors', system_prompt)
+        self.assertIn('short enough to read on a phone', system_prompt)
+        self.assertIn('Vary the correct option position', system_prompt)
         self.assertIn('Title: ERD', messages[1]['content'])
         self.assertIn('Source mode: pdf_note', messages[1]['content'])
 
     def test_deterministic_quiz_returns_valid_question_shape(self):
-        generated = _generate_quiz(
+        generated = _generate_quiz_deterministic(
             title='Virtualisation',
             source_text=(
                 'Virtualisation abstracts physical hardware into logical resources. '
@@ -1010,16 +1018,48 @@ class QuizGenerationHelperTests(unittest.TestCase):
                 'Resource pooling improves utilization across servers. '
                 'Snapshots preserve virtual machine state for recovery.'
             ),
-            source_mode='note',
             source_warning=None,
         )
 
         self.assertEqual(generated['quiz_title'], 'Virtualisation Quiz')
         self.assertGreaterEqual(len(generated['questions']), 4)
         first_question = generated['questions'][0]
-        self.assertIn(first_question['question_type'], {'multiple_choice', 'true_false'})
+        self.assertEqual(first_question['question_type'], 'multiple_choice')
         self.assertIn('options', first_question)
         self.assertIn('source_snippet', first_question)
+
+    def test_deterministic_quiz_uses_exam_style_questions_with_rotated_answers(self):
+        generated = _generate_quiz_deterministic(
+            title='ERD Revision',
+            source_text=(
+                'Entity-Relationship Schema describes data requirements for a new information system. '
+                'It uses direct, easy-to-understand graphical notation for database design. '
+                'It translates readily to relational schema but remains more abstract than relational schema. '
+                'An entity represents a class of objects with properties in common and autonomous existence. '
+                'A relationship is a logical link between two or more entities. '
+                'Entity relationship modeling visually represents entities, attributes, and relationships. '
+                'The process is iterative because entities are discovered throughout the design process. '
+                'ERDs can be understood by nontechnical people while still helping technical people.'
+            ),
+            source_warning=None,
+        )
+
+        questions = generated['questions']
+        self.assertEqual(len(questions), 8)
+        self.assertGreater(len({question['correct_option_id'] for question in questions}), 1)
+        self.assertTrue(all(question['question_type'] == 'multiple_choice' for question in questions))
+        self.assertTrue(all(question['source_snippet'] for question in questions))
+        self.assertTrue(any(question['prompt'].startswith('Which statement best explains') for question in questions))
+        self.assertTrue(any(question['prompt'].startswith('What is the main consequence') for question in questions))
+        self.assertTrue(any(question['prompt'].startswith('Which comparison is accurate') for question in questions))
+        self.assertTrue(all('Source idea:' in question['explanation'] for question in questions))
+        self.assertTrue(
+            all(
+                len(option['text'].split()) <= 16
+                for question in questions
+                for option in question['options']
+            )
+        )
 
     def test_normalize_quiz_rejects_generic_prompts(self):
         with self.assertRaises(ValueError):
@@ -1043,6 +1083,32 @@ class QuizGenerationHelperTests(unittest.TestCase):
                     ],
                 },
                 fallback_title='Generic',
+            )
+
+    def test_normalize_quiz_rejects_unvaried_correct_positions(self):
+        with self.assertRaises(ValueError):
+            _normalize_generated_quiz_payload(
+                {
+                    'quiz_title': 'Unvaried Quiz',
+                    'questions': [
+                        {
+                            'id': f'q{index}',
+                            'question_type': 'multiple_choice',
+                            'prompt': f'Which statement best explains concept {index}?',
+                            'options': [
+                                {'id': 'a', 'text': 'The supported source idea.', 'is_correct': True},
+                                {'id': 'b', 'text': 'A close but unsupported idea.', 'is_correct': False},
+                                {'id': 'c', 'text': 'A narrowed version of the idea.', 'is_correct': False},
+                                {'id': 'd', 'text': 'An overstated version of the idea.', 'is_correct': False},
+                            ],
+                            'correct_option_id': 'a',
+                            'explanation': 'The correct answer follows the source and the distractors change it.',
+                            'source_snippet': 'The source explains the supported idea.',
+                        }
+                        for index in range(4)
+                    ],
+                },
+                fallback_title='Unvaried',
             )
 
 

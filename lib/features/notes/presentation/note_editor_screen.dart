@@ -3038,12 +3038,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             alignment: Alignment.centerLeft,
                             child: TextButton(
                               onPressed:
-                                  _isGeneratingSlides ||
+                                  _isGeneratingQuiz ||
                                       (!_hasImportedPdfSource &&
                                           _isContentEmpty)
                                   ? null
-                                  : _generateSlides,
-                              child: const Text('Generate Slides'),
+                                  : _generateQuiz,
+                              child: const Text('Generate Quiz'),
                             ),
                           ),
                         )
