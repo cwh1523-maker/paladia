@@ -1,10 +1,12 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
+import 'package:nexus/shared/widgets/nexus_icon.dart';
 
 class NotesDirectoryScreen extends StatefulWidget {
   const NotesDirectoryScreen({super.key});
@@ -14,10 +16,10 @@ class NotesDirectoryScreen extends StatefulWidget {
 }
 
 class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
-  static const Color darkCanvas = Color(0xFF1A1918);
-  static const Color darkPanel = Color(0xFF1F1F22);
-  static const Color primaryPurple = Color(0xFFC8BCF6);
-  static const Color textGrey = Color(0xFFC0BFBD);
+  static const Color darkCanvas = NexusColors.darkCanvas;
+  static const Color darkPanel = NexusColors.darkSurfaceRaised;
+  static const Color primaryPurple = NexusColors.noteLavender;
+  static const Color textGrey = NexusColors.darkTextSecondary;
 
   final _notesRepository = const NotesRepository();
   late Future<List<NoteModel>> _notesFuture;
@@ -52,26 +54,63 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text('My Notes', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+        title: const Text(
+          'My Notes',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         centerTitle: false,
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
+            icon: const NexusIcon(
+              NexusIcons.refresh,
+              color: Colors.white,
+              size: 23,
+              semanticLabel: 'Refresh notes',
+            ),
             onPressed: _reloadNotes,
           ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.filter_list, color: Colors.white),
+            icon: const NexusIcon(
+              NexusIcons.filter,
+              color: Colors.white,
+              size: 23,
+              semanticLabel: 'Sort notes',
+            ),
             color: darkPanel,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             onSelected: (value) {
               setState(() {
                 _currentSort = value;
               });
             },
             itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-              const PopupMenuItem<String>(value: 'Last Edited', child: Text('Last Edited', style: TextStyle(color: Colors.white))),
-              const PopupMenuItem<String>(value: 'Date Created', child: Text('Date Created', style: TextStyle(color: Colors.white))),
-              const PopupMenuItem<String>(value: 'Alphabetical (A-Z)', child: Text('Alphabetical (A-Z)', style: TextStyle(color: Colors.white))),
+              const PopupMenuItem<String>(
+                value: 'Last Edited',
+                child: Text(
+                  'Last Edited',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'Date Created',
+                child: Text(
+                  'Date Created',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              const PopupMenuItem<String>(
+                value: 'Alphabetical (A-Z)',
+                child: Text(
+                  'Alphabetical (A-Z)',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
             ],
           ),
           const SizedBox(width: 8),
@@ -84,8 +123,17 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
-                child: Text('Sorted by: $_currentSort', style: TextStyle(color: textGrey.withValues(alpha: 0.6), fontSize: 12)),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 8.0,
+                  horizontal: 8.0,
+                ),
+                child: Text(
+                  'Sorted by: $_currentSort',
+                  style: TextStyle(
+                    color: textGrey.withValues(alpha: 0.6),
+                    fontSize: 12,
+                  ),
+                ),
               ),
               Expanded(
                 child: FutureBuilder<List<NoteModel>>(
@@ -129,7 +177,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         onPressed: () {
           _openEditor();
         },
-        child: const Icon(Icons.add, color: darkCanvas),
+        child: const NexusIcon(NexusIcons.addPlus, color: darkCanvas, size: 23),
       ),
     );
   }
@@ -141,7 +189,9 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
       return sorted;
     }
     if (_currentSort == 'Alphabetical (A-Z)') {
-      sorted.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      sorted.sort(
+        (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+      );
       return sorted;
     }
     sorted.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -167,6 +217,18 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
+  String _formatCategoryLabel(String? category) {
+    final value = category?.trim();
+    if (value == null || value.isEmpty) {
+      return 'Uncategorized';
+    }
+    if (value.startsWith('PDF: ')) {
+      final fileName = value.substring(5).trim();
+      return fileName.isEmpty ? 'PDF source' : 'PDF | $fileName';
+    }
+    return value;
+  }
+
   Widget _buildNoteCard(NoteModel note) {
     return GestureDetector(
       onTap: () {
@@ -177,7 +239,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: darkPanel,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
           boxShadow: [
             BoxShadow(
@@ -202,12 +264,12 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: darkCanvas,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(
-                Icons.account_tree_outlined,
+              child: NexusIcon(
+                NexusIcons.note,
                 color: note.isPinned ? primaryPurple : textGrey,
-                size: 24,
+                size: 23,
               ),
             ),
             const SizedBox(width: 16),
@@ -217,29 +279,52 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                 children: [
                   Text(
                     note.title,
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      height: 1.28,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      Text(
-                        note.category ?? 'Uncategorized',
-                        style: TextStyle(color: primaryPurple.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.w500),
+                      Flexible(
+                        child: Text(
+                          _formatCategoryLabel(note.category),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: primaryPurple.withValues(alpha: 0.8),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
+                      const SizedBox(width: 4),
                       Text(
                         ' • ${_formatDate(note.updatedAt)}',
-                        style: TextStyle(color: textGrey.withValues(alpha: 0.5), fontSize: 12),
+                        style: TextStyle(
+                          color: textGrey.withValues(alpha: 0.5),
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
-            if (note.isPinned) const Icon(Icons.push_pin_rounded, color: primaryPurple, size: 20),
+            if (note.isPinned)
+              const Icon(
+                Icons.push_pin_rounded,
+                color: primaryPurple,
+                size: 20,
+              ),
           ],
         ),
       ),
     );
   }
 }
-

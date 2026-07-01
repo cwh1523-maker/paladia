@@ -29,7 +29,7 @@ Purpose: ensure your prototype API shape maps cleanly to Nexus Step 7 persistenc
 | `toId` | `target_id` | mapped -> `map_edges.target_node_id` |
 | `type` (`Supports/Counters`) | `edge_type` (`related/supports/counters`) | `map_edges.edge_type` |
 | (optional label) | `label` | `map_edges.label` |
-| (optional reason/evidence) | `evidence` | currently validated in app model, not persisted to `map_edges` table |
+| (optional reason/evidence) | `evidence` | `map_edges.metadata.evidence` |
 
 ## D. Verdict Mapping
 
@@ -84,4 +84,5 @@ Notes:
 2. Flutter request succeeds with `AI_BACKEND_BASE_URL` configured.
 3. New rows appear in `maps` (with `source_note_id`), `map_nodes`, `map_edges`.
 4. Dashboard refresh shows the new map.
+5. Generated node and edge evidence is preserved in metadata and displayed from the generated-map evidence preview/Inspector when available.
 

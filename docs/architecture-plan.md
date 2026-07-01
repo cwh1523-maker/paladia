@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-07
+Last updated: 2026-06-30
 
 ## Purpose
 
@@ -15,7 +15,7 @@ Core loop:
 ## Current Project State
 
 - Feature-first Flutter structure is active: `lib/app`, `lib/core`, `lib/features`, `lib/shared`.
-- Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`.
+- Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`, `quiz`, `slides`.
 - Supabase is the source of truth for auth and persistence.
 - Supabase `profiles` is the app-owned source of truth for editable profile data.
 - Auth provider metadata is used only to seed/backfill missing profile values.
@@ -29,6 +29,36 @@ Core loop:
   - `MainGraphScreen`: note-title graph from notes stream
   - `NoteDetailGraphScreen`: generated map graph from `maps` + `map_nodes` + `map_edges`
 - `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
+- `note_editor_screen.dart` is now evolving into a note-centered workspace with three local modes:
+  - `Sources`: source summary, PDF linking/import, and in-app source reading
+  - `Notes`: source-note writing, read mode, edit mode, and note utility actions
+  - `Studio`: source-scoped generated outputs and actions
+- The note workspace now includes functional local note actions for rename, duplicate, translate, export as PDF, and delete.
+- PDF import is implemented as local note preparation, not a backend ingestion pipeline:
+  - source-only PDF linking
+  - full extract replace/append
+  - in-app page reading
+  - page-level append/replace into `Notes`
+  - storage-backed source reopening after save
+  - title sync that only auto-follows the PDF while the note title is still system-derived
+  - save gating before `Studio` generation
+  - unsaved-exit protection
+- Saved PDF sources are persisted through Supabase Storage in a private per-user bucket, while extracted note content and source metadata stay on the `notes` row.
+- Parsed reader state is cached locally on-device so saved PDF sources can reopen faster and the `Sources` UI can recover reader-ready state across later sessions on the same device.
+- PDF text extraction uses the vendored `third_party/pdf_text` package path and mobile-supported platform checks.
+- The source reader now uses a dedicated full-screen document-viewer style flow with fixed page navigation/actions, jump-to-page, scroll reset on page change, a tighter bottom control dock, and clearer loading overlay messaging for long PDF names.
+- The note workspace has completed a scoped component-extraction checkpoint:
+  - metadata chips and context rows now live in `lib/features/notes/presentation/widgets/note_meta_widgets.dart`
+  - the shared action dialog shell now lives in `lib/features/notes/presentation/widgets/note_action_dialog.dart`
+  - the full-screen source reader now lives in `lib/features/notes/presentation/widgets/source_reader_screen.dart`
+  - `note_editor_screen.dart` remains the orchestration surface for note state, save/generate actions, PDF source loading, and returned reader actions
+- If a user closes import/loading status early, the underlying parse may still finish; the workspace now surfaces app-styled completion notices and updates the `Sources` UI to reflect the completed state instead of silently reverting to the saved-only view.
+- The note workspace interaction pass tightened the current UX without changing note/data contracts:
+  - long-note read mode now favors readability over dense chrome
+  - custom rename/delete flows now match the app direction more closely
+  - overflow action-sheet content was shortened and visually rebalanced for phone screens
+- Note translation is currently an on-device mobile utility and the Android build baseline is now `minSdk 24`.
+- Generated note maps now open in a dedicated detail screen instead of rendering under the main workspace chrome.
 - Startup/session timing mitigation was added to reduce first-load empty-state issues.
 - Manual testing now suggests cold start and session restore are stable, but the original root cause was not conclusively reproduced.
 - Local foundation verification has now been completed on a normal runtime across:
@@ -43,6 +73,30 @@ Core loop:
   - graph shell, motion, and typography were refined as presentation-only changes
 - Auth presentation has been polished, while auth behavior remains on the existing Supabase-based flow.
 - Re-running node-map generation for the same note now replaces the previous generated map for that note instead of accumulating duplicate `maps` rows.
+- Generated map explainability is now implemented in small slices:
+  - backend provider output is accepted only after useful evidence and meaningful edge labels are present
+  - deterministic fallback remains the reliability path whenever provider output is missing, malformed, unavailable, or too vague
+  - `map_edges.metadata` stores generated edge evidence as `metadata.evidence`
+  - `MapNodeModel` and `MapEdgeModel` expose safe `evidence` getters that return `null` for missing, blank, or malformed values
+  - `AiMapRepository` preserves generated evidence from direct fields or metadata for compatibility with provider and persisted outputs
+  - `GeneratedMapScreen` opens a compact node evidence preview from node selection
+  - the full Evidence Inspector shows selected node label/body/evidence, incoming and outgoing related connections, edge labels, and edge evidence fallbacks
+  - selected and related nodes/edges receive stronger visual emphasis while evidence is being inspected
+  - generated maps use a wider readable canvas, improved initial placement, clearer node/edge hierarchy, and a compact floating status dock
+- AI map generation failure recovery has been tightened without changing the backend contract:
+  - `AiMapRepository` now maps backend/network failures to recovery-oriented messages
+  - the `Studio` generation flow keeps an app-styled retry notice after failure
+  - successful generation clears stale failure notices before reloading/opening the generated map
+- Quiz generation is implemented as an MVP:
+  - `POST /generate-quiz-from-note` uses the existing bearer-token and note-ownership validation pattern
+  - Flutter persists generated quizzes, questions, options, explanations, and source snippets
+  - provider prompts prefer exam-style concept, comparison, consequence, and application questions over generic recall
+  - provider output is rejected when correct answers do not vary or repeated true/false questions are all true
+  - deterministic fallback remains provider-neutral and now builds compact multiple-choice questions with source snippets, concise options, plausible distractors, and rotated correct-answer positions
+  - quiz attempts/history are intentionally deferred until the next explicit scope decision
+- Revision slide decks are implemented as an MVP:
+  - `POST /generate-slides-from-note` returns structured deck/slides data with evidence snippets and Canva layout hints
+  - Flutter persists slide decks/slides, supports reopen, soft-delete/restore, regenerate, Canva handoff, and editable `.pptx` export
 
 ## Data Flow (Current)
 
@@ -57,8 +111,21 @@ Core loop:
 3. Backend returns structured `map_title`, `nodes`, `edges`.
 4. Flutter persists the result through `MapsRepository` into:
    - `maps`
-   - `map_nodes`
-   - `map_edges`
+   - `map_nodes` with node metadata such as source evidence
+   - `map_edges` with edge metadata such as source evidence
+5. Generated maps can then be reopened from:
+   - note `Studio` outputs, or
+   - the main workspace dashboard
+6. Reopened maps render on the dedicated generated-map detail screen.
+7. Tapping a node opens a read-only evidence sheet that derives related incoming/outgoing connections from the already-loaded nodes and edges.
+
+### Studio Generated Outputs
+
+1. Flutter sends the saved note/source payload and Supabase bearer token to the backend.
+2. Backend validates session and note ownership before generation.
+3. Backend returns provider-neutral structured JSON for maps, quizzes, or revision slide decks.
+4. Flutter persists the generated output into Supabase-owned user data tables.
+5. Users reopen outputs from the note `Studio` tab and review evidence/export options in-app.
 
 ## Hardening Baseline (Completed)
 
@@ -71,6 +138,14 @@ Core loop:
 7. Workspace shell now exposes lightweight in-app system reachability checks without altering data contracts.
 8. Re-generated maps for the same note now replace prior generated rows instead of stacking duplicate map records.
 9. Backend startup guidance now correctly distinguishes PowerShell env syntax from `cmd.exe` syntax to avoid false auth/config failures during local verification.
+10. PDF import and source reader work are kept local to Flutter note preparation so the backend remains validation + generation only.
+11. Saved source-file persistence uses Supabase Storage directly from Flutter and does not expand the Flask backend contract.
+12. True parse cancellation is still not implemented because the vendored `pdf_text` path exposes no cancellation hook; the current UX closes foreground status honestly while ignoring any late result unless it is intentionally reattached through the workspace state flow.
+13. Generated-map evidence is now persisted and displayed through a simple node-driven explanation panel; direct edge hit-testing and conversational reasoning remain deferred.
+14. AI generation failure recovery is handled in Flutter with clearer messages and retry UI while preserving deterministic backend fallback and the `POST /generate-map-from-note` response contract.
+15. Provider-backed generated-map output is quality-gated for useful evidence and meaningful edge labels; rejected provider output falls back deterministically without changing the response contract.
+16. Generated-map evidence inspection is now demo-ready through a compact preview plus full Evidence Inspector rather than a single large sheet.
+17. Quiz generation quality has been tightened without changing the response contract: prompts require source-grounded exam-style questions, fallback avoids all-A/raw-sentence output, and every accepted question keeps a source snippet.
 
 ## Architecture Rules
 
@@ -82,11 +157,14 @@ Core loop:
 ## Backend Contract (Current)
 
 - Endpoint: `POST /generate-map-from-note`
+- Endpoint: `POST /generate-quiz-from-note`
+- Endpoint: `POST /generate-slides-from-note`
 - Required header: `Authorization: Bearer <supabase_access_token>`
 - Backend env required:
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
-- Backend role: validation + generation only; Flutter persists graph rows.
+- Backend role: validation + generation only; Flutter persists generated output rows.
+- Failure recovery remains Flutter-owned: the backend returns status/error information, while Flutter translates that into user-facing recovery guidance and retry actions.
 
 ## Build Progress
 
@@ -103,19 +181,53 @@ Core loop:
 - Step 11 Auth and workspace shell polish: completed as presentation-only enhancement.
 - Step 12 Foundation verification on normal local runtime: completed.
 - Step 13 Duplicate regenerate behavior fix: completed.
+- Step 14 Note workspace flow restructure: completed.
+- Step 15 Note workspace polish and utility actions: completed.
+- Step 16 Note workspace interaction refinement: completed.
+- Step 17 PDF import to note workflow: completed.
+- Step 18 Source reader document-viewer refinement: completed.
+- Step 19 Saved-source storage and reopen flow: completed.
+- Step 20 Durable local reader cache and background-completion state sync: completed.
+- Step 21 Generated-map explainability persistence and display: completed.
+- Step 22 AI generation failure recovery and note-workspace component extraction checkpoint: completed.
+- Step 23 Generated-map output clarity and evidence preview/Inspector polish: completed.
+- Step 24 Evidence-backed quiz generation MVP: completed.
+- Step 25 Studio output navigation clarity: completed.
+- Step 26 Revision slide deck backend generation: completed.
+- Step 27 Revision slide deck Flutter persistence/view/export MVP: completed.
+- Step 28 Quiz generation quality and docs sync: completed.
 
 ## Next Direction
 
-1. Add or finish evidence/reason presentation for generated map clarity without expanding overall architecture.
-2. Decide whether generated note maps should remain in the current workspace shell or move to a dedicated note-map screen in a later UI pass.
-3. Choose one beyond-foundation slice only:
-   - `PDF import -> note -> map`, or
-   - `map -> quiz generation`
-4. Continue post-foundation polish in scoped batches only.
+1. Validate and push the current Quiz quality/docs checkpoint:
+   - keep generated platform registrant churn out of commits
+   - run `git diff --check`, backend tests, `flutter analyze`, and `flutter test`
+   - push `codex/sources-uiux-stabilization` after the checkpoint is clean
+2. Merge the stable branch back to `main` only after validation passes.
+3. Start transcription capture from the updated baseline on a fresh branch.
+
+## Planned But Not Started Yet
+
+These are intentionally not part of the immediate roadmap. Keep them visible so originally planned scope is not lost.
+
+- Search, Notifications, and Settings workspace areas.
+- AI verdict comparison against uploaded/provided conclusions.
+- Guided AI tour with text narration and node highlighting.
+- Broader document ingestion beyond the current local PDF import/source reader.
+- Lecture transcript output choices.
+- Google Drive folder ingestion and master map.
+- Direct edge tap hit-testing.
+- Conversational follow-up over map evidence.
+- Rich text or markdown editing.
+- Offline editing.
+- Full sharing/collaboration workflow.
+- Node physics or advanced layout modes.
 
 ## Deferred Scope
 
-- PDF/presentation export.
+- Rich export beyond the current note PDF export/import preparation flows.
 - Sharing/collaboration.
 - Rich text or markdown editing.
 - Offline editing.
+- Direct edge tap hit-testing.
+- Conversational AI explanation over map evidence.

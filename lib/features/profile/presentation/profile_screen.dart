@@ -1,10 +1,15 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/features/profile/data/profile_avatar_storage_service.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -14,18 +19,20 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  static const Color darkCanvas = Color(0xFF1A1918);
-  static const Color darkPanel = Color(0xFF1F1F22);
-  static const Color primaryPurple = Color(0xFFC8BCF6);
-  static const Color textGrey = Color(0xFFC0BFBD);
+  static const AppThemeTokens _tokens = AppThemeTokens.dark;
 
   final ProfileRepository _profileRepository = const ProfileRepository();
+  final ProfileAvatarStorageService _avatarStorageService =
+      const ProfileAvatarStorageService();
   final _displayNameController = TextEditingController();
-  final _avatarUrlController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   Future<ProfileModel?>? _profileFuture;
   ProfileModel? _profile;
+  File? _selectedAvatarFile;
+  String? _selectedAvatarName;
+  String? _selectedRemoteAvatarUrl;
+  bool _removeAvatar = false;
   bool _isSaving = false;
 
   @override
@@ -37,7 +44,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void dispose() {
     _displayNameController.dispose();
-    _avatarUrlController.dispose();
     super.dispose();
   }
 
@@ -52,20 +58,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _applyProfile(ProfileModel profile) {
     _profile = profile;
     _displayNameController.text = profile.displayName ?? '';
-    _avatarUrlController.text = profile.avatarUrl ?? '';
+    _selectedAvatarFile = null;
+    _selectedAvatarName = null;
+    _selectedRemoteAvatarUrl = null;
+    _removeAvatar = false;
   }
 
   Future<void> _saveProfile() async {
-    if (!_formKey.currentState!.validate()) {
+    if (_isSaving || !_formKey.currentState!.validate()) {
       return;
     }
 
     setState(() => _isSaving = true);
 
     try {
+      var avatarUrl = _removeAvatar
+          ? null
+          : (_selectedRemoteAvatarUrl ?? _profile?.avatarUrl);
+      if (_selectedAvatarFile != null) {
+        avatarUrl = await _avatarStorageService.uploadAvatar(
+          file: _selectedAvatarFile!,
+          fileName: _selectedAvatarName ?? 'avatar',
+        );
+      }
+
       final updated = await _profileRepository.updateCurrentProfile(
         displayName: _displayNameController.text,
-        avatarUrl: _avatarUrlController.text,
+        avatarUrl: avatarUrl,
       );
 
       if (!mounted) return;
@@ -74,15 +93,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _applyProfile(updated);
       });
 
+      Navigator.of(context).pop(true);
+    } on ProfileAvatarStorageException catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile updated.')),
+        SnackBar(content: Text(error.message), backgroundColor: _tokens.danger),
       );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not save profile.'),
-          backgroundColor: Colors.redAccent,
+        SnackBar(
+          content: const Text('Could not save profile.'),
+          backgroundColor: _tokens.danger,
         ),
       );
     } finally {
@@ -92,194 +114,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: darkCanvas,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text(
-          'Profile',
-          style: TextStyle(color: Colors.white, fontSize: 16),
-        ),
-        centerTitle: true,
-      ),
-      body: FutureBuilder<ProfileModel?>(
-        future: _profileFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const LoadingView(
-              message: 'Loading profile...',
-              textStyle: TextStyle(color: Colors.white70),
-              indicatorColor: primaryPurple,
-            );
-          }
+  Future<void> _pickPhoto() async {
+    if (_isSaving) return;
 
-          if (snapshot.hasError) {
-            return const ErrorView(
-              message: 'Failed to load profile.',
-              messageStyle: TextStyle(color: Colors.white70),
-            );
-          }
-
-          final profile = _profile ?? snapshot.data;
-          if (profile == null) {
-            return const EmptyState(
-              message: 'No active profile session.',
-              icon: Icons.account_circle_outlined,
-              textStyle: TextStyle(color: Colors.white70),
-              iconColor: Colors.white38,
-            );
-          }
-
-          final sessionUser = Supabase.instance.client.auth.currentUser;
-          final provider = (sessionUser?.appMetadata['provider'] as String?) ?? 'email';
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: CircleAvatar(
-                      radius: 42,
-                      backgroundColor: darkPanel,
-                      backgroundImage: _hasRemoteImage(profile.avatarUrl)
-                          ? NetworkImage(profile.avatarUrl!)
-                          : null,
-                      child: _hasRemoteImage(profile.avatarUrl)
-                          ? null
-                          : Text(
-                              profile.initials,
-                              style: const TextStyle(
-                                color: primaryPurple,
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Center(
-                    child: Text(
-                      profile.effectiveDisplayName,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Center(
-                    child: Text(
-                      profile.email ?? 'No email available',
-                      style: TextStyle(
-                        color: textGrey.withValues(alpha: 0.8),
-                        fontSize: 14,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  _buildInfoCard(
-                    children: [
-                      _buildInfoRow('Auth provider', provider),
-                      _buildInfoRow(
-                        'Profile source',
-                        'Supabase profile row',
-                      ),
-                      _buildInfoRow(
-                        'Created',
-                        profile.createdAt.toLocal().toString(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Editable Profile',
-                    style: TextStyle(
-                      color: textGrey.withValues(alpha: 0.85),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildFormCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextFormField(
-                          controller: _displayNameController,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: _inputDecoration('Display name'),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Display name is required';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _avatarUrlController,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: _inputDecoration('Avatar URL (optional)'),
-                        ),
-                        const SizedBox(height: 18),
-                        FilledButton(
-                          onPressed: _isSaving ? null : _saveProfile,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: primaryPurple,
-                            foregroundColor: Colors.black,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          child: _isSaving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.black,
-                                  ),
-                                )
-                              : const Text('Save profile'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Persistence Rules',
-                    style: TextStyle(
-                      color: textGrey.withValues(alpha: 0.85),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildInfoCard(
-                    children: const [
-                      Text(
-                        'Google or email auth can seed the profile, but future edits are stored in Supabase profiles and remain the app source of truth.',
-                        style: TextStyle(color: Colors.white70, height: 1.5),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+    final result = await FilePicker.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+      withData: false,
     );
+    final selected = result?.files.single;
+    final selectedPath = selected?.path;
+    if (selected == null || selectedPath == null) {
+      return;
+    }
+
+    final file = File(selectedPath);
+    if (!await file.exists()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('The selected image is no longer available.'),
+          backgroundColor: _tokens.danger,
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _selectedAvatarFile = file;
+      _selectedAvatarName = selected.name;
+      _selectedRemoteAvatarUrl = null;
+      _removeAvatar = false;
+    });
+  }
+
+  void _removePhoto() {
+    setState(() {
+      _selectedAvatarFile = null;
+      _selectedAvatarName = null;
+      _selectedRemoteAvatarUrl = null;
+      _removeAvatar = true;
+    });
+  }
+
+  void _useGooglePhoto() {
+    final googleAvatarUrl = _googleAvatarUrl();
+    if (!_hasRemoteImage(googleAvatarUrl)) {
+      return;
+    }
+
+    setState(() {
+      _selectedAvatarFile = null;
+      _selectedAvatarName = null;
+      _selectedRemoteAvatarUrl = googleAvatarUrl!.trim();
+      _removeAvatar = false;
+    });
+  }
+
+  String? _googleAvatarUrl() {
+    return _profileRepository.currentIdentityAvatarUrl();
+  }
+
+  String? _activeRemoteAvatarUrl(ProfileModel profile) {
+    if (_removeAvatar) return null;
+
+    return (_selectedRemoteAvatarUrl ?? profile.avatarUrl)?.trim();
   }
 
   bool _hasRemoteImage(String? url) {
@@ -289,81 +189,404 @@ class _ProfileScreenState extends State<ProfileScreen> {
         (value.startsWith('http://') || value.startsWith('https://'));
   }
 
-  Widget _buildFormCard({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: darkPanel,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: _tokens.canvas,
+        body: SafeArea(
+          child: FutureBuilder<ProfileModel?>(
+            future: _profileFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return LoadingView(
+                  message: 'Loading profile...',
+                  textStyle: TextStyle(color: _tokens.textSecondary),
+                  indicatorColor: _tokens.notes,
+                );
+              }
+
+              if (snapshot.hasError) {
+                return ErrorView(
+                  message: 'Failed to load profile.',
+                  messageStyle: TextStyle(color: _tokens.textSecondary),
+                );
+              }
+
+              final profile = _profile ?? snapshot.data;
+              if (profile == null) {
+                return EmptyState(
+                  message: 'No active profile session.',
+                  icon: Icons.account_circle_outlined,
+                  textStyle: TextStyle(color: _tokens.textSecondary),
+                  iconColor: _tokens.textMuted,
+                );
+              }
+
+              return Form(
+                key: _formKey,
+                child: CustomScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  slivers: [
+                    SliverToBoxAdapter(child: _buildHeader(profile)),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(24, 26, 24, 32),
+                      sliver: SliverList.list(
+                        children: [
+                          _buildFieldLabel('Display name'),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: _displayNameController,
+                            textInputAction: TextInputAction.next,
+                            style: TextStyle(color: _tokens.textPrimary),
+                            decoration: _inputDecoration('Display name'),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Display name is required';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 22),
+                          _buildFieldLabel('Profile photo'),
+                          const SizedBox(height: 8),
+                          _buildPhotoPicker(profile),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Choose an image from this device. Leave empty to show initials.',
+                            style: TextStyle(
+                              color: _tokens.textMuted,
+                              fontSize: 12.5,
+                              height: 1.35,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 28),
+                          FilledButton(
+                            onPressed: _isSaving ? null : _saveProfile,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _tokens.notes,
+                              foregroundColor: const Color(0xFF17171B),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  NexusRadius.lg,
+                                ),
+                              ),
+                            ),
+                            child: _isSaving
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF17171B),
+                                    ),
+                                  )
+                                : const Text('Save profile'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
       ),
-      child: child,
     );
   }
 
-  Widget _buildInfoCard({required List<Widget> children}) {
+  Widget _buildHeader(ProfileModel profile) {
+    final avatarUrl = _activeRemoteAvatarUrl(profile);
+    final hasLocalImage = _selectedAvatarFile != null;
+    final hasRemoteImage = !hasLocalImage && _hasRemoteImage(avatarUrl);
+
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       decoration: BoxDecoration(
-        color: darkPanel,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            _tokens.canvas,
+            _tokens.surfaceTint.withValues(alpha: 0.84),
+            _tokens.notes.withValues(alpha: 0.18),
+          ],
+          stops: const [0, 0.62, 1],
+        ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Back',
+                onPressed: () => Navigator.of(context).pop(false),
+                icon: Icon(
+                  Icons.arrow_back_rounded,
+                  color: _tokens.textPrimary,
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  'Edit Profile',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _tokens.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Save profile',
+                onPressed: _isSaving ? null : _saveProfile,
+                icon: Icon(
+                  Icons.check_rounded,
+                  color: _isSaving ? _tokens.textMuted : _tokens.notes,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              CircleAvatar(
+                radius: 58,
+                backgroundColor: _tokens.surfaceStrong,
+                backgroundImage: hasLocalImage
+                    ? FileImage(_selectedAvatarFile!)
+                    : hasRemoteImage
+                    ? NetworkImage(avatarUrl!)
+                    : null,
+                child: hasLocalImage || hasRemoteImage
+                    ? null
+                    : Text(
+                        profile.initials,
+                        style: TextStyle(
+                          color: _tokens.notes,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+              ),
+              Positioned(
+                right: 1,
+                bottom: 4,
+                child: Material(
+                  color: _tokens.notes,
+                  shape: CircleBorder(
+                    side: BorderSide(color: _tokens.canvas, width: 2),
+                  ),
+                  child: IconButton(
+                    tooltip: 'Choose photo',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 42,
+                      height: 42,
+                    ),
+                    iconSize: 19,
+                    onPressed: _pickPhoto,
+                    icon: const Icon(
+                      Icons.camera_alt_rounded,
+                      color: Color(0xFF17171B),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text(
+            profile.effectiveDisplayName,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _tokens.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if ((profile.email ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              profile.email!,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: textGrey.withValues(alpha: 0.8),
+                color: _tokens.textMuted,
                 fontSize: 13,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-            ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  InputDecoration _inputDecoration(String label) {
+  Widget _buildFieldLabel(String label) {
+    return Text(
+      label,
+      style: TextStyle(
+        color: _tokens.textPrimary,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w800,
+      ),
+    );
+  }
+
+  Widget _buildPhotoPicker(ProfileModel profile) {
+    final activeRemoteAvatarUrl = _activeRemoteAvatarUrl(profile);
+    final googleAvatarUrl = _googleAvatarUrl();
+    final hasSavedPhoto = _hasRemoteImage(activeRemoteAvatarUrl);
+    final hasSelectedPhoto = _selectedAvatarFile != null;
+    final hasPhoto = hasSavedPhoto || hasSelectedPhoto;
+    final isGooglePhoto =
+        !hasSelectedPhoto &&
+        _hasRemoteImage(googleAvatarUrl) &&
+        activeRemoteAvatarUrl == googleAvatarUrl?.trim();
+    final canUseGooglePhoto =
+        _hasRemoteImage(googleAvatarUrl) &&
+        (hasSelectedPhoto || activeRemoteAvatarUrl != googleAvatarUrl?.trim());
+    final statusText = hasSelectedPhoto
+        ? (_selectedAvatarName ?? 'Selected image')
+        : isGooglePhoto
+        ? 'Google profile photo'
+        : hasSavedPhoto
+        ? 'Current profile photo'
+        : 'Initials are shown';
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
+      decoration: BoxDecoration(
+        color: _tokens.surfaceRaised,
+        borderRadius: BorderRadius.circular(NexusRadius.lg),
+        border: Border.all(color: _tokens.border.withValues(alpha: 0.7)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: hasPhoto
+                  ? _tokens.notes.withValues(alpha: 0.18)
+                  : _tokens.surfaceStrong,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              hasPhoto ? Icons.image_rounded : Icons.person_rounded,
+              color: hasPhoto ? _tokens.notes : _tokens.textMuted,
+              size: 21,
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  statusText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _tokens.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'JPG, PNG, WebP, or GIF up to 5 MB',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _tokens.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (canUseGooglePhoto) ...[
+                  const SizedBox(height: 7),
+                  InkWell(
+                    onTap: _isSaving ? null : _useGooglePhoto,
+                    borderRadius: BorderRadius.circular(NexusRadius.sm),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 3,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.account_circle_rounded,
+                            color: _tokens.notes,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Use Google photo',
+                            style: TextStyle(
+                              color: _tokens.notes,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          IconButton(
+            tooltip: 'Choose photo',
+            onPressed: _isSaving ? null : _pickPhoto,
+            icon: Icon(Icons.photo_library_rounded, color: _tokens.notes),
+          ),
+          if (hasPhoto)
+            IconButton(
+              tooltip: 'Remove photo',
+              onPressed: _isSaving ? null : _removePhoto,
+              icon: Icon(Icons.close_rounded, color: _tokens.textMuted),
+            ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(String hint) {
     return InputDecoration(
-      labelText: label,
-      labelStyle: TextStyle(color: textGrey.withValues(alpha: 0.7)),
+      hintText: hint,
+      hintStyle: TextStyle(color: _tokens.textMuted),
       filled: true,
-      fillColor: Colors.white.withValues(alpha: 0.04),
+      fillColor: _tokens.surfaceRaised,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Colors.white12),
+        borderRadius: BorderRadius.circular(NexusRadius.lg),
+        borderSide: BorderSide(color: _tokens.border.withValues(alpha: 0.7)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: primaryPurple),
+        borderRadius: BorderRadius.circular(NexusRadius.lg),
+        borderSide: BorderSide(color: _tokens.notes, width: 1.4),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Colors.redAccent),
+        borderRadius: BorderRadius.circular(NexusRadius.lg),
+        borderSide: BorderSide(color: _tokens.danger),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Colors.redAccent),
+        borderRadius: BorderRadius.circular(NexusRadius.lg),
+        borderSide: BorderSide(color: _tokens.danger, width: 1.4),
       ),
     );
   }

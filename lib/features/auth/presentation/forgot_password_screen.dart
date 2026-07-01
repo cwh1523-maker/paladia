@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:pinput/pinput.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -145,6 +146,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
     final shouldInterceptPop =
         _isLoading || (_hasVerifiedRecoveryCode && !_passwordResetCompleted);
 
@@ -164,13 +166,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         navigator.pop();
       },
       child: Scaffold(
-        backgroundColor: AppTheme.darkCanvas,
+        backgroundColor: tokens.canvas,
         appBar: AppBar(
-          foregroundColor: Colors.white,
+          foregroundColor: tokens.textInverse,
           title: const Text('Reset password'),
         ),
         body: DecoratedBox(
-          decoration: BoxDecoration(gradient: AppTheme.authBackgroundGradient),
+          decoration: BoxDecoration(gradient: tokens.authBackgroundGradient),
           child: SafeArea(
             top: false,
             child: SingleChildScrollView(

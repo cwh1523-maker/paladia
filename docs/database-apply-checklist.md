@@ -67,6 +67,10 @@ Option B: Apply it yourself in Supabase.
 
 Status: verified on 2026-05-26.
 
+Follow-up schema note:
+
+- `map_edges.metadata jsonb not null default '{}'::jsonb` was added later for generated edge evidence and verified in the live Supabase project on 2026-06-12.
+
 After applying, verify:
 
 - The five public tables exist. Verified.

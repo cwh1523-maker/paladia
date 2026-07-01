@@ -1,6 +1,6 @@
 # Nexus FYP Scope
 
-Last updated: 2026-06-02
+Last updated: 2026-06-13
 
 ## Purpose
 
@@ -78,7 +78,7 @@ Includes:
 First version:
 
 - Plain text or basic rich text is acceptable.
-- PDF upload can be added after notes and maps work.
+- PDF import is now implemented as local/UI-side note preparation rather than a backend document pipeline.
 
 Later utilities:
 
@@ -95,7 +95,7 @@ Status: Core.
 Includes:
 
 - Backend AI bridge using Python Flask to match the FYP proposal.
-- Google Gemini SDK integration.
+- Provider-neutral LLM integration behind the Flask backend contract. Gemini remains an acceptable provider choice, but the app should not depend on provider-specific behavior.
 - Prompting that returns structured JSON for maps.
 - Hallucination control by requiring evidence from the provided note/file.
 - AI verdict baseline when the uploaded content already contains a conclusion.
@@ -105,7 +105,7 @@ First version:
 - Text note in, JSON node map out.
 - Each node and edge should include a short evidence quote or source reason.
 - The AI should say when the source text does not support a conclusion.
-- Current repo status: the integration path is live, but the generation logic is still MVP-level and not yet a deep concept-reasoning engine.
+- Current repo status: the integration path is live, generated node/edge evidence is persisted/displayed, but the generation logic is still MVP-level and not yet a deep concept-reasoning engine.
 
 Later:
 
@@ -150,7 +150,8 @@ Includes:
 
 First version:
 
-- This can be a simple explanation panel.
+- Implemented as a simple read-only explanation panel opened from node selection.
+- The panel shows node evidence and related incoming/outgoing edge evidence where available.
 - A full conversational chat UI can come later.
 
 ### Module G: Lecture Capture and Output Choices
@@ -251,7 +252,7 @@ Build these first:
 - Notes saved to Supabase.
 - Main directory showing note pages.
 - One note editor.
-- Generate node map from note text through Flask/Gemini.
+- Generate node map from note text through the Flask AI backend and a provider-neutral LLM integration.
 - Save generated map, nodes, and edges.
 - Display visual canvas for one note map.
 - Show AI evidence/reason for nodes and links.
@@ -273,7 +274,7 @@ Minimum quality bar:
 
 Only build these after MVP works:
 
-- PDF upload and extraction.
+- Broader document ingestion beyond the current local PDF import/source reader.
 - Better rich-text editing.
 - AI verdict comparison with uploaded conclusions.
 - Lecture transcript output choices.
@@ -281,6 +282,37 @@ Only build these after MVP works:
 - Guided tour with text narration.
 - Slides / Canva-ready presentation export.
 - Node physics.
+
+## Not Started Inventory
+
+These items remain planned or previously discussed, but they are not approved for the immediate roadmap. Use this list to avoid forgetting originally planned scope while still protecting the current FYP timeline.
+
+### Core-adjacent but not started
+
+- Search workspace area.
+- Notifications workspace area.
+- Settings workspace area.
+- Timed final demo walkthrough with seed data.
+
+### Stretch features not started
+
+- `map -> quiz generation`.
+- AI verdict comparison with uploaded/provided conclusions.
+- Guided AI tour with text narration and node highlighting.
+- Slides or Canva-ready presentation export.
+- Broader document ingestion beyond current local PDF import/source reader.
+- Lecture transcript output choices.
+- Rich text or markdown editing.
+
+### Deferred post-FYP features not started
+
+- Google Drive folder ingestion and master map.
+- Direct edge tap hit-testing.
+- Conversational follow-up over map evidence.
+- Node physics or advanced layout modes.
+- Offline editing.
+- Full sharing/collaboration workflow.
+- Full in-app file management system.
 
 ## Deferred Scope
 
@@ -320,7 +352,7 @@ Optional later screens:
 For the FYP, the AI backend should be:
 
 - Python Flask server.
-- Google Gemini SDK.
+- Provider-neutral LLM integration. Gemini can be used as the concrete provider if it is the easiest available option, but the Flutter app should only depend on the backend contract.
 - Structured JSON output.
 - Source-grounded prompts.
 
@@ -331,7 +363,7 @@ Supabase should handle:
 - Row Level Security.
 - User-owned notes/maps/nodes/edges.
 
-Do not put private Gemini keys in the Flutter app.
+Do not put private LLM provider keys in the Flutter app.
 
 ## Data Ownership Rules
 

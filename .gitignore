@@ -4,6 +4,11 @@
 *.pyc
 *.swp
 .DS_Store
+.env
+.env.*
+**/.env
+**/.env.*
+.codex/
 .atom/
 .build/
 .buildlog/
@@ -32,6 +37,7 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+android/build/
 
 # Symbolication related
 app.*.symbols

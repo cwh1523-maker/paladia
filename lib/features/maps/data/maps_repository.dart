@@ -79,6 +79,35 @@ class MapsRepository {
     }
   }
 
+  @visibleForTesting
+  static Map<String, dynamic>? buildGeneratedEdgeRow({
+    required String mapId,
+    required GeneratedMapEdgeInput edge,
+    required Map<String, String> nodeIdMap,
+  }) {
+    final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
+    final targetNodeId = nodeIdMap[edge.targetClientNodeId];
+    if (sourceNodeId == null || targetNodeId == null) {
+      return null;
+    }
+    if (sourceNodeId == targetNodeId) {
+      return null;
+    }
+
+    final evidence = edge.evidence?.trim();
+
+    return {
+      'map_id': mapId,
+      'source_node_id': sourceNodeId,
+      'target_node_id': targetNodeId,
+      'label': edge.label,
+      'edge_type': edge.edgeType,
+      'metadata': {
+        if (evidence != null && evidence.isNotEmpty) 'evidence': evidence,
+      },
+    };
+  }
+
   Future<MapModel> createMapFromNote({
     required String noteId,
     required String title,
@@ -162,21 +191,14 @@ class MapsRepository {
 
           final edgeRows = <Map<String, dynamic>>[];
           for (final edge in edges) {
-            final sourceNodeId = nodeIdMap[edge.sourceClientNodeId];
-            final targetNodeId = nodeIdMap[edge.targetClientNodeId];
-            if (sourceNodeId == null || targetNodeId == null) {
-              continue;
+            final row = buildGeneratedEdgeRow(
+              mapId: createdMapId,
+              edge: edge,
+              nodeIdMap: nodeIdMap,
+            );
+            if (row != null) {
+              edgeRows.add(row);
             }
-            if (sourceNodeId == targetNodeId) {
-              continue;
-            }
-            edgeRows.add({
-              'map_id': createdMapId,
-              'source_node_id': sourceNodeId,
-              'target_node_id': targetNodeId,
-              'label': edge.label,
-              'edge_type': edge.edgeType,
-            });
           }
 
           if (edgeRows.isNotEmpty) {
@@ -185,20 +207,34 @@ class MapsRepository {
         },
         rollbackMap: _rollbackGeneratedMap,
       ),
-      cleanupSupersededMaps: (_) => _deleteMaps(
-        supersededMaps.map((map) => map.id).toList(),
-      ),
+      cleanupSupersededMaps: (_) =>
+          _deleteMaps(supersededMaps.map((map) => map.id).toList()),
       rollbackFreshMap: _rollbackGeneratedMap,
     );
   }
 
+  Future<void> _deleteGeneratedMapRows(String mapId) async {
+    await supabaseClient.from('map_edges').delete().eq('map_id', mapId);
+    await supabaseClient.from('map_nodes').delete().eq('map_id', mapId);
+    await supabaseClient.from('maps').delete().eq('id', mapId);
+  }
+
   Future<void> _rollbackGeneratedMap(String mapId) async {
     try {
-      await supabaseClient.from('map_edges').delete().eq('map_id', mapId);
-      await supabaseClient.from('map_nodes').delete().eq('map_id', mapId);
-      await supabaseClient.from('maps').delete().eq('id', mapId);
+      await _deleteGeneratedMapRows(mapId);
     } catch (_) {
       // Best-effort cleanup; preserve original failure from caller path.
+    }
+  }
+
+  Future<void> deleteMap(String mapId) async {
+    await _deleteGeneratedMapRows(mapId);
+  }
+
+  Future<void> deleteMapsForNote(String noteId) async {
+    final maps = await _fetchMapsForNote(noteId);
+    for (final map in maps) {
+      await _deleteGeneratedMapRows(map.id);
     }
   }
 
@@ -225,6 +261,19 @@ class MapsRepository {
     final rows = await supabaseClient
         .from('maps')
         .select()
+        .order('updated_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapModel.fromMap)
+        .toList();
+  }
+
+  Future<List<MapModel>> fetchMapsForNote(String noteId) async {
+    final rows = await supabaseClient
+        .from('maps')
+        .select()
+        .eq('source_note_id', noteId)
         .order('updated_at', ascending: false);
 
     return (rows as List<dynamic>)
@@ -276,10 +325,7 @@ class MapsRepository {
   }) async {
     await supabaseClient
         .from('map_nodes')
-        .update({
-          'x': x,
-          'y': y,
-        })
+        .update({'x': x, 'y': y})
         .eq('id', nodeId);
   }
 }

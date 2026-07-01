@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
 import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
+
+typedef MapNodeSelected = void Function(MapNodeModel node, MapCanvasData data);
+
+Color _generatedMapNodeAccent({required bool isPrimary}) {
+  return Color.lerp(
+    NexusColors.studioMagenta,
+    Colors.white,
+    isPrimary ? 0.48 : 0.36,
+  )!;
+}
 
 class NoteDetailGraphScreen extends StatelessWidget {
   const NoteDetailGraphScreen({
@@ -13,14 +24,21 @@ class NoteDetailGraphScreen extends StatelessWidget {
     required this.mapCanvasFuture,
     required this.nodePositions,
     required this.canvasSize,
+    this.selectedNodeId,
     required this.onNodeDrag,
+    this.onNodeSelected,
   });
+
+  static const double _nodeWidth = 188;
+  static const double _nodeHeight = 56;
 
   final String? selectedMapId;
   final Future<MapCanvasData>? mapCanvasFuture;
   final Map<String, Offset> nodePositions;
   final double canvasSize;
+  final String? selectedNodeId;
   final void Function(String nodeId, Offset delta) onNodeDrag;
+  final MapNodeSelected? onNodeSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -34,14 +52,14 @@ class NoteDetailGraphScreen extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const LoadingView(
             message: 'Loading map canvas...',
-            textStyle: TextStyle(color: Colors.white70),
-            indicatorColor: Colors.white70,
+            textStyle: TextStyle(color: NexusColors.darkTextSecondary),
+            indicatorColor: NexusColors.darkTextSecondary,
           );
         }
         if (snapshot.hasError) {
           return const ErrorView(
             message: 'Failed to load map canvas.',
-            messageStyle: TextStyle(color: Colors.white70),
+            messageStyle: TextStyle(color: NexusColors.darkTextSecondary),
           );
         }
         final data = snapshot.data;
@@ -49,27 +67,42 @@ class NoteDetailGraphScreen extends StatelessWidget {
           return const EmptyState(
             message: 'This map has no nodes yet.',
             icon: Icons.account_tree_outlined,
-            textStyle: TextStyle(color: Colors.white54, fontSize: 18),
-            iconColor: Colors.white30,
+            textStyle: TextStyle(
+              color: NexusColors.darkTextMuted,
+              fontSize: 18,
+            ),
+            iconColor: NexusColors.darkTextMuted,
           );
         }
+        final primaryNodeId = _resolvePrimaryNodeId(data.nodes, data.edges);
+        final disableMotion = MediaQuery.of(context).disableAnimations;
 
         return Stack(
           children: [
             Positioned.fill(
               child: CustomPaint(
-                painter: _MapEdgesPainter(positions: nodePositions, edges: data.edges),
+                painter: _MapEdgesPainter(
+                  positions: nodePositions,
+                  edges: data.edges,
+                  selectedNodeId: selectedNodeId,
+                  primaryNodeId: primaryNodeId,
+                ),
               ),
             ),
             ...data.nodes.map((node) {
-              final pos = nodePositions[node.id] ?? Offset(canvasSize / 2, canvasSize / 2);
+              final pos =
+                  nodePositions[node.id] ??
+                  Offset(canvasSize / 2, canvasSize / 2);
               return Positioned(
-                left: pos.dx - 20,
-                top: pos.dy - 20,
+                left: pos.dx - (_nodeWidth / 2),
+                top: pos.dy - (_nodeHeight / 2),
                 child: _GraphNode(
                   node: node,
                   radius: 16,
-                  onTap: () {},
+                  isSelected: node.id == selectedNodeId,
+                  isPrimary: node.id == primaryNodeId,
+                  disableMotion: disableMotion,
+                  onTap: () => onNodeSelected?.call(node, data),
                   onPanUpdate: (delta) => onNodeDrag(node.id, delta),
                 ),
               );
@@ -79,55 +112,183 @@ class NoteDetailGraphScreen extends StatelessWidget {
       },
     );
   }
+
+  String? _resolvePrimaryNodeId(
+    List<MapNodeModel> nodes,
+    List<MapEdgeModel> edges,
+  ) {
+    final coreNodes = nodes.where(
+      (node) => node.nodeType.toLowerCase() == 'core',
+    );
+    if (coreNodes.isNotEmpty) {
+      return coreNodes.first.id;
+    }
+
+    final nodeIds = nodes.map((node) => node.id).toSet();
+    final degreeByNode = {for (final node in nodes) node.id: 0};
+    for (final edge in edges) {
+      if (nodeIds.contains(edge.sourceNodeId)) {
+        degreeByNode[edge.sourceNodeId] =
+            (degreeByNode[edge.sourceNodeId] ?? 0) + 1;
+      }
+      if (nodeIds.contains(edge.targetNodeId)) {
+        degreeByNode[edge.targetNodeId] =
+            (degreeByNode[edge.targetNodeId] ?? 0) + 1;
+      }
+    }
+
+    final sorted = [...nodes]
+      ..sort((a, b) {
+        final degreeCompare = (degreeByNode[b.id] ?? 0).compareTo(
+          degreeByNode[a.id] ?? 0,
+        );
+        if (degreeCompare != 0) return degreeCompare;
+        return a.label.compareTo(b.label);
+      });
+
+    return sorted.isEmpty ? null : sorted.first.id;
+  }
 }
 
 class _GraphNode extends StatelessWidget {
   const _GraphNode({
     required this.node,
     required this.radius,
+    required this.isSelected,
+    required this.isPrimary,
+    required this.disableMotion,
     required this.onTap,
     required this.onPanUpdate,
   });
 
   final MapNodeModel node;
   final double radius;
+  final bool isSelected;
+  final bool isPrimary;
+  final bool disableMotion;
   final VoidCallback onTap;
   final ValueChanged<Offset> onPanUpdate;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onPanUpdate: (d) => onPanUpdate(d.delta),
-      child: SizedBox(
-        width: 240,
-        height: 64,
-        child: Row(
-          children: [
-            Container(
-              width: (radius + 4) * 2,
-              height: (radius + 4) * 2,
-              decoration: const BoxDecoration(color: Color(0xFFC8BCF6), shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    final hasEvidence = node.evidence != null;
+    final label = node.label.trim().isEmpty
+        ? 'Untitled node'
+        : node.label.trim();
+    final markerSize = isPrimary ? 40.0 : (radius + 1) * 2;
+    final markerColor = isSelected
+        ? Colors.white
+        : isPrimary
+        ? _generatedMapNodeAccent(isPrimary: true)
+        : _generatedMapNodeAccent(isPrimary: false);
+    final chipAlpha = isSelected
+        ? 0.16
+        : isPrimary
+        ? 0.12
+        : 0.08;
+    final chipBorderColor = isSelected
+        ? NexusColors.studioMagenta
+        : isPrimary
+        ? NexusColors.studioMagenta.withValues(alpha: 0.54)
+        : Colors.white24;
+
+    return Semantics(
+      button: true,
+      label: 'Open evidence for $label',
+      hint: 'Shows saved node evidence and related connection evidence.',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onPanUpdate: (d) => onPanUpdate(d.delta),
+        child: SizedBox(
+          width: NoteDetailGraphScreen._nodeWidth,
+          height: NoteDetailGraphScreen._nodeHeight,
+          child: Row(
+            children: [
+              Container(
+                width: markerSize,
+                height: markerSize,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.white24),
+                  color: markerColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected || isPrimary
+                        ? NexusColors.studioMagenta
+                        : Colors.transparent,
+                    width: 2,
+                  ),
+                  boxShadow: [
+                    if (isSelected)
+                      BoxShadow(
+                        color: NexusColors.studioMagenta.withValues(
+                          alpha: 0.42,
+                        ),
+                        blurRadius: 14,
+                        spreadRadius: 2,
+                      ),
+                    if (isPrimary && !isSelected)
+                      BoxShadow(
+                        color: NexusColors.studioMagenta.withValues(
+                          alpha: 0.26,
+                        ),
+                        blurRadius: 12,
+                        spreadRadius: 1,
+                      ),
+                  ],
                 ),
-                child: Text(
-                  node.label,
-                  style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                child: Icon(
+                  hasEvidence
+                      ? Icons.format_quote_rounded
+                      : Icons.touch_app_rounded,
+                  color: isSelected ? NexusColors.darkCanvas : Colors.black87,
+                  size: isPrimary ? 17 : 15,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: AnimatedContainer(
+                  duration: disableMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: chipAlpha),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: chipBorderColor),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            height: 1.18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.info_outline_rounded,
+                        color: hasEvidence
+                            ? NexusColors.studioMagenta
+                            : Colors.white38,
+                        size: 14,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -135,28 +296,96 @@ class _GraphNode extends StatelessWidget {
 }
 
 class _MapEdgesPainter extends CustomPainter {
-  const _MapEdgesPainter({required this.positions, required this.edges});
+  const _MapEdgesPainter({
+    required this.positions,
+    required this.edges,
+    required this.selectedNodeId,
+    required this.primaryNodeId,
+  });
 
   final Map<String, Offset> positions;
   final List<MapEdgeModel> edges;
+  final String? selectedNodeId;
+  final String? primaryNodeId;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white30
-      ..strokeWidth = 1.2
-      ..style = PaintingStyle.stroke;
+    for (final edge in edges) {
+      if (_isSelectedEdge(edge) || _isPrimaryEdge(edge)) {
+        continue;
+      }
+      _drawEdge(canvas, edge, emphasis: _EdgeEmphasis.background);
+    }
 
     for (final edge in edges) {
-      final source = positions[edge.sourceNodeId];
-      final target = positions[edge.targetNodeId];
-      if (source == null || target == null) continue;
-      canvas.drawLine(source, target, paint);
+      if (!_isSelectedEdge(edge) && _isPrimaryEdge(edge)) {
+        _drawEdge(canvas, edge, emphasis: _EdgeEmphasis.primary);
+      }
     }
+
+    for (final edge in edges) {
+      if (_isSelectedEdge(edge)) {
+        _drawEdge(canvas, edge, emphasis: _EdgeEmphasis.selected);
+      }
+    }
+  }
+
+  void _drawEdge(
+    Canvas canvas,
+    MapEdgeModel edge, {
+    required _EdgeEmphasis emphasis,
+  }) {
+    final source = positions[edge.sourceNodeId];
+    final target = positions[edge.targetNodeId];
+    if (source == null || target == null) return;
+
+    final hasSelection = selectedNodeId != null;
+    final paint = Paint()
+      ..color = switch (emphasis) {
+        _EdgeEmphasis.selected => NexusColors.studioMagenta.withValues(
+          alpha: 0.86,
+        ),
+        _EdgeEmphasis.primary => NexusColors.studioMagenta.withValues(
+          alpha: hasSelection ? 0.22 : 0.42,
+        ),
+        _EdgeEmphasis.background => Colors.white.withValues(
+          alpha: hasSelection ? 0.12 : 0.24,
+        ),
+      }
+      ..strokeWidth = switch (emphasis) {
+        _EdgeEmphasis.selected => 2.4,
+        _EdgeEmphasis.primary => 1.6,
+        _EdgeEmphasis.background => 1.0,
+      }
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    canvas.drawLine(source, target, paint);
+  }
+
+  bool _isSelectedEdge(MapEdgeModel edge) {
+    final selected = selectedNodeId;
+    if (selected == null) {
+      return false;
+    }
+    return edge.sourceNodeId == selected || edge.targetNodeId == selected;
+  }
+
+  bool _isPrimaryEdge(MapEdgeModel edge) {
+    final primary = primaryNodeId;
+    if (primary == null) {
+      return false;
+    }
+    return edge.sourceNodeId == primary || edge.targetNodeId == primary;
   }
 
   @override
   bool shouldRepaint(covariant _MapEdgesPainter oldDelegate) {
-    return oldDelegate.positions != positions || oldDelegate.edges != edges;
+    return oldDelegate.positions != positions ||
+        oldDelegate.edges != edges ||
+        oldDelegate.selectedNodeId != selectedNodeId ||
+        oldDelegate.primaryNodeId != primaryNodeId;
   }
 }
+
+enum _EdgeEmphasis { background, primary, selected }

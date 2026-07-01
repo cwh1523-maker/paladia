@@ -12,6 +12,106 @@ from typing import Any
 from flask import Flask, jsonify, request
 
 
+_LLM_PROVIDER_OPENAI_COMPATIBLE = 'openai_compatible'
+_LLM_PROVIDER_DISABLED_VALUES = {'', 'disabled', 'off', 'false', 'none', 'deterministic'}
+_LLM_TIMEOUT_SECONDS = 20
+_MAX_EVIDENCE_WORDS = 25
+_QUIZ_TARGET_QUESTION_COUNT = 8
+_QUIZ_MIN_SOURCE_WORDS = 35
+_QUIZ_LIMITED_SOURCE_WORDS = 100
+_QUIZ_OPTION_MAX_WORDS = 16
+_SLIDE_TARGET_COUNT = 6
+_SLIDE_MIN_SOURCE_WORDS = 35
+_SLIDE_LIMITED_SOURCE_WORDS = 120
+_SLIDE_MIN_COUNT = 4
+_SLIDE_MAX_COUNT = 8
+_VAGUE_EDGE_LABELS = {
+    'associated with',
+    'about',
+    'branch of',
+    'connected',
+    'connected to',
+    'has',
+    'is',
+    'is a',
+    'linked',
+    'linked to',
+    'mentions',
+    'related',
+    'related to',
+}
+_LLM_SYSTEM_PROMPT = (
+    'You are an extraction engine for Nexus, an educational note-to-map app. '
+    'Create an evidence-grounded concept map using only the provided note. '
+    'Do not use outside knowledge, assumptions, or facts that are not present in the note. '
+    'Return valid JSON only, with no markdown, code fences, prose, or explanation. '
+    'The JSON object must contain exactly map_title, nodes, and edges. '
+    'Each node must include id, label, body, node_type, x, y, and evidence. '
+    'Each edge must include source_id, target_id, label, edge_type, and evidence. '
+    'Copy evidence directly from the note for every node and every edge; prefer short quotes under 25 words. '
+    'Use 3 to 8 nodes and 2 to 10 edges unless the note is too short. '
+    'Prefer meaningful educational concepts over generic words or section labels. '
+    'Use simple stable node ids such as node_1, node_2, and node_3. '
+    'Ensure every edge source_id and target_id matches an existing node id. '
+    'Create an edge only when the note provides evidence for that relationship. '
+    'Prefer specific edge labels such as causes, supports, depends on, contrasts with, '
+    'leads to, is part of, is example of, explains, improves, reduces, or requires. '
+    'Avoid vague edge labels like related to, connected to, associated with, or is a unless no clearer relationship exists.'
+)
+_QUIZ_SYSTEM_PROMPT = (
+    'You are an extraction engine for Nexus, an educational revision app. '
+    'Create a university-level quiz using only the supplied source material. '
+    'Prioritize understanding, comparing, applying, and explaining relationships between concepts, not isolated recall. '
+    'Do not use outside knowledge, assumptions, or facts not present in the source. '
+    'Return valid JSON only, with no markdown, code fences, prose, or explanation. '
+    'The JSON object must contain exactly quiz_title, source_summary, and questions. '
+    'Create exactly 8 questions when the source can support it; use fewer only when the source is too limited. '
+    'Use only multiple_choice and true_false question_type values, and prefer multiple_choice for exam-style revision. '
+    'Each question must include id, question_type, prompt, difficulty, options, correct_option_id, explanation, and source_snippet. '
+    'Each options list must include 2 options for true_false and 4 options for multiple_choice. '
+    'Exactly one option must be correct. '
+    'Every question must be answerable from the source excerpt but not answerable from the title alone. '
+    'Prefer prompts such as "Which statement best explains...", "What is the main consequence of...", '
+    'and "Which comparison is accurate..." over generic recall prompts. '
+    'Wrong options must be plausible close distractors that become clearly wrong after reading the source. '
+    'Avoid raw full source chunks as answer options; keep prompts and options short enough to read on a phone. '
+    'Vary the correct option position instead of making every answer A. '
+    'Avoid true_false questions unless the false option is meaningful; never make all true_false answers True. '
+    'Every explanation must explain why the correct answer is right and why a tempting distractor would be wrong. '
+    'Every source_snippet must quote or closely paraphrase the provided source in under 25 words. '
+    'Avoid generic prompts such as "What is the main topic?" or questions answerable without reading the source.'
+)
+_SLIDES_SYSTEM_PROMPT = (
+    'You are a university revision-deck planner for Nexus, an educational revision app. '
+    'Create a revision and exam-prep slide deck using only the supplied source material. '
+    'Do not behave like a generic summarizer. First extract the learning structure: '
+    'main topic, learning objectives, key definitions, relationships, processes or frameworks, '
+    'examples or use cases, common confusions or mistakes, and source evidence. '
+    'Prioritize representative source coverage, then select the strongest ideas within that coverage. '
+    'Favor definitions first, then relationships, processes, examples or use cases, and mistakes. '
+    'Do not dump random source phrases or split paragraphs into slides. '
+    'Return valid JSON only, with no markdown, code fences, prose, or explanation. '
+    'The JSON object must contain exactly deck_title, source_summary, canva_outline, and slides. '
+    'Create 4 to 8 slides, defaulting to 6 when the source can support it. '
+    'Each slide must include id, layout_type, title, learning_goal, bullets, study_notes, '
+    'memory_hook, self_check_questions, evidence_snippets, and canva_layout_hint. '
+    'Each slide needs one clear learning goal and concise explanatory bullets, not keyword fragments. '
+    'Use academic minimalist slide density: normally 2 to 4 bullets per slide and short study notes. '
+    'Use memory_hook only when a useful short hook naturally fits; otherwise return an empty string. '
+    'Put 2 to 3 self-check questions on the final summary or revision-check slide only. '
+    'Evidence snippets must directly support slide content and stay under 25 words each. '
+    'Canva layout hints should describe clean academic layouts such as numbered points, '
+    'two-column comparison, process steps, concept cards, or revision checklist. '
+    'Avoid unrelated illustrations; suggest visuals only when they clarify the topic.'
+)
+_GENERIC_QUIZ_PROMPT_FRAGMENTS = {
+    'what is the main topic',
+    'what is this about',
+    'what does the text discuss',
+    'what is the passage about',
+}
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     logger = app.logger
@@ -131,52 +231,14 @@ def create_app() -> Flask:
             )
             return jsonify({'error': 'ownership check failed'}), 500
 
-        # MVP fallback: deterministic extraction from note text.
-        # Replace this with Gemini structured generation in the next iteration.
-        segments = [
-            segment.strip()
-            for segment in re.split(r'[\n\r]+|(?<=[.!?])\s+', content)
-            if segment.strip()
-        ]
-
-        seed_points = segments[:6] if segments else [title]
-
-        nodes = []
-        for index, sentence in enumerate(seed_points):
-            node_id = f'n{index}'
-            short_label = sentence[:48].strip()
-            if len(sentence) > 48:
-                short_label += '...'
-            nodes.append(
-                {
-                    'id': node_id,
-                    'label': short_label or f'Concept {index + 1}',
-                    'body': sentence,
-                    'node_type': 'core' if index == 0 else 'concept',
-                    'evidence': sentence,
-                    'x': float((index % 3) * 220),
-                    'y': float((index // 3) * 180),
-                }
-            )
-
-        edges = []
-        for index in range(1, len(nodes)):
-            edges.append(
-                {
-                    'source_id': 'n0',
-                    'target_id': f'n{index}',
-                    'label': 'supports',
-                    'edge_type': 'related',
-                    'evidence': nodes[index]['body'],
-                }
-            )
+        generated_map = _generate_map(title=title, content=content)
 
         response = (
             jsonify(
                 {
-                    'map_title': f'{title} Map',
-                    'nodes': nodes,
-                    'edges': edges,
+                    'map_title': generated_map['map_title'],
+                    'nodes': generated_map['nodes'],
+                    'edges': generated_map['edges'],
                 }
             ),
             200,
@@ -189,12 +251,1835 @@ def create_app() -> Flask:
             status_code=200,
             reason='ok',
             elapsed_ms=_elapsed_ms(started_at),
-            node_count=len(nodes),
-            edge_count=len(edges),
+            node_count=len(generated_map['nodes']),
+            edge_count=len(generated_map['edges']),
         )
         return response
 
+    @app.post('/generate-quiz-from-note')
+    def generate_quiz_from_note() -> tuple[Any, int]:
+        request_id = str(uuid.uuid4())
+        started_at = time.perf_counter()
+
+        if not _is_supabase_backend_configured():
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=500,
+                reason='missing_supabase_backend_config',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'backend Supabase configuration is missing'}), 500
+
+        access_token = _extract_bearer_token()
+        if access_token is None:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=401,
+                reason='missing_auth_header',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'missing or invalid Authorization header'}), 401
+
+        user_id = _resolve_user_id(access_token)
+        if user_id is None:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=401,
+                reason='invalid_or_expired_token',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'invalid or expired access token'}), 401
+
+        data = request.get_json(silent=True) or {}
+        note_id = str(data.get('note_id', '')).strip()
+        title = str(data.get('title', '')).strip()
+        note_content = str(data.get('content', '')).strip()
+        pdf_source_text = str(data.get('pdf_source_text', '')).strip()
+        map_context = str(data.get('map_context', '')).strip()
+
+        if not note_id:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                status_code=400,
+                reason='missing_note_id',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'note_id is required'}), 400
+        if not title:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=400,
+                reason='missing_title',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'title is required'}), 400
+
+        source_material = _build_quiz_source_material(
+            pdf_source_text=pdf_source_text,
+            note_content=note_content,
+            map_context=map_context,
+        )
+        if source_material['word_count'] == 0:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=400,
+                reason='missing_quiz_source',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'PDF source text or note content is required'}), 400
+        if source_material['word_count'] < _QUIZ_MIN_SOURCE_WORDS:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=422,
+                reason='insufficient_quiz_source',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify(
+                {
+                    'error': 'Add more PDF source text or note content before generating a quiz.',
+                    'word_count': source_material['word_count'],
+                }
+            ), 422
+
+        ownership = _verify_note_ownership(note_id=note_id, access_token=access_token)
+        if ownership == 'not_found':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=404,
+                reason='note_not_found',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'note not found'}), 404
+        if ownership == 'forbidden':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=403,
+                reason='forbidden_note_access',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'forbidden'}), 403
+        if ownership == 'error':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=500,
+                reason='ownership_check_failed',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'ownership check failed'}), 500
+
+        generated_quiz = _generate_quiz(
+            title=title,
+            source_text=source_material['source_text'],
+            source_mode=source_material['source_mode'],
+            source_warning=source_material['source_warning'],
+        )
+
+        response_payload = {
+            'quiz_title': generated_quiz['quiz_title'],
+            'source_mode': source_material['source_mode'],
+            'source_warning': source_material['source_warning'],
+            'source_summary': generated_quiz['source_summary'],
+            'questions': generated_quiz['questions'],
+        }
+        _log_generation_event(
+            logger=logger,
+            request_id=request_id,
+            user_id=user_id,
+            note_id=note_id,
+            status_code=200,
+            reason='ok',
+            elapsed_ms=_elapsed_ms(started_at),
+            question_count=len(generated_quiz['questions']),
+        )
+        return jsonify(response_payload), 200
+
+    @app.post('/generate-slides-from-note')
+    def generate_slides_from_note() -> tuple[Any, int]:
+        request_id = str(uuid.uuid4())
+        started_at = time.perf_counter()
+
+        if not _is_supabase_backend_configured():
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=500,
+                reason='missing_supabase_backend_config',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'backend Supabase configuration is missing'}), 500
+
+        access_token = _extract_bearer_token()
+        if access_token is None:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=401,
+                reason='missing_auth_header',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'missing or invalid Authorization header'}), 401
+
+        user_id = _resolve_user_id(access_token)
+        if user_id is None:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                status_code=401,
+                reason='invalid_or_expired_token',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'invalid or expired access token'}), 401
+
+        data = request.get_json(silent=True) or {}
+        note_id = str(data.get('note_id', '')).strip()
+        title = str(data.get('title', '')).strip()
+        note_content = str(data.get('content', '')).strip()
+        pdf_source_text = str(data.get('pdf_source_text', '')).strip()
+        map_context = str(data.get('map_context', '')).strip()
+        style = _normalize_slide_style(data.get('style'))
+        include_evidence = bool(data.get('include_evidence', True))
+
+        if not note_id:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                status_code=400,
+                reason='missing_note_id',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'note_id is required'}), 400
+        if not title:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=400,
+                reason='missing_title',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'title is required'}), 400
+
+        source_material = _build_slides_source_material(
+            pdf_source_text=pdf_source_text,
+            note_content=note_content,
+            map_context=map_context,
+        )
+        if source_material['word_count'] == 0:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=400,
+                reason='missing_slide_source',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'PDF source text or note content is required'}), 400
+        if source_material['word_count'] < _SLIDE_MIN_SOURCE_WORDS:
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=422,
+                reason='insufficient_slide_source',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify(
+                {
+                    'error': 'Add more PDF source text or note content before generating slides.',
+                    'word_count': source_material['word_count'],
+                }
+            ), 422
+
+        ownership = _verify_note_ownership(note_id=note_id, access_token=access_token)
+        if ownership == 'not_found':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=404,
+                reason='note_not_found',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'note not found'}), 404
+        if ownership == 'forbidden':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=403,
+                reason='forbidden_note_access',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'forbidden'}), 403
+        if ownership == 'error':
+            _log_generation_event(
+                logger=logger,
+                request_id=request_id,
+                user_id=user_id,
+                note_id=note_id,
+                status_code=500,
+                reason='ownership_check_failed',
+                elapsed_ms=_elapsed_ms(started_at),
+            )
+            return jsonify({'error': 'ownership check failed'}), 500
+
+        generated_deck = _generate_slides(
+            title=title,
+            source_text=source_material['source_text'],
+            source_mode=source_material['source_mode'],
+            source_warning=source_material['source_warning'],
+            style=style,
+            include_evidence=include_evidence,
+        )
+
+        response_payload = {
+            'deck_title': generated_deck['deck_title'],
+            'style': style,
+            'include_evidence': include_evidence,
+            'source_mode': source_material['source_mode'],
+            'source_warning': source_material['source_warning'],
+            'source_summary': generated_deck['source_summary'],
+            'canva_outline': generated_deck['canva_outline'],
+            'slides': generated_deck['slides'],
+        }
+        _log_generation_event(
+            logger=logger,
+            request_id=request_id,
+            user_id=user_id,
+            note_id=note_id,
+            status_code=200,
+            reason='ok',
+            elapsed_ms=_elapsed_ms(started_at),
+            slide_count=len(generated_deck['slides']),
+        )
+        return jsonify(response_payload), 200
+
     return app
+
+
+def _generate_map(*, title: str, content: str) -> dict[str, Any]:
+    generated_map = _generate_map_with_llm(title=title, content=content)
+    if generated_map is not None:
+        return generated_map
+    return _generate_map_deterministic(title=title, content=content)
+
+
+def _build_quiz_source_material(
+    *,
+    pdf_source_text: str,
+    note_content: str,
+    map_context: str,
+) -> dict[str, Any]:
+    source_parts: list[str] = []
+    source_mode = 'note'
+    if pdf_source_text:
+        source_parts.append(f'PDF source material:\n{pdf_source_text}')
+        source_mode = 'pdf'
+    if note_content:
+        source_parts.append(f'Refined note focus:\n{note_content}')
+        source_mode = 'pdf_note' if pdf_source_text else 'note'
+    if map_context:
+        source_parts.append(f'Optional map/evidence context:\n{map_context}')
+        if source_mode == 'pdf':
+            source_mode = 'pdf_map'
+        elif source_mode == 'pdf_note':
+            source_mode = 'pdf_note_map'
+        elif source_mode == 'note':
+            source_mode = 'note_map'
+
+    source_text = '\n\n'.join(source_parts).strip()
+    word_count = _word_count(source_text)
+    source_warning = None
+    if 0 < word_count < _QUIZ_LIMITED_SOURCE_WORDS:
+        source_warning = (
+            'The available source is limited, so this quiz may be shorter or less comprehensive.'
+        )
+
+    return {
+        'source_text': source_text,
+        'source_mode': source_mode,
+        'source_warning': source_warning,
+        'word_count': word_count,
+    }
+
+
+def _build_slides_source_material(
+    *,
+    pdf_source_text: str,
+    note_content: str,
+    map_context: str,
+) -> dict[str, Any]:
+    source_parts: list[str] = []
+    source_mode = 'note'
+    if pdf_source_text:
+        source_parts.append(f'PDF source material:\n{pdf_source_text}')
+        source_mode = 'pdf'
+    if note_content:
+        source_parts.append(f'Refined note focus:\n{note_content}')
+        source_mode = 'pdf_note' if pdf_source_text else 'note'
+    if map_context:
+        source_parts.append(f'Optional map/evidence context:\n{map_context}')
+        if source_mode == 'pdf':
+            source_mode = 'pdf_map'
+        elif source_mode == 'pdf_note':
+            source_mode = 'pdf_note_map'
+        elif source_mode == 'note':
+            source_mode = 'note_map'
+
+    source_text = '\n\n'.join(source_parts).strip()
+    word_count = _word_count(source_text)
+    source_warning = None
+    if 0 < word_count < _SLIDE_LIMITED_SOURCE_WORDS:
+        source_warning = (
+            'The available source is limited, so this deck may be shorter or less comprehensive.'
+        )
+
+    return {
+        'source_text': source_text,
+        'source_mode': source_mode,
+        'source_warning': source_warning,
+        'word_count': word_count,
+    }
+
+
+def _generate_quiz(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> dict[str, Any]:
+    generated_quiz = _generate_quiz_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+    )
+    if generated_quiz is not None:
+        return generated_quiz
+    return _generate_quiz_deterministic(
+        title=title,
+        source_text=source_text,
+        source_warning=source_warning,
+    )
+
+
+def _generate_slides(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+    style: str,
+    include_evidence: bool,
+) -> dict[str, Any]:
+    generated_deck = _generate_slides_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+        style=style,
+        include_evidence=include_evidence,
+    )
+    if generated_deck is not None:
+        return generated_deck
+    return _generate_slides_deterministic(
+        title=title,
+        source_text=source_text,
+        source_warning=source_warning,
+        include_evidence=include_evidence,
+    )
+
+
+def _generate_quiz_with_llm(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> dict[str, Any] | None:
+    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
+    if provider in _LLM_PROVIDER_DISABLED_VALUES:
+        return None
+    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
+        return None
+
+    api_key = os.getenv('LLM_API_KEY', '').strip()
+    model = os.getenv('LLM_MODEL', '').strip()
+    base_url = os.getenv('LLM_BASE_URL', '').strip()
+    if not api_key or not model or not base_url:
+        return None
+
+    try:
+        payload = _call_openai_compatible_quiz_provider(
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            title=title,
+            source_text=source_text,
+            source_mode=source_mode,
+            source_warning=source_warning,
+        )
+        generated_payload = _extract_provider_quiz_payload(payload)
+        return _normalize_generated_quiz_payload(
+            generated_payload,
+            fallback_title=title,
+            require_source_snippet=True,
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        error.URLError,
+        error.HTTPError,
+        json.JSONDecodeError,
+        TimeoutError,
+    ):
+        return None
+
+
+def _call_openai_compatible_quiz_provider(
+    *,
+    api_key: str,
+    model: str,
+    base_url: str,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> dict[str, Any]:
+    request_payload = {
+        'model': model,
+        'messages': _build_llm_quiz_messages(
+            title=title,
+            source_text=source_text,
+            source_mode=source_mode,
+            source_warning=source_warning,
+        ),
+        'temperature': 0.2,
+        'response_format': {'type': 'json_object'},
+    }
+    data = json.dumps(request_payload).encode('utf-8')
+    req = urlrequest.Request(base_url, data=data, method='POST')
+    req.add_header('Authorization', f'Bearer {api_key}')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Accept', 'application/json')
+
+    with urlrequest.urlopen(req, timeout=_LLM_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _build_llm_quiz_messages(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> list[dict[str, str]]:
+    warning = f'\nSource limitation: {source_warning}' if source_warning else ''
+    return [
+        {
+            'role': 'system',
+            'content': _QUIZ_SYSTEM_PROMPT,
+        },
+        {
+            'role': 'user',
+            'content': (
+                f'Title: {title}\n'
+                f'Source mode: {source_mode}{warning}\n\n'
+                f'Source material:\n{source_text}'
+            ),
+        },
+    ]
+
+
+def _generate_slides_with_llm(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+    style: str,
+    include_evidence: bool,
+) -> dict[str, Any] | None:
+    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
+    if provider in _LLM_PROVIDER_DISABLED_VALUES:
+        return None
+    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
+        return None
+
+    api_key = os.getenv('LLM_API_KEY', '').strip()
+    model = os.getenv('LLM_MODEL', '').strip()
+    base_url = os.getenv('LLM_BASE_URL', '').strip()
+    if not api_key or not model or not base_url:
+        return None
+
+    try:
+        payload = _call_openai_compatible_slides_provider(
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            title=title,
+            source_text=source_text,
+            source_mode=source_mode,
+            source_warning=source_warning,
+            style=style,
+            include_evidence=include_evidence,
+        )
+        generated_payload = _extract_provider_slides_payload(payload)
+        return _normalize_generated_slides_payload(
+            generated_payload,
+            fallback_title=title,
+            include_evidence=include_evidence,
+            require_evidence=include_evidence,
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        error.URLError,
+        error.HTTPError,
+        json.JSONDecodeError,
+        TimeoutError,
+    ):
+        return None
+
+
+def _call_openai_compatible_slides_provider(
+    *,
+    api_key: str,
+    model: str,
+    base_url: str,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+    style: str,
+    include_evidence: bool,
+) -> dict[str, Any]:
+    request_payload = {
+        'model': model,
+        'messages': _build_llm_slides_messages(
+            title=title,
+            source_text=source_text,
+            source_mode=source_mode,
+            source_warning=source_warning,
+            style=style,
+            include_evidence=include_evidence,
+        ),
+        'temperature': 0.25,
+        'response_format': {'type': 'json_object'},
+    }
+    data = json.dumps(request_payload).encode('utf-8')
+    req = urlrequest.Request(base_url, data=data, method='POST')
+    req.add_header('Authorization', f'Bearer {api_key}')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Accept', 'application/json')
+
+    with urlrequest.urlopen(req, timeout=_LLM_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _build_llm_slides_messages(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+    style: str,
+    include_evidence: bool,
+) -> list[dict[str, str]]:
+    warning = f'\nSource limitation: {source_warning}' if source_warning else ''
+    evidence_instruction = (
+        'Include short source-backed evidence snippets on relevant slides.'
+        if include_evidence
+        else 'Return empty evidence_snippets arrays because the user disabled evidence display/export.'
+    )
+    return [
+        {
+            'role': 'system',
+            'content': _SLIDES_SYSTEM_PROMPT,
+        },
+        {
+            'role': 'user',
+            'content': (
+                f'Title: {title}\n'
+                f'Source mode: {source_mode}{warning}\n'
+                f'Visual style: {style}\n'
+                f'Evidence setting: {evidence_instruction}\n\n'
+                f'Source material:\n{source_text}'
+            ),
+        },
+    ]
+
+
+def _extract_provider_slides_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
+    choices = response_payload.get('choices')
+    if isinstance(choices, list) and choices:
+        message = choices[0].get('message') if isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return _load_json_object_from_text(content)
+
+    if {'deck_title', 'slides'}.intersection(response_payload.keys()):
+        return response_payload
+    raise ValueError('provider response did not include a slides payload')
+
+
+def _extract_provider_quiz_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
+    choices = response_payload.get('choices')
+    if isinstance(choices, list) and choices:
+        message = choices[0].get('message') if isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return _load_json_object_from_text(content)
+
+    if {'quiz_title', 'questions'}.intersection(response_payload.keys()):
+        return response_payload
+    raise ValueError('provider response did not include a quiz payload')
+
+
+def _generate_quiz_deterministic(
+    *,
+    title: str,
+    source_text: str,
+    source_warning: str | None,
+) -> dict[str, Any]:
+    segments = _source_segments(source_text)
+    if not segments:
+        segments = [source_text[:220].strip() or title]
+
+    questions: list[dict[str, Any]] = []
+    target_count = _quiz_target_count_for_segments(segments)
+
+    for index in range(target_count):
+        source = segments[index % len(segments)]
+        correct_index = index % 4
+        options = _quiz_multiple_choice_options(
+            source=source,
+            segments=segments,
+            question_index=index,
+            correct_index=correct_index,
+        )
+        option_rows = _option_rows(options, correct_index=correct_index)
+        questions.append(
+            {
+                'id': f'q{len(questions) + 1}',
+                'question_type': 'multiple_choice',
+                'prompt': _quiz_prompt_for_segment(source, index),
+                'difficulty': 'university_revision',
+                'options': option_rows,
+                'correct_option_id': option_rows[correct_index]['id'],
+                'explanation': _quiz_explanation(source, options[correct_index], options[(correct_index + 1) % 4]),
+                'source_snippet': source,
+            }
+        )
+
+    normalized = _normalize_generated_quiz_payload(
+        {
+            'quiz_title': f'{title} Quiz',
+            'source_summary': source_warning
+            or 'Generated from the available source material.',
+            'questions': questions,
+        },
+        fallback_title=title,
+    )
+    return normalized
+
+
+def _generate_slides_deterministic(
+    *,
+    title: str,
+    source_text: str,
+    source_warning: str | None,
+    include_evidence: bool,
+) -> dict[str, Any]:
+    segments = _source_segments(source_text)
+    if not segments:
+        segments = [source_text[:220].strip() or title]
+
+    target_count = min(_SLIDE_TARGET_COUNT, max(_SLIDE_MIN_COUNT, len(segments)))
+    selected_segments = segments[:target_count]
+    layout_types = [
+        'title_focus',
+        'concept_cards',
+        'relationship_flow',
+        'process_steps',
+        'example_application',
+        'revision_check',
+    ]
+    title_by_position = [
+        f'{title} Study Focus',
+        'Core Definitions',
+        'How The Ideas Connect',
+        'Process Or Framework',
+        'Example And Use Case',
+        'Revision Check',
+    ]
+
+    slides: list[dict[str, Any]] = []
+    for index in range(target_count):
+        source = selected_segments[index % len(selected_segments)]
+        is_final = index == target_count - 1
+        bullets = _slide_bullets_from_segments(
+            selected_segments,
+            seed_index=index,
+            count=2 if is_final else 3,
+        )
+        evidence_snippets = [_evidence_snippet(source)] if include_evidence else []
+        slides.append(
+            {
+                'id': f'slide_{index + 1}',
+                'position': index + 1,
+                'layout_type': layout_types[min(index, len(layout_types) - 1)],
+                'title': title_by_position[min(index, len(title_by_position) - 1)],
+                'learning_goal': _learning_goal_for_slide(index, title),
+                'bullets': bullets,
+                'study_notes': (
+                    'Use this slide to connect the source point back to the overall revision topic.'
+                    if not is_final
+                    else 'Use these checks to confirm whether the main ideas can be explained without rereading.'
+                ),
+                'memory_hook': '' if index % 2 else _short_memory_hook(source),
+                'self_check_questions': _revision_check_questions(title, selected_segments)
+                if is_final
+                else [],
+                'evidence_snippets': evidence_snippets,
+                'canva_layout_hint': _canva_layout_hint_for_slide(
+                    layout_types[min(index, len(layout_types) - 1)]
+                ),
+            }
+        )
+
+    return _normalize_generated_slides_payload(
+        {
+            'deck_title': f'{title} Revision Deck',
+            'source_summary': source_warning
+            or 'Revision deck generated from the available source material.',
+            'canva_outline': _build_canva_outline(title=title, slides=slides),
+            'slides': slides,
+        },
+        fallback_title=title,
+        include_evidence=include_evidence,
+    )
+
+
+def _generate_map_with_llm(*, title: str, content: str) -> dict[str, Any] | None:
+    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
+    if provider in _LLM_PROVIDER_DISABLED_VALUES:
+        return None
+    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
+        return None
+
+    api_key = os.getenv('LLM_API_KEY', '').strip()
+    model = os.getenv('LLM_MODEL', '').strip()
+    base_url = os.getenv('LLM_BASE_URL', '').strip()
+    if not api_key or not model or not base_url:
+        return None
+
+    try:
+        payload = _call_openai_compatible_provider(
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            title=title,
+            content=content,
+        )
+        generated_payload = _extract_provider_map_payload(payload)
+        if _payload_has_unsafe_edges(generated_payload):
+            return None
+        return _normalize_generated_map_payload(
+            generated_payload,
+            fallback_title=title,
+            require_evidence=True,
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        error.URLError,
+        error.HTTPError,
+        json.JSONDecodeError,
+        TimeoutError,
+    ):
+        return None
+
+
+def _call_openai_compatible_provider(
+    *,
+    api_key: str,
+    model: str,
+    base_url: str,
+    title: str,
+    content: str,
+) -> dict[str, Any]:
+    request_payload = {
+        'model': model,
+        'messages': _build_llm_map_messages(title=title, content=content),
+        'temperature': 0.2,
+        'response_format': {'type': 'json_object'},
+    }
+    data = json.dumps(request_payload).encode('utf-8')
+    req = urlrequest.Request(base_url, data=data, method='POST')
+    req.add_header('Authorization', f'Bearer {api_key}')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Accept', 'application/json')
+
+    with urlrequest.urlopen(req, timeout=_LLM_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _build_llm_map_messages(*, title: str, content: str) -> list[dict[str, str]]:
+    return [
+        {
+            'role': 'system',
+            'content': _LLM_SYSTEM_PROMPT,
+        },
+        {
+            'role': 'user',
+            'content': f'Title: {title}\n\nNote:\n{content}',
+        },
+    ]
+
+
+def _extract_provider_map_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
+    choices = response_payload.get('choices')
+    if isinstance(choices, list) and choices:
+        message = choices[0].get('message') if isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        if isinstance(content, str):
+            return _load_json_object_from_text(content)
+
+    if {'map_title', 'nodes', 'edges'}.intersection(response_payload.keys()):
+        return response_payload
+    raise ValueError('provider response did not include a map payload')
+
+
+def _normalize_generated_slides_payload(
+    payload: dict[str, Any],
+    *,
+    fallback_title: str,
+    include_evidence: bool,
+    require_evidence: bool = False,
+) -> dict[str, Any]:
+    deck_title = _string_or_none(payload.get('deck_title')) or f'{fallback_title} Revision Deck'
+    source_summary = (
+        _string_or_none(payload.get('source_summary'))
+        or 'Revision deck generated from the available source material.'
+    )
+    raw_slides = payload.get('slides')
+    if not isinstance(raw_slides, list):
+        raise ValueError('generated slides payload must include a slides list')
+
+    slides: list[dict[str, Any]] = []
+    used_slide_ids: set[str] = set()
+    for index, raw_slide in enumerate(raw_slides):
+        if not isinstance(raw_slide, dict):
+            continue
+        title = _string_or_none(raw_slide.get('title'))
+        learning_goal = _string_or_none(raw_slide.get('learning_goal'))
+        raw_bullets = raw_slide.get('bullets')
+        if title is None or learning_goal is None or not isinstance(raw_bullets, list):
+            continue
+
+        bullets = [_limit_words(bullet, 22) for bullet in _string_list(raw_bullets)]
+        if len(bullets) < 1:
+            continue
+        bullets = bullets[:4]
+
+        slide_id = _string_or_none(raw_slide.get('id')) or f'slide_{index + 1}'
+        if slide_id in used_slide_ids:
+            slide_id = f'slide_{index + 1}'
+        used_slide_ids.add(slide_id)
+
+        evidence_snippets = (
+            _normalize_evidence_snippets(raw_slide.get('evidence_snippets'))
+            if include_evidence
+            else []
+        )
+        if require_evidence and not evidence_snippets:
+            continue
+
+        slides.append(
+            {
+                'id': slide_id,
+                'position': len(slides) + 1,
+                'layout_type': _normalize_slide_layout(raw_slide.get('layout_type')),
+                'title': _limit_words(title, 10),
+                'learning_goal': _limit_words(learning_goal, 18),
+                'bullets': bullets,
+                'study_notes': _limit_words(
+                    _string_or_none(raw_slide.get('study_notes')) or '',
+                    45,
+                ),
+                'memory_hook': _limit_words(
+                    _string_or_none(raw_slide.get('memory_hook')) or '',
+                    16,
+                ),
+                'self_check_questions': _string_list(
+                    raw_slide.get('self_check_questions')
+                )[:3],
+                'evidence_snippets': evidence_snippets,
+                'canva_layout_hint': _limit_words(
+                    _string_or_none(raw_slide.get('canva_layout_hint'))
+                    or _canva_layout_hint_for_slide(
+                        _normalize_slide_layout(raw_slide.get('layout_type'))
+                    ),
+                    20,
+                ),
+            }
+        )
+        if len(slides) == _SLIDE_MAX_COUNT:
+            break
+
+    if len(slides) < _SLIDE_MIN_COUNT:
+        raise ValueError('generated slides payload must include at least four valid slides')
+
+    final_slide = slides[-1]
+    if not final_slide['self_check_questions']:
+        final_slide['self_check_questions'] = _revision_check_questions(
+            fallback_title,
+            [bullet for slide in slides for bullet in slide['bullets']],
+        )
+
+    canva_outline = _string_or_none(payload.get('canva_outline')) or _build_canva_outline(
+        title=deck_title,
+        slides=slides,
+    )
+
+    return {
+        'deck_title': deck_title,
+        'source_summary': source_summary,
+        'canva_outline': canva_outline,
+        'slides': slides,
+    }
+
+
+def _normalize_slide_style(value: Any) -> str:
+    style = _string_or_none(value)
+    if style in {'clean_light', 'dark_minimalist', 'neutral_simple'}:
+        return style
+    return 'clean_light'
+
+
+def _normalize_slide_layout(value: Any) -> str:
+    layout = _string_or_none(value)
+    allowed = {
+        'title_focus',
+        'concept_cards',
+        'relationship_flow',
+        'process_steps',
+        'comparison_table',
+        'example_application',
+        'revision_check',
+        'summary',
+    }
+    if layout in allowed:
+        return layout
+    return 'concept_cards'
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    strings: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item.strip():
+            strings.append(item.strip())
+    return strings
+
+
+def _normalize_evidence_snippets(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    snippets: list[dict[str, str]] = []
+    for item in value:
+        if isinstance(item, str):
+            text = _string_or_none(item)
+            source = 'Source material'
+        elif isinstance(item, dict):
+            text = _string_or_none(item.get('text'))
+            source = _string_or_none(item.get('source')) or 'Source material'
+        else:
+            continue
+        if text is None:
+            continue
+        snippets.append(
+            {
+                'text': _limit_words(text, _MAX_EVIDENCE_WORDS),
+                'source': _limit_words(source, 8),
+            }
+        )
+        if len(snippets) == 2:
+            break
+    return snippets
+
+
+def _slide_bullets_from_segments(
+    segments: list[str],
+    *,
+    seed_index: int,
+    count: int,
+) -> list[str]:
+    bullets: list[str] = []
+    for offset in range(count):
+        source = segments[(seed_index + offset) % len(segments)]
+        bullets.append(_limit_words(source, 22))
+    return bullets
+
+
+def _learning_goal_for_slide(index: int, title: str) -> str:
+    goals = [
+        f'Frame the main revision focus for {title}.',
+        'Define the core ideas accurately.',
+        'Explain how the important ideas relate to each other.',
+        'Trace the process, structure, or framework in order.',
+        'Apply the ideas to an example or use case.',
+        'Check understanding and common exam risks.',
+    ]
+    return goals[min(index, len(goals) - 1)]
+
+
+def _short_memory_hook(source: str) -> str:
+    words = source.split()
+    if len(words) < 6:
+        return ''
+    return _limit_words(f'Remember: {source}', 12)
+
+
+def _revision_check_questions(title: str, segments: list[str]) -> list[str]:
+    topic = title.strip() or 'this topic'
+    first = segments[0] if segments else topic
+    questions = [
+        f'Can you define the key idea behind {topic} without rereading?',
+        'How do the main concepts connect or depend on each other?',
+        f'What mistake could happen if you confuse this point: {_limit_words(first, 10)}?',
+    ]
+    return questions[:3]
+
+
+def _evidence_snippet(source: str) -> dict[str, str]:
+    return {
+        'text': _limit_words(source, _MAX_EVIDENCE_WORDS),
+        'source': 'Source material',
+    }
+
+
+def _canva_layout_hint_for_slide(layout_type: str) -> str:
+    hints = {
+        'title_focus': 'Large title, short learning goal, small source badge.',
+        'concept_cards': 'Two or three clean cards with concise definition bullets.',
+        'relationship_flow': 'Numbered relationship chain with arrows between ideas.',
+        'process_steps': 'Horizontal or vertical process steps with short labels.',
+        'comparison_table': 'Simple two-column comparison with restrained accent color.',
+        'example_application': 'Example block on one side, explanation bullets on the other.',
+        'revision_check': 'Checklist layout with two or three self-check prompts.',
+        'summary': 'Compact summary list with clear final takeaway.',
+    }
+    return hints.get(layout_type, hints['concept_cards'])
+
+
+def _build_canva_outline(*, title: str, slides: list[dict[str, Any]]) -> str:
+    lines = [
+        f'Deck: {title}',
+        'Style: academic minimalist revision deck with generous spacing.',
+        'Keep text readable and avoid unrelated decoration.',
+    ]
+    for slide in slides:
+        lines.append(f"Slide {slide.get('position', '?')}: {slide.get('title', 'Untitled')}")
+        lines.append(f"Goal: {slide.get('learning_goal', '')}")
+        for bullet in slide.get('bullets', []):
+            lines.append(f'- {bullet}')
+        evidence = slide.get('evidence_snippets', [])
+        if evidence:
+            lines.append('Evidence:')
+            for snippet in evidence:
+                if isinstance(snippet, dict):
+                    lines.append(f"- {snippet.get('text', '')}")
+        hint = slide.get('canva_layout_hint')
+        if hint:
+            lines.append(f'Layout hint: {hint}')
+    return '\n'.join(lines)
+
+
+def _normalize_generated_quiz_payload(
+    payload: dict[str, Any],
+    *,
+    fallback_title: str,
+    require_source_snippet: bool = False,
+) -> dict[str, Any]:
+    quiz_title = _string_or_none(payload.get('quiz_title')) or f'{fallback_title} Quiz'
+    source_summary = (
+        _string_or_none(payload.get('source_summary'))
+        or 'Generated from the available source material.'
+    )
+    raw_questions = payload.get('questions')
+    if not isinstance(raw_questions, list):
+        raise ValueError('generated quiz payload must include a questions list')
+
+    questions: list[dict[str, Any]] = []
+    used_question_ids: set[str] = set()
+    for index, raw_question in enumerate(raw_questions):
+        if not isinstance(raw_question, dict):
+            continue
+
+        question_type = _normalize_question_type(raw_question.get('question_type'))
+        prompt = _quality_checked_quiz_prompt(raw_question.get('prompt'))
+        if question_type is None or prompt is None:
+            continue
+
+        raw_options = raw_question.get('options')
+        if not isinstance(raw_options, list):
+            continue
+        options = _normalize_quiz_options(raw_options)
+        expected_options = 2 if question_type == 'true_false' else 4
+        if len(options) != expected_options:
+            continue
+
+        correct_option_ids = [option['id'] for option in options if option['is_correct']]
+        raw_correct_id = _string_or_none(raw_question.get('correct_option_id'))
+        if raw_correct_id is not None:
+            raw_correct_id = raw_correct_id.lower()
+        if len(correct_option_ids) != 1:
+            if raw_correct_id is None:
+                continue
+            for option in options:
+                option['is_correct'] = option['id'] == raw_correct_id
+            correct_option_ids = [option['id'] for option in options if option['is_correct']]
+        if len(correct_option_ids) != 1:
+            continue
+
+        explanation = _string_or_none(raw_question.get('explanation'))
+        if explanation is None:
+            continue
+        source_snippet = _quality_checked_evidence(
+            raw_question.get('source_snippet'),
+            map_title=quiz_title,
+            fallback_title=fallback_title,
+        )
+        if require_source_snippet and source_snippet is None:
+            continue
+
+        question_id = _string_or_none(raw_question.get('id')) or f'q{index + 1}'
+        if question_id in used_question_ids:
+            question_id = f'q{index + 1}'
+        used_question_ids.add(question_id)
+
+        questions.append(
+            {
+                'id': question_id,
+                'question_type': question_type,
+                'prompt': prompt,
+                'difficulty': _string_or_none(raw_question.get('difficulty'))
+                or 'university_revision',
+                'options': options,
+                'correct_option_id': correct_option_ids[0],
+                'explanation': explanation,
+                'source_snippet': source_snippet,
+            }
+        )
+        if len(questions) == _QUIZ_TARGET_QUESTION_COUNT:
+            break
+
+    if len(questions) < 4:
+        raise ValueError('generated quiz payload must include at least four valid questions')
+
+    correct_positions = {question['correct_option_id'] for question in questions}
+    if len(questions) >= 4 and len(correct_positions) == 1:
+        raise ValueError('generated quiz payload must vary correct option positions')
+
+    true_false_answers = [
+        option['text'].strip().lower()
+        for question in questions
+        if question['question_type'] == 'true_false'
+        for option in question['options']
+        if option['is_correct']
+    ]
+    if len(true_false_answers) >= 2 and all(answer == 'true' for answer in true_false_answers):
+        raise ValueError('generated quiz payload must not make every true/false answer true')
+
+    return {
+        'quiz_title': quiz_title,
+        'source_summary': source_summary,
+        'questions': questions,
+    }
+
+
+def _normalize_quiz_options(raw_options: list[Any]) -> list[dict[str, Any]]:
+    options: list[dict[str, Any]] = []
+    used_ids: set[str] = set()
+    for index, raw_option in enumerate(raw_options):
+        if not isinstance(raw_option, dict):
+            continue
+        text = _string_or_none(raw_option.get('text'))
+        if text is None:
+            continue
+        option_id = _string_or_none(raw_option.get('id')) or chr(ord('a') + index)
+        option_id = option_id.lower()
+        if option_id in used_ids:
+            option_id = chr(ord('a') + index)
+        used_ids.add(option_id)
+        options.append(
+            {
+                'id': option_id,
+                'text': text,
+                'is_correct': bool(raw_option.get('is_correct')),
+            }
+        )
+    return options
+
+
+def _normalize_question_type(value: Any) -> str | None:
+    question_type = _string_or_none(value)
+    if question_type not in {'multiple_choice', 'true_false'}:
+        return None
+    return question_type
+
+
+def _quality_checked_quiz_prompt(value: Any) -> str | None:
+    prompt = _string_or_none(value)
+    if prompt is None:
+        return None
+    normalized = _normalize_comparison_text(prompt)
+    if any(fragment in normalized for fragment in _GENERIC_QUIZ_PROMPT_FRAGMENTS):
+        return None
+    return prompt
+
+
+def _quiz_target_count_for_segments(segments: list[str]) -> int:
+    if len(segments) >= 5:
+        return _QUIZ_TARGET_QUESTION_COUNT
+    if len(segments) >= 3:
+        return 6
+    return 4
+
+
+def _quiz_multiple_choice_options(
+    *,
+    source: str,
+    segments: list[str],
+    question_index: int,
+    correct_index: int,
+) -> list[str]:
+    correct = _quiz_option_from_segment(source)
+    distractors: list[str] = []
+    _append_unique_quiz_option(
+        distractors,
+        _quiz_mutated_statement(correct, question_index),
+        correct=correct,
+    )
+    _append_unique_quiz_option(
+        distractors,
+        _quiz_scope_shift_statement(source, question_index),
+        correct=correct,
+    )
+    for segment in _distractor_segments(segments, source):
+        _append_unique_quiz_option(
+            distractors,
+            _quiz_option_from_segment(segment),
+            correct=correct,
+        )
+        if len(distractors) >= 3:
+            break
+
+    fallback_distractors = [
+        'The source treats this as a naming preference rather than a modeling decision.',
+        'This point applies only after implementation details have already been finalized.',
+        'The source presents this as separate from entities, attributes, and relationships.',
+    ]
+    fallback_index = 0
+    while len(distractors) < 3:
+        _append_unique_quiz_option(
+            distractors,
+            fallback_distractors[fallback_index % len(fallback_distractors)],
+            correct=correct,
+        )
+        fallback_index += 1
+
+    options = distractors[:3]
+    options.insert(correct_index, correct)
+    return options[:4]
+
+
+def _quiz_prompt_for_segment(source: str, index: int) -> str:
+    concept = _quiz_concept_label(source)
+    templates = [
+        'Which statement best explains the source idea about {concept}?',
+        'What is the main consequence of the source idea about {concept}?',
+        'Which comparison is accurate based on the source evidence about {concept}?',
+        'Which situation best applies the source idea about {concept}?',
+        'Which statement best explains why {concept} matters in this excerpt?',
+        'What conclusion is best supported about {concept}?',
+        'Which statement clarifies the relationship described for {concept}?',
+        'Which option best distinguishes {concept} from a weaker reading of the source?',
+    ]
+    return templates[index % len(templates)].format(concept=concept)
+
+
+def _quiz_concept_label(source: str) -> str:
+    cleaned = re.sub(r'^[A-Za-z ]+:\s*', '', source).strip()
+    for separator in [
+        ' describes ',
+        ' represents ',
+        ' translates ',
+        ' requires ',
+        ' improves ',
+        ' connects ',
+        ' connect ',
+        ' uses ',
+        ' are ',
+        ' is ',
+        ' can ',
+        ' helps ',
+    ]:
+        match = re.search(re.escape(separator), cleaned, flags=re.IGNORECASE)
+        if match:
+            prefix = cleaned[: match.start()].strip()
+            if prefix and _normalize_comparison_text(prefix) not in {'it', 'this', 'that'}:
+                return _limit_words(prefix.rstrip('.,;:'), 5)
+
+    label = _limit_words(cleaned, 5).rstrip('.,;:')
+    if _normalize_comparison_text(label) in {'it', 'this', 'that'}:
+        return 'this source idea'
+    return label or 'this concept'
+
+
+def _quiz_option_from_segment(segment: str) -> str:
+    cleaned = re.sub(r'^[A-Za-z ]+:\s*', '', segment).strip()
+    cleaned = re.sub(r'\s+', ' ', cleaned)
+    return _limit_words(cleaned.rstrip('.,;:'), _QUIZ_OPTION_MAX_WORDS)
+
+
+def _quiz_mutated_statement(correct: str, question_index: int) -> str:
+    replacements = [
+        ('more abstract than', 'less abstract than'),
+        ('direct, easy-to-understand', 'indirect and implementation-specific'),
+        ('translates readily', 'does not translate readily'),
+        ('without knowing', 'only after knowing'),
+        ('autonomous existence', 'dependent existence'),
+        ('logical links', 'physical copies'),
+        ('iterative', 'single-pass'),
+        ('nontechnical people', 'only database specialists'),
+        ('platform independent', 'platform dependent'),
+        ('many-to-many', 'one-to-one'),
+        ('bridge table', 'single attribute'),
+        ('foreign keys connect', 'foreign keys separate'),
+        ('primary keys uniquely identify', 'primary keys loosely describe'),
+        ('isolation helps', 'isolation prevents'),
+        ('resource pooling improves', 'resource pooling reduces'),
+        ('hypervisor manages', 'hypervisor removes'),
+    ]
+    ordered_replacements = replacements[question_index % len(replacements) :] + replacements[
+        : question_index % len(replacements)
+    ]
+    for old, new in ordered_replacements:
+        mutated = re.sub(re.escape(old), new, correct, count=1, flags=re.IGNORECASE)
+        if mutated != correct:
+            return _limit_words(mutated, _QUIZ_OPTION_MAX_WORDS)
+
+    concept = _quiz_concept_label(correct)
+    return _limit_words(
+        f'{concept} is mainly a label rather than a source-supported relationship.',
+        _QUIZ_OPTION_MAX_WORDS,
+    )
+
+
+def _quiz_scope_shift_statement(source: str, question_index: int) -> str:
+    concept = _quiz_concept_label(source)
+    templates = [
+        '{concept} matters only after the database platform has already been chosen.',
+        '{concept} is described as unrelated to the surrounding modeling process.',
+        '{concept} is mainly useful for memorizing terms rather than explaining relationships.',
+        '{concept} removes the need to compare entities, attributes, or relationships.',
+    ]
+    return _limit_words(
+        templates[question_index % len(templates)].format(concept=concept),
+        _QUIZ_OPTION_MAX_WORDS,
+    )
+
+
+def _quiz_explanation(source: str, correct: str, distractor: str) -> str:
+    return (
+        f'Source idea: "{source}" Correct: "{correct}" matches that idea. '
+        f'A tempting distractor is wrong because "{distractor}" changes, narrows, or overstates what the source says.'
+    )
+
+
+def _append_unique_quiz_option(
+    options: list[str],
+    value: str,
+    *,
+    correct: str,
+) -> None:
+    option = _limit_words(value.strip(), _QUIZ_OPTION_MAX_WORDS)
+    if not option:
+        return
+    normalized_option = _normalize_comparison_text(option)
+    existing = {_normalize_comparison_text(existing_option) for existing_option in options}
+    if normalized_option == _normalize_comparison_text(correct):
+        return
+    if normalized_option in existing:
+        return
+    options.append(option)
+
+
+def _option_rows(values: list[str], *, correct_index: int) -> list[dict[str, Any]]:
+    option_ids = ['a', 'b', 'c', 'd']
+    return [
+        {
+            'id': option_ids[index],
+            'text': _limit_words(value.strip(), _QUIZ_OPTION_MAX_WORDS),
+            'is_correct': index == correct_index,
+        }
+        for index, value in enumerate(values)
+        if index < len(option_ids) and value.strip()
+    ]
+
+
+def _source_segments(source_text: str) -> list[str]:
+    segments = [
+        segment.strip()
+        for segment in re.split(r'[\n\r]+|(?<=[.!?])\s+', source_text)
+        if _word_count(segment) >= 6
+    ]
+    return [_limit_words(segment, _MAX_EVIDENCE_WORDS) for segment in segments[:12]]
+
+
+def _distractor_segments(segments: list[str], correct: str) -> list[str]:
+    distractors = [segment for segment in segments if segment != correct]
+    if not distractors:
+        distractors = [
+            'The source does not provide enough support for this option.',
+            'This option changes the meaning of the source material.',
+            'This option is less directly supported by the source.',
+        ]
+    return distractors
+
+
+def _word_count(value: str) -> int:
+    stripped = value.strip()
+    if not stripped:
+        return 0
+    return len(stripped.split())
+
+
+def _load_json_object_from_text(text: str) -> dict[str, Any]:
+    stripped = text.strip()
+    start = stripped.find('{')
+    end = stripped.rfind('}')
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError('provider response content did not include JSON')
+    payload = json.loads(stripped[start : end + 1])
+    if not isinstance(payload, dict):
+        raise ValueError('provider response JSON must be an object')
+    return payload
+
+
+def _payload_has_unsafe_edges(payload: dict[str, Any]) -> bool:
+    raw_nodes = payload.get('nodes')
+    raw_edges = payload.get('edges')
+    if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+        return True
+
+    valid_node_ids = {
+        node_id
+        for raw_node in raw_nodes
+        if isinstance(raw_node, dict)
+        for node_id in [_string_or_none(raw_node.get('id'))]
+        if node_id is not None and _string_or_none(raw_node.get('label')) is not None
+    }
+    if not valid_node_ids:
+        return False
+
+    for raw_edge in raw_edges:
+        if not isinstance(raw_edge, dict):
+            return True
+        source_id = _string_or_none(raw_edge.get('source_id'))
+        target_id = _string_or_none(raw_edge.get('target_id'))
+        if source_id is None or target_id is None:
+            return True
+        if source_id not in valid_node_ids or target_id not in valid_node_ids:
+            return True
+        if source_id == target_id:
+            return True
+    return False
+
+
+def _generate_map_deterministic(*, title: str, content: str) -> dict[str, Any]:
+    segments = [
+        segment.strip()
+        for segment in re.split(r'[\n\r]+|(?<=[.!?])\s+', content)
+        if segment.strip()
+    ]
+
+    seed_points = segments[:6] if segments else [title]
+
+    nodes = []
+    for index, sentence in enumerate(seed_points):
+        node_id = f'n{index}'
+        short_label = sentence[:48].strip()
+        if len(sentence) > 48:
+            short_label += '...'
+        nodes.append(
+            {
+                'id': node_id,
+                'label': short_label or f'Concept {index + 1}',
+                'body': sentence,
+                'node_type': 'core' if index == 0 else 'concept',
+                'evidence': sentence,
+                'x': float((index % 3) * 220),
+                'y': float((index // 3) * 180),
+            }
+        )
+
+    edges = []
+    for index in range(1, len(nodes)):
+        edges.append(
+            {
+                'source_id': 'n0',
+                'target_id': f'n{index}',
+                'label': 'supports',
+                'edge_type': 'related',
+                'evidence': nodes[index]['body'],
+            }
+        )
+
+    return _normalize_generated_map_payload(
+        {
+            'map_title': f'{title} Map',
+            'nodes': nodes,
+            'edges': edges,
+        },
+        fallback_title=title,
+    )
+
+
+def _normalize_generated_map_payload(
+    payload: dict[str, Any],
+    *,
+    fallback_title: str,
+    require_evidence: bool = False,
+) -> dict[str, Any]:
+    map_title = _string_or_none(payload.get('map_title')) or f'{fallback_title} Map'
+    raw_nodes = payload.get('nodes')
+    raw_edges = payload.get('edges')
+    if not isinstance(raw_nodes, list):
+        raise ValueError('generated map payload must include a nodes list')
+    if not isinstance(raw_edges, list):
+        raw_edges = []
+
+    nodes: list[dict[str, Any]] = []
+    used_node_ids: set[str] = set()
+    for index, raw_node in enumerate(raw_nodes):
+        if not isinstance(raw_node, dict):
+            continue
+
+        label = _string_or_none(raw_node.get('label'))
+        if label is None:
+            continue
+
+        node_id = _string_or_none(raw_node.get('id')) or f'n{index}'
+        if node_id in used_node_ids:
+            node_id = _next_available_node_id(used_node_ids, index)
+        used_node_ids.add(node_id)
+
+        node = {
+            'id': node_id,
+            'label': label,
+            'body': _string_or_none(raw_node.get('body')),
+            'node_type': _string_or_none(raw_node.get('node_type')) or 'concept',
+            'x': _number_or_default(raw_node.get('x'), 0.0),
+            'y': _number_or_default(raw_node.get('y'), 0.0),
+        }
+        evidence = _quality_checked_evidence(
+            _raw_evidence_value(raw_node),
+            map_title=map_title,
+            fallback_title=fallback_title,
+        )
+        if require_evidence and evidence is None:
+            raise ValueError('generated map provider node must include evidence')
+        if evidence is not None:
+            node['evidence'] = evidence
+        metadata = _metadata_with_evidence(raw_node.get('metadata'), evidence)
+        if metadata is not None:
+            node['metadata'] = metadata
+        nodes.append(node)
+
+    if not nodes:
+        raise ValueError('generated map payload must include at least one valid node')
+
+    valid_node_ids = {node['id'] for node in nodes}
+    edges: list[dict[str, Any]] = []
+    for raw_edge in raw_edges:
+        if not isinstance(raw_edge, dict):
+            continue
+
+        source_id = _string_or_none(raw_edge.get('source_id'))
+        target_id = _string_or_none(raw_edge.get('target_id'))
+        if source_id not in valid_node_ids or target_id not in valid_node_ids:
+            continue
+        if source_id == target_id:
+            continue
+
+        evidence = _quality_checked_evidence(
+            _raw_evidence_value(raw_edge),
+            map_title=map_title,
+            fallback_title=fallback_title,
+        )
+        if require_evidence and evidence is None:
+            continue
+        label = _quality_checked_edge_label(raw_edge.get('label'))
+        if require_evidence and label is None:
+            continue
+
+        edge = {
+            'source_id': source_id,
+            'target_id': target_id,
+            'label': label,
+            'edge_type': _string_or_none(raw_edge.get('edge_type')) or 'related',
+        }
+        if evidence is not None:
+            edge['evidence'] = evidence
+        metadata = _metadata_with_evidence(raw_edge.get('metadata'), evidence)
+        if metadata is not None:
+            edge['metadata'] = metadata
+        edges.append(edge)
+
+    if require_evidence and len(nodes) > 1 and not edges:
+        raise ValueError('generated map provider edges must include evidence')
+
+    return {
+        'map_title': map_title,
+        'nodes': nodes,
+        'edges': edges,
+    }
+
+
+def _quality_checked_evidence(
+    value: Any,
+    *,
+    map_title: str,
+    fallback_title: str,
+) -> str | None:
+    evidence = _string_or_none(value)
+    if evidence is None:
+        return None
+    if _is_title_only_evidence(evidence, map_title=map_title, fallback_title=fallback_title):
+        return None
+    return _limit_words(evidence, _MAX_EVIDENCE_WORDS)
+
+
+def _raw_evidence_value(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return None
+    evidence = item.get('evidence')
+    if _string_or_none(evidence) is not None:
+        return evidence
+    metadata = item.get('metadata')
+    if not isinstance(metadata, dict):
+        return None
+    return metadata.get('evidence')
+
+
+def _metadata_with_evidence(value: Any, evidence: str | None) -> dict[str, Any] | None:
+    metadata = _dict_or_none(value) or {}
+    if evidence is not None:
+        metadata['evidence'] = evidence
+    return metadata or None
+
+
+def _is_title_only_evidence(
+    evidence: str,
+    *,
+    map_title: str,
+    fallback_title: str,
+) -> bool:
+    normalized_evidence = _normalize_comparison_text(evidence)
+    title_values = {
+        _normalize_comparison_text(map_title),
+        _normalize_comparison_text(fallback_title),
+        _normalize_comparison_text(f'{fallback_title} Map'),
+    }
+    return normalized_evidence in title_values
+
+
+def _quality_checked_edge_label(value: Any) -> str | None:
+    label = _string_or_none(value)
+    if label is None:
+        return None
+    if _normalize_comparison_text(label) in _VAGUE_EDGE_LABELS:
+        return None
+    return label
+
+
+def _limit_words(value: str, max_words: int) -> str:
+    words = value.split()
+    if len(words) <= max_words:
+        return value
+    return ' '.join(words[:max_words])
+
+
+def _normalize_comparison_text(value: str) -> str:
+    return re.sub(r'\s+', ' ', value).strip().lower()
+
+
+def _string_or_none(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _number_or_default(value: Any, default: float) -> float:
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    return default
+
+
+def _dict_or_none(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    return dict(value)
+
+
+def _next_available_node_id(used_node_ids: set[str], seed_index: int) -> str:
+    next_index = seed_index
+    while True:
+        candidate = f'n{next_index}'
+        if candidate not in used_node_ids:
+            return candidate
+        next_index += 1
 
 
 def _extract_bearer_token() -> str | None:
@@ -288,9 +2173,11 @@ def _log_generation_event(
     note_id: str | None = None,
     node_count: int | None = None,
     edge_count: int | None = None,
+    question_count: int | None = None,
+    slide_count: int | None = None,
 ) -> None:
     fields = [
-        'event=generate_map_from_note',
+        'event=ai_generation',
         f'request_id={request_id}',
         f'status={status_code}',
         f'reason={reason}',
@@ -302,4 +2189,8 @@ def _log_generation_event(
         fields.append(f'nodes={node_count}')
     if edge_count is not None:
         fields.append(f'edges={edge_count}')
+    if question_count is not None:
+        fields.append(f'questions={question_count}')
+    if slide_count is not None:
+        fields.append(f'slides={slide_count}')
     logger.info(' '.join(fields))

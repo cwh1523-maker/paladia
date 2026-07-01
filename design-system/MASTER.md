@@ -1,8 +1,8 @@
 # Nexus Design System Master
 
-Status: Draft for review. Do not treat this as final until the next UI audit pass confirms the direction on device.
+Status: Approved direction. Continue using this as the UI/UX source of truth unless a later device review explicitly revises it.
 
-Last updated: 2026-06-19
+Last updated: 2026-06-20
 
 ## Purpose
 
@@ -16,6 +16,37 @@ Target feel:
 - 40% visually memorable.
 - Calm, focused, and source-grounded.
 - Expressive only when the action deserves attention.
+
+## Implementation Status
+
+- Design system master: approved.
+- Theme/token foundation: implemented in `lib/app/app_theme_tokens.dart` and wired through `lib/app/app_theme.dart`.
+- Theme toggle: not implemented yet.
+- Home graph UI/UX stabilization: implemented.
+- Notes / Reader / Studio alignment: implemented as a scoped token and semantic-accent pass. Notes stays lavender, Reader/source stays amber, and Studio output actions use magenta. Workflows are unchanged.
+- Generated Map / Evidence polish: implemented for review. Generated-map colors now use semantic tokens, Studio magenta is applied as the map/evidence accent, reduced-motion support is scoped to this slice, and evidence hierarchy prioritizes node snippets before connection context.
+- Auth + side drawer theme compliance: implemented for review. Auth entry, reset, and legal screens now read outer surfaces from theme tokens; side drawer uses a wider dark workspace structure, a Claude-inspired bottom account/settings bar, and Settings as a full page instead of a drawer/dropdown scaffold. Logout now belongs at the bottom of Settings instead of the drawer.
+- Profile screen redesign: implemented for review. Profile editing is now a focused full-page edit flow with a gradient header, display name editing, device image selection backed by Supabase Storage, and no provider/source/debug copy on the edit page. Account provider/source/created details remain available in Settings / Account.
+- Celebratory modal system: implemented for review as a restrained major-win sheet for PDF import and node-map generation only.
+- Icon asset integration: in progress. Curated coolicons SVG assets are registered for Settings and My Notes first; app-wide replacement should wait until those screens are reviewed.
+- Full screen migration to tokens: in progress; migrate screens during their ranked polish slices instead of doing a broad rewrite.
+
+## UI/UX Skill Usage
+
+`ui-ux-pro-max` is available as an advisory review tool for UI/UX slices. It should support this document, not replace it.
+
+Use it for:
+
+- Flutter-specific checks with `--stack flutter`.
+- Accessibility, touch target, motion, spacing, and contrast review with `--domain ux`.
+- Optional product, typography, color, or style exploration when a future screen needs comparison ideas.
+
+Rules:
+
+- Do not run `--persist` over this file unless a redraft is explicitly approved.
+- Treat generated design-system output as reference material only; Nexus-specific rules in this file remain the source of truth.
+- Ignore web-only advice such as `cursor-pointer`, hover-first behavior, Tailwind classes, or landing-page patterns unless the task is actually web-facing.
+- Prefer project-specific tokens, Flutter semantics, safe areas, dynamic text checks, and physical-device review over generic generated recommendations.
 
 ## Product Principles
 
@@ -46,6 +77,7 @@ Theme toggle:
 - Behavior: a clear Light / Dark / System option is preferred over a hidden icon-only toggle.
 - Persistence: remember the user's selected mode.
 - Final-state requirement: auth, home, notes, reader, studio, generated maps, evidence, and profile must all comply before final presentation.
+- Current implementation note: Settings may expose an Appearance / Theme goalpost row, but it must not change theme state until app-wide light/dark behavior and persistence are implemented. During UI stabilization, the drawer and Settings page may intentionally use dark workspace tokens even while `ThemeMode.light` remains locked, because the real theme pass has not started.
 
 ## Color System
 
@@ -177,8 +209,9 @@ Radius:
 
 - Current rounded style may remain, but reduce excessive pill use.
 - Academic cards should feel structured, not bubbly.
-- Suggested card radius: 16-20dp.
-- Suggested button radius: 14-16dp.
+- Suggested card radius: 12-16dp.
+- Suggested button/control radius: 10-14dp.
+- Suggested modal/sheet radius: 20-22dp.
 - Pills are reserved for compact metadata chips and segmented controls.
 
 Density:
@@ -459,7 +492,9 @@ Rules:
 
 - Keep node and edge clarity higher than ambient Home graph.
 - Selected node should reveal compact evidence preview.
+- Evidence preview should prioritize the node evidence snippet first, then connection metadata second.
 - Evidence Inspector remains the detailed view.
+- Evidence Inspector should show node evidence before summary or connection context.
 - Keep status dock compact.
 - Use evidence and connection counts as metadata.
 - Avoid decorative graph effects that reduce explainability.
@@ -471,9 +506,13 @@ Profile must comply before final presentation, but it is lower priority than the
 Rules:
 
 - Use theme-aware surfaces.
-- Add avatar upgrade later only after core polish.
-- Avatar picker may allow Google profile photo, device import, or preset avatars.
-- Keep persistence/source-of-truth copy concise.
+- Profile access now belongs inside Settings. The drawer should show only a compact account/settings entry at the bottom; profile editing routes from the Settings account/profile header.
+- Profile page should stay focused on editable user-facing identity. Keep auth provider, profile source, created date, and other implementation details in Settings or a later account/details surface.
+- Device image avatar upload stores the uploaded image in Supabase Storage and saves the resulting URL in `profiles.avatar_url`; do not store raw image bytes in the profile row.
+- If Supabase auth metadata exposes a Google identity photo, the profile editor may offer a compact `Use Google photo` action that writes that URL back to `profiles.avatar_url`; hide the action when no identity photo is available.
+- Live Supabase bucket verified on 2026-06-23: `profile-avatars`, public, 5 MB file size limit, image MIME types only, with authenticated insert/select/update/delete policies scoped to each user's folder.
+- Avatar picker may later add preset avatars, but it must not ship as non-persistent placeholder UI.
+- Keep persistence/source-of-truth copy out of the primary profile-edit flow.
 - Profile save uses minor success feedback unless avatar/profile update becomes a richer flow.
 
 ### Side Drawer
@@ -482,11 +521,12 @@ The side drawer owns workspace/account summary and theme controls.
 
 Rules:
 
-- Add theme selector here.
-- Keep workspace status concise.
-- Keep account/profile navigation clear.
-- Logout remains visually separated and destructive.
+- Add theme selector here later through Settings, not as an active toggle in the current drawer.
+- Keep workspace status out of the drawer. Live Session, Supabase, and Backend state belongs under Settings / Data & Storage unless a later navigation redesign creates a dedicated diagnostics surface.
+- Keep account/profile navigation anchored in a bottom account/settings bar. The profile avatar/name and gear affordance should open the same Settings route.
+- Logout remains visually separated and destructive, but it belongs at the bottom of Settings, not as the drawer footer.
 - Drawer must comply with light/dark theme.
+- Current stabilization note: use dark graphite workspace styling for drawer and Settings until the full app-wide theme pass decides final light and dark palettes.
 
 ## Accessibility Rules
 
@@ -519,23 +559,23 @@ Graph accessibility:
 3. Home graph UI/UX stabilization.
    Highest demo payoff after Sources. Reduce default node/label size, expand canvas feel, improve zoom/label behavior, and polish selected-node emphasis.
 
-4. Notes / Reader / Studio alignment.
+4. Notes / Reader / Studio alignment. Completed.
    Bring the core note workflow into the locked semantic identity: lavender Notes, amber Reader, magenta Studio.
 
-5. Generated Map / Evidence polish.
-   Already strong. Tune analytical clarity, selected/related node emphasis, and evidence hierarchy.
+5. Generated Map / Evidence polish. Implemented for review.
+   Tuned analytical clarity, selected/related node emphasis, tokenized generated-map colors, reduced-motion handling, and evidence hierarchy.
 
-6. Auth + side drawer theme compliance.
-   Add the side drawer theme selector and make auth respond to light/dark direction.
+6. Auth + side drawer theme compliance. Implemented for review.
+   Tokenized auth shell surfaces, widened and clarified the side drawer, adapted the drawer to a Claude-inspired bottom account/settings bar, moved Profile access under a full Settings page with an account/profile header, moved Logout to Settings, and kept Appearance / Theme visible as a locked goalpost without enabling theme switching.
 
-7. Profile screen redesign.
-   Bring secondary account screen into the system. Consider avatar picker later.
+7. Profile screen redesign. Implemented for review.
+   Brought the secondary account edit screen into the system, removed implementation-detail copy, added device image avatar upload through Supabase Storage, and kept account/provider metadata in Settings.
 
 8. Celebratory modal system.
-   Use for PDF imported, map generated, and other major wins only.
+   Implemented for review. Use for PDF imported, map generated, and other major wins only; minor actions should keep compact feedback.
 
 9. Icon asset integration.
-   Curate selected coolicons/custom SVGs into clean repo assets after visual targets are approved.
+   In progress. Curated selected coolicons SVGs into clean repo assets and applied them to Settings and My Notes first before broader replacements.
 
 10. Advanced interaction polish.
    Add draggable/long-press note behavior, richer loaders, avatar picker, and other optional components after the core demo path is stable.
@@ -544,11 +584,13 @@ Graph accessibility:
 
 1. Review and approve this `MASTER.md`.
 2. Implement Slice 2: Home graph UI/UX stabilization.
-3. Implement Slice 3: Notes / Reader / Studio consistency pass.
-4. Implement Slice 4: Generated Map / Evidence final polish.
-5. Implement Slice 5: Auth / side drawer / profile theme compliance.
-6. Add light/dark theme toggle and persistence.
-7. Run final physical-device demo audit.
+3. Implement Slice 3: Notes / Reader / Studio consistency pass. Completed.
+4. Implement Slice 4: Generated Map / Evidence final polish. Implemented for review.
+5. Implement Slice 5: Auth / side drawer / profile theme compliance. Implemented for review.
+6. Implement Slice 6: Profile screen redesign. Implemented for review.
+7. Continue remaining app-wide theme compliance.
+8. Add light/dark theme toggle and persistence only after light/dark behavior is verified across the app.
+9. Run final physical-device demo audit.
 
 ## Postponed Ideas
 

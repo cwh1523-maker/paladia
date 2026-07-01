@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:nexus/core/config/ai_config.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
@@ -21,6 +22,51 @@ class AiGeneratedMapResult {
 
 class AiMapRepository {
   const AiMapRepository();
+
+  @visibleForTesting
+  static String? extractGeneratedEvidence(Map<String, dynamic> row) {
+    final directEvidence = (row['evidence'] as String?)?.trim();
+    if (directEvidence != null && directEvidence.isNotEmpty) {
+      return directEvidence;
+    }
+
+    final metadata = row['metadata'];
+    if (metadata is! Map) {
+      return null;
+    }
+
+    final metadataEvidence = metadata['evidence'];
+    if (metadataEvidence is! String) {
+      return null;
+    }
+
+    final trimmed = metadataEvidence.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  @visibleForTesting
+  static String buildGenerationFailureMessage({
+    required int statusCode,
+    required String rawBody,
+  }) {
+    final backendError = _extractBackendError(rawBody);
+    final backendSuffix = backendError == null ? '' : ' Backend: $backendError';
+
+    if (statusCode == 401) {
+      return 'Your session could not be verified. Sign in again, then retry map generation.$backendSuffix';
+    }
+    if (statusCode == 403 || statusCode == 404) {
+      return 'This note could not be verified for generation. Reopen the note from My Notes, save it, then retry.$backendSuffix';
+    }
+    if (statusCode == 500) {
+      return 'The AI backend is not ready to generate maps. Check the backend environment or wait a moment, then retry.$backendSuffix';
+    }
+    if (statusCode == 502 || statusCode == 503 || statusCode == 504) {
+      return 'The hosted AI backend may be waking up or temporarily unavailable. Warm the /health check, then retry.$backendSuffix';
+    }
+
+    return 'AI map generation failed ($statusCode). Check the backend status, then retry.$backendSuffix';
+  }
 
   Future<AiGeneratedMapResult> generateMapFromNote(NoteModel note) async {
     if (!AiConfig.isConfigured) {
@@ -55,7 +101,10 @@ class AiMapRepository {
       final rawBody = await response.transform(utf8.decoder).join();
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw AppException(
-          'AI map generation failed (${response.statusCode}). ${rawBody.isEmpty ? '' : rawBody}',
+          buildGenerationFailureMessage(
+            statusCode: response.statusCode,
+            rawBody: rawBody,
+          ),
         );
       }
 
@@ -83,7 +132,7 @@ class AiMapRepository {
             nodeType: ((row['node_type'] as String?)?.trim().isNotEmpty ?? false)
                 ? (row['node_type'] as String).trim()
                 : 'concept',
-            evidence: (row['evidence'] as String?)?.trim(),
+            evidence: extractGeneratedEvidence(row),
             x: ((row['x'] as num?) ?? 0).toDouble(),
             y: ((row['y'] as num?) ?? 0).toDouble(),
           ),
@@ -112,7 +161,7 @@ class AiMapRepository {
             edgeType: ((rawEdge['edge_type'] as String?)?.trim().isNotEmpty ?? false)
                 ? (rawEdge['edge_type'] as String).trim()
                 : 'related',
-            evidence: (rawEdge['evidence'] as String?)?.trim(),
+            evidence: extractGeneratedEvidence(rawEdge),
           ),
         );
       }
@@ -126,13 +175,39 @@ class AiMapRepository {
       );
     } on SocketException {
       throw const AppException(
-        'Cannot reach AI backend. Check AI_BACKEND_BASE_URL and backend server status.',
+        'Cannot reach the AI backend. Check your connection and AI_BACKEND_BASE_URL, warm /health if hosted, then retry.',
+      );
+    } on HttpException {
+      throw const AppException(
+        'The AI backend connection closed unexpectedly. Check backend status, then retry generation.',
       );
     } on FormatException {
-      throw const AppException('AI backend returned malformed JSON.');
+      throw const AppException(
+        'AI backend returned an unreadable response. Check backend logs, then retry generation.',
+      );
     } finally {
       client.close(force: true);
     }
   }
-}
 
+  static String? _extractBackendError(String rawBody) {
+    if (rawBody.trim().isEmpty) {
+      return null;
+    }
+
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map<String, dynamic>) {
+        final error = decoded['error'];
+        if (error is String && error.trim().isNotEmpty) {
+          return error.trim();
+        }
+      }
+    } on FormatException {
+      final trimmed = rawBody.trim();
+      return trimmed.length > 160 ? '${trimmed.substring(0, 160)}...' : trimmed;
+    }
+
+    return null;
+  }
+}

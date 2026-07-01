@@ -1,66 +1,1061 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
+import 'package:nexus/features/ai/data/ai_quiz_repository.dart';
+import 'package:nexus/features/ai/data/ai_slides_repository.dart';
+import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
+import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/features/notes/data/note_quiz_source_resolver.dart';
+import 'package:nexus/features/notes/data/note_slide_source_resolver.dart';
+import 'package:nexus/features/notes/data/note_pdf_export_service.dart';
+import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
+import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
+import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
+import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
+import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
+import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
+import 'package:nexus/features/notes/presentation/widgets/source_reader_screen.dart';
+import 'package:nexus/features/quiz/data/quiz_model.dart';
+import 'package:nexus/features/quiz/data/quiz_repository.dart';
+import 'package:nexus/features/quiz/presentation/quiz_screen.dart';
+import 'package:nexus/features/slides/data/slide_deck_model.dart';
+import 'package:nexus/features/slides/data/slide_deck_repository.dart';
+import 'package:nexus/features/slides/presentation/slide_deck_screen.dart';
+import 'package:nexus/shared/widgets/nexus_icon.dart';
+import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
+
+enum _NoteWorkspaceTab { sources, notes, studio }
+
+enum _EditorExitAction { cancel, discard, save }
+
+enum _ImportedPdfAction { sourceOnly, replace, append }
+
+class _BusyOverlayCancelled implements Exception {
+  const _BusyOverlayCancelled();
+}
+
+class _WorkspaceNoticeState {
+  const _WorkspaceNoticeState({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+}
+
+class _DraftPdfSource {
+  const _DraftPdfSource({
+    required this.fileName,
+    this.pageCount,
+    this.storageBucket,
+    this.storagePath,
+    this.pendingUpload = false,
+  });
+
+  final String fileName;
+  final int? pageCount;
+  final String? storageBucket;
+  final String? storagePath;
+  final bool pendingUpload;
+
+  bool get isStored =>
+      storageBucket != null &&
+      storageBucket!.trim().isNotEmpty &&
+      storagePath != null &&
+      storagePath!.trim().isNotEmpty;
+
+  NotePdfSourceRef? get persistedRef {
+    if (!isStored) {
+      return null;
+    }
+
+    return NotePdfSourceRef(
+      bucket: storageBucket!.trim(),
+      path: storagePath!.trim(),
+      fileName: fileName,
+      pageCount: pageCount,
+    );
+  }
+
+  _DraftPdfSource copyWith({
+    String? fileName,
+    int? pageCount,
+    String? storageBucket,
+    String? storagePath,
+    bool? pendingUpload,
+  }) {
+    return _DraftPdfSource(
+      fileName: fileName ?? this.fileName,
+      pageCount: pageCount ?? this.pageCount,
+      storageBucket: storageBucket ?? this.storageBucket,
+      storagePath: storagePath ?? this.storagePath,
+      pendingUpload: pendingUpload ?? this.pendingUpload,
+    );
+  }
+}
 
 class NoteEditorScreen extends StatefulWidget {
-  const NoteEditorScreen({super.key, this.note});
+  const NoteEditorScreen({super.key, this.note, this.arrivalMessage});
 
   final NoteModel? note;
+  final String? arrivalMessage;
 
   @override
   State<NoteEditorScreen> createState() => _NoteEditorScreenState();
 }
 
 class _NoteEditorScreenState extends State<NoteEditorScreen> {
-  static const Color darkCanvas = Color(0xFF1A1918);
-  static const Color darkPanel = Color(0xFF1F1F22);
-  static const Color primaryPurple = Color(0xFFC8BCF6);
-  static const Color textGrey = Color(0xFFC0BFBD);
+  static const String _pdfCategoryPrefix = 'PDF: ';
+  static const Color darkCanvas = NexusColors.darkCanvas;
+  static const Color darkPanel = NexusColors.darkSurfaceRaised;
+  static const Color darkPanelRaised = NexusColors.darkSurfaceStrong;
+  static const Color primaryPurple = NexusColors.noteLavender;
+  static const Color textGrey = NexusColors.darkTextSecondary;
+  static const Color softGold = NexusColors.sourceAmber;
+  static const Color accentMagenta = NexusColors.studioMagenta;
+  static const Color noteLavender = NexusColors.noteLavender;
+  static const Color danger = NexusColors.danger;
 
   final _notesRepository = const NotesRepository();
   final _mapsRepository = const MapsRepository();
+  final _quizRepository = const QuizRepository();
+  final _slideDeckRepository = const SlideDeckRepository();
   final _aiMapRepository = const AiMapRepository();
+  final _aiQuizRepository = const AiQuizRepository();
+  final _aiSlidesRepository = const AiSlidesRepository();
+  final _quizSourceResolver = const NoteQuizSourceResolver();
+  final _slideSourceResolver = const NoteSlideSourceResolver();
+  final _translationService = NoteTranslationService();
+  final _pdfExportService = const NotePdfExportService();
+  final _pdfImportService = const NotePdfImportService();
+  final _pdfStorageService = const NotePdfStorageService();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
+  final ValueNotifier<_BusyOverlayState?> _busyOverlayNotifier =
+      ValueNotifier<_BusyOverlayState?>(null);
 
   NoteModel? _currentNote;
+  Future<List<MapModel>>? _noteMapsFuture;
+  Future<List<QuizModel>>? _noteQuizzesFuture;
+  Future<List<SlideDeckModel>>? _noteSlideDecksFuture;
+  String _savedTitle = '';
+  String _savedContent = '';
+  String? _savedCategory;
+  String? _draftCategory;
+  _DraftPdfSource? _savedPdfSource;
+  _DraftPdfSource? _draftPdfSource;
+  NotePdfImportResult? _activeImportedPdf;
+  NotePdfImportResult? _pendingBackgroundImportedPdf;
+  String? _autoImportedPdfTitle;
+  int? _latestImportedPdfPageCount;
+  int _selectedImportedPdfPageIndex = 0;
+  int _pdfImportOperationToken = 0;
+  int _sourceReaderLoadToken = 0;
   bool _isSaving = false;
   bool _isGeneratingMap = false;
+  bool _isGeneratingQuiz = false;
+  bool _isGeneratingSlides = false;
+  bool _isDeletingNote = false;
+  bool _isTranslating = false;
+  bool _isExportingPdf = false;
+  bool _isImportingPdf = false;
+  bool _isExitPromptOpen = false;
+  bool _isReadMode = false;
+  bool _isApplyingSystemTitle = false;
+  _NoteWorkspaceTab _currentTab = _NoteWorkspaceTab.notes;
+  _WorkspaceNoticeState? _workspaceNotice;
 
-  bool get _isEditing => _currentNote != null;
+  bool get _hasSavedWorkspace => _currentNote != null;
+  bool get _hasUnsavedChanges {
+    return _titleController.text.trim() != _savedTitle ||
+        _contentController.text.trim() != _savedContent ||
+        _normalizedCategory(_draftCategory) !=
+            _normalizedCategory(_savedCategory) ||
+        !_samePdfDraft(_draftPdfSource, _savedPdfSource);
+  }
+
+  bool get _isAnyBlockingAction {
+    return _isSaving ||
+        _isGeneratingMap ||
+        _isGeneratingQuiz ||
+        _isGeneratingSlides ||
+        _isDeletingNote ||
+        _isTranslating ||
+        _isExportingPdf ||
+        _isImportingPdf ||
+        _busyOverlayNotifier.value != null;
+  }
+
+  String get _displayTitle {
+    final title = _titleController.text.trim();
+    return title.isEmpty ? 'Untitled Notebook' : title;
+  }
+
+  String? get _activePdfSourceLabel {
+    final draftSource = _draftPdfSource;
+    if (draftSource != null && draftSource.fileName.trim().isNotEmpty) {
+      return draftSource.fileName.trim();
+    }
+
+    final category = _normalizedCategory(_draftCategory);
+    if (category == null || !category.startsWith(_pdfCategoryPrefix)) {
+      return null;
+    }
+    final sourceLabel = category.substring(_pdfCategoryPrefix.length).trim();
+    return sourceLabel.isEmpty ? null : sourceLabel;
+  }
+
+  bool get _hasImportedPdfSource => _activePdfSourceLabel != null;
+
+  bool get _hasLoadedImportedPdf => _activeImportedPdf != null;
+
+  bool get _hasPendingBackgroundImport => _pendingBackgroundImportedPdf != null;
+
+  NotePdfPage? get _selectedImportedPdfPage {
+    final imported = _activeImportedPdf;
+    if (imported == null || imported.pages.isEmpty) {
+      return null;
+    }
+    final clampedIndex = _selectedImportedPdfPageIndex.clamp(
+      0,
+      imported.pages.length - 1,
+    );
+    return imported.pages[clampedIndex];
+  }
+
+  String get _sourcePreview {
+    final selectedPage = _selectedImportedPdfPage;
+    if (selectedPage != null && selectedPage.text.trim().isNotEmpty) {
+      return selectedPage.text;
+    }
+    if (_hasPendingBackgroundImport && !_hasImportedPdfSource) {
+      return 'A processed PDF is ready in Attached Files. Review it to link the source or move extracted text into Notes.';
+    }
+    if (_draftPdfSource?.isStored == true) {
+      return 'Saved PDF source available. Open the reader to load the stored document back into this workspace.';
+    }
+    if (_hasImportedPdfSource) {
+      return 'PDF source linked. Save the note after import so the reader can reopen it from secure storage later.';
+    }
+    return _contentPreview;
+  }
+
+  int get _wordCount {
+    final text = _contentController.text.trim();
+    if (text.isEmpty) return 0;
+    return text.split(RegExp(r'\s+')).length;
+  }
+
+  String get _contentPreview {
+    final content = _contentController.text.trim();
+    if (content.isEmpty) {
+      return 'Write study notes here. This text note is the active source until file uploads are added.';
+    }
+    return content;
+  }
+
+  bool get _isContentEmpty => _contentController.text.trim().isEmpty;
+
+  bool get _hasStoredPdfSource => _draftPdfSource?.isStored == true;
+
+  List<String> _topMetaLabels() {
+    switch (_currentTab) {
+      case _NoteWorkspaceTab.sources:
+        return <String>[
+          _hasSavedWorkspace ? 'Saved workspace' : 'Draft workspace',
+          _hasImportedPdfSource ? 'PDF source' : 'Text source',
+          _hasPendingBackgroundImport && !_hasImportedPdfSource
+              ? 'Import ready'
+              : _hasImportedPdfSource && _selectedImportedPdfPage != null
+              ? 'Page ${_selectedImportedPdfPage!.number}'
+              : '$_wordCount words',
+        ];
+      case _NoteWorkspaceTab.notes:
+        return <String>[
+          _hasUnsavedChanges
+              ? 'Unsaved changes'
+              : (_hasSavedWorkspace ? 'Saved' : 'Draft'),
+          _hasImportedPdfSource ? 'Refined note' : '$_wordCount words',
+          if (_currentNote != null)
+            'Updated ${_formatDate(_currentNote!.updatedAt)}',
+        ];
+      case _NoteWorkspaceTab.studio:
+        return <String>[
+          _hasSavedWorkspace ? 'Studio linked' : 'Save to unlock Studio',
+          _hasSavedWorkspace ? 'Ready for output' : 'Draft only',
+        ];
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _currentNote = widget.note;
+    _isReadMode = widget.note != null;
+
     final note = _currentNote;
     if (note != null) {
       _titleController.text = note.title;
       _contentController.text = note.content;
+      _savedTitle = note.title.trim();
+      _savedContent = note.content.trim();
+      _savedCategory = note.category?.trim();
+      _draftCategory = _savedCategory;
+      _savedPdfSource = _draftPdfSource = _draftPdfSourceFromNote(note);
+      final existingPdfSourceLabel = _activePdfSourceLabel;
+      if (existingPdfSourceLabel != null &&
+          _savedTitle == _titleFromPdfName(existingPdfSourceLabel)) {
+        _autoImportedPdfTitle = _savedTitle;
+      }
+      _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
+      _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(note.id);
+      _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(note.id);
+      unawaited(_hydrateStoredReaderCache());
+    }
+
+    _titleController.addListener(_handleTitleChanged);
+    _titleController.addListener(_handleDraftChanged);
+    _contentController.addListener(_handleDraftChanged);
+
+    final arrivalMessage = widget.arrivalMessage;
+    if (arrivalMessage != null && arrivalMessage.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showMessage(arrivalMessage);
+      });
     }
   }
 
   @override
   void dispose() {
+    _titleController.removeListener(_handleTitleChanged);
+    _titleController.removeListener(_handleDraftChanged);
+    _contentController.removeListener(_handleDraftChanged);
     _titleController.dispose();
     _contentController.dispose();
+    _busyOverlayNotifier.dispose();
+    _translationService.dispose();
     super.dispose();
   }
 
-  Future<bool> _saveNote({
-    bool closeAfterSave = true,
+  void _handleDraftChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _handleTitleChanged() {
+    if (_isApplyingSystemTitle) {
+      return;
+    }
+
+    final autoTitle = _autoImportedPdfTitle;
+    if (autoTitle != null && _titleController.text.trim() != autoTitle) {
+      _autoImportedPdfTitle = null;
+    }
+  }
+
+  Future<void> _hydrateStoredReaderCache() async {
+    final persistedSource = _draftPdfSource?.persistedRef;
+    if (persistedSource == null || _activeImportedPdf != null) {
+      return;
+    }
+
+    final cachedPdfFile = await NotePdfLocalCachePaths.cachedPdfFile(
+      persistedSource.path,
+    );
+    final cachedImport = await _pdfImportService.readCachedExtraction(
+      cacheKey: persistedSource.path,
+      localFilePath: cachedPdfFile.path,
+    );
+    if (!mounted || cachedImport == null) {
+      return;
+    }
+
+    final currentPersistedSource = _draftPdfSource?.persistedRef;
+    if (currentPersistedSource == null ||
+        currentPersistedSource.path != persistedSource.path) {
+      return;
+    }
+
+    _loadImportedPdfIntoWorkspace(cachedImport);
+  }
+
+  void _loadImportedPdfIntoWorkspace(NotePdfImportResult imported) {
+    final firstReadableIndex = imported.pages.indexWhere(
+      (page) => page.text.trim().isNotEmpty,
+    );
+    final nextSelectedIndex = imported.pages.isEmpty
+        ? 0
+        : (firstReadableIndex >= 0 ? firstReadableIndex : 0);
+
+    setState(() {
+      _activeImportedPdf = imported;
+      _latestImportedPdfPageCount = imported.pageCount;
+      _selectedImportedPdfPageIndex = nextSelectedIndex;
+    });
+  }
+
+  Future<_ImportedPdfAction?> _promptImportedPdfAction(
+    NotePdfImportResult imported,
+  ) {
+    return showModalBottomSheet<_ImportedPdfAction>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return _ImportedPdfActionSheet(
+          imported: imported,
+          hasExistingNoteText: _wordCount > 0,
+          onSelected: (action) => Navigator.pop(sheetContext, action),
+        );
+      },
+    );
+  }
+
+  void _showWorkspaceNotice(_WorkspaceNoticeState notice) {
+    if (!mounted) return;
+    setState(() {
+      _workspaceNotice = notice;
+    });
+  }
+
+  void _dismissWorkspaceNotice() {
+    if (!mounted || _workspaceNotice == null) {
+      return;
+    }
+    setState(() {
+      _workspaceNotice = null;
+    });
+  }
+
+  void _showMapGenerationFailureNotice(String message) {
+    _showWorkspaceNotice(
+      _WorkspaceNoticeState(
+        icon: Icons.cloud_off_rounded,
+        iconTint: Theme.of(context).colorScheme.error,
+        title: 'Map generation paused',
+        message: message,
+        actionLabel: 'Retry',
+        onAction: () {
+          _dismissWorkspaceNotice();
+          unawaited(_generateNodeMap());
+        },
+      ),
+    );
+  }
+
+  Future<void> _reviewPendingBackgroundImport() async {
+    final imported = _pendingBackgroundImportedPdf;
+    if (imported == null) {
+      return;
+    }
+
+    _dismissWorkspaceNotice();
+    final action = await _promptImportedPdfAction(imported);
+    if (!mounted || action == null) {
+      return;
+    }
+
+    setState(() {
+      _pendingBackgroundImportedPdf = null;
+    });
+    await _applyImportedPdfToWorkspace(imported, action: action);
+  }
+
+  void _reloadNoteOutputs() {
+    final note = _currentNote;
+    if (note == null) return;
+    setState(() {
+      _noteMapsFuture = _mapsRepository.fetchMapsForNote(note.id);
+      _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(note.id);
+      _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(note.id);
+    });
+  }
+
+  void _dismissKeyboard() {
+    FocusScope.of(context).unfocus();
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool _samePdfDraft(_DraftPdfSource? left, _DraftPdfSource? right) {
+    if (identical(left, right)) {
+      return true;
+    }
+    if (left == null || right == null) {
+      return left == right;
+    }
+
+    return left.fileName == right.fileName &&
+        left.pageCount == right.pageCount &&
+        left.storageBucket == right.storageBucket &&
+        left.storagePath == right.storagePath &&
+        left.pendingUpload == right.pendingUpload;
+  }
+
+  _DraftPdfSource? _draftPdfSourceFromNote(NoteModel note) {
+    final persistedSource = note.pdfSource;
+    if (persistedSource != null) {
+      return _DraftPdfSource(
+        fileName: persistedSource.fileName,
+        pageCount: persistedSource.pageCount,
+        storageBucket: persistedSource.bucket,
+        storagePath: persistedSource.path,
+      );
+    }
+
+    final legacySourceLabel = _extractLegacyPdfLabel(note.category);
+    if (legacySourceLabel == null) {
+      return null;
+    }
+
+    return _DraftPdfSource(fileName: legacySourceLabel);
+  }
+
+  String? _extractLegacyPdfLabel(String? category) {
+    final normalized = _normalizedCategory(category);
+    if (normalized == null || !normalized.startsWith(_pdfCategoryPrefix)) {
+      return null;
+    }
+
+    final sourceLabel = normalized.substring(_pdfCategoryPrefix.length).trim();
+    return sourceLabel.isEmpty ? null : sourceLabel;
+  }
+
+  String? _normalizedCategory(String? input) {
+    final trimmed = input?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  String _titleFromPdfName(String fileName) {
+    final dotIndex = fileName.lastIndexOf('.');
+    final rawTitle = dotIndex > 0 ? fileName.substring(0, dotIndex) : fileName;
+    return rawTitle.trim().isEmpty ? 'Imported PDF Note' : rawTitle.trim();
+  }
+
+  bool _shouldAutoAdoptPdfTitle(String incomingFileName) {
+    final currentTitle = _titleController.text.trim();
+    if (currentTitle.isEmpty) {
+      return true;
+    }
+
+    final currentSourceLabel = _activePdfSourceLabel;
+    final currentSourceTitle = currentSourceLabel == null
+        ? null
+        : _titleFromPdfName(currentSourceLabel);
+    final nextPdfTitle = _titleFromPdfName(incomingFileName);
+
+    return currentTitle == nextPdfTitle ||
+        currentTitle == _autoImportedPdfTitle ||
+        (currentSourceTitle != null && currentTitle == currentSourceTitle);
+  }
+
+  void _applySystemTitle(String title) {
+    _isApplyingSystemTitle = true;
+    _autoImportedPdfTitle = title;
+    _titleController.text = title;
+    _titleController.selection = TextSelection.collapsed(offset: title.length);
+    _isApplyingSystemTitle = false;
+  }
+
+  void _syncImportedPdfIntoNote({
+    required String text,
+    required bool replace,
+    required String successMessage,
     bool showFeedback = true,
+  }) {
+    final trimmedText = text.trim();
+    if (trimmedText.isEmpty) {
+      _showMessage('This source section does not contain readable text yet.');
+      return;
+    }
+
+    final nextContent = replace
+        ? trimmedText
+        : [
+            _contentController.text.trim(),
+            trimmedText,
+          ].where((segment) => segment.isNotEmpty).join('\n\n');
+    final activeImportedPdf = _activeImportedPdf;
+    final shouldAdoptTitle =
+        activeImportedPdf != null &&
+        _shouldAutoAdoptPdfTitle(activeImportedPdf.fileName);
+
+    setState(() {
+      _contentController.text = nextContent;
+      _contentController.selection = TextSelection.collapsed(
+        offset: _contentController.text.length,
+      );
+      _currentTab = _NoteWorkspaceTab.notes;
+      _isReadMode = false;
+    });
+
+    if (shouldAdoptTitle) {
+      _applySystemTitle(_titleFromPdfName(activeImportedPdf.fileName));
+    }
+
+    if (showFeedback) {
+      _showMessage(successMessage);
+    }
+  }
+
+  Future<void> _applyImportedPdfToWorkspace(
+    NotePdfImportResult imported, {
+    required _ImportedPdfAction action,
   }) async {
+    final shouldAdoptTitle = _shouldAutoAdoptPdfTitle(imported.fileName);
+    _dismissWorkspaceNotice();
+
+    setState(() {
+      _activeImportedPdf = imported;
+      _pendingBackgroundImportedPdf = null;
+      _draftPdfSource = _DraftPdfSource(
+        fileName: imported.fileName,
+        pageCount: imported.pageCount,
+        pendingUpload: true,
+      );
+      _selectedImportedPdfPageIndex = imported.pages.indexWhere(
+        (page) => page.text.trim().isNotEmpty,
+      );
+      if (_selectedImportedPdfPageIndex < 0) {
+        _selectedImportedPdfPageIndex = 0;
+      }
+      _draftCategory = '$_pdfCategoryPrefix${imported.fileName}';
+      _latestImportedPdfPageCount = imported.pageCount;
+      _currentTab = _NoteWorkspaceTab.sources;
+    });
+
+    if (shouldAdoptTitle) {
+      _applySystemTitle(_titleFromPdfName(imported.fileName));
+    }
+
+    switch (action) {
+      case _ImportedPdfAction.sourceOnly:
+        final openReader = await showNexusSuccessSheet(
+          context: context,
+          title: 'PDF source ready',
+          message:
+              '${imported.fileName} is linked in Sources. Review the reader when you are ready to move useful sections into Notes.',
+          accent: softGold,
+          iconAsset: NexusIcons.fileDocument,
+          primaryLabel: 'Open reader',
+          secondaryLabel: 'Stay here',
+        );
+        if (!mounted) return;
+        if (openReader == true) {
+          await _openSourceReader();
+        }
+        break;
+      case _ImportedPdfAction.replace:
+        _syncImportedPdfIntoNote(
+          text: imported.extractedText,
+          replace: true,
+          successMessage: 'Full PDF extract moved into the note draft.',
+          showFeedback: false,
+        );
+        await showNexusSuccessSheet(
+          context: context,
+          title: 'PDF moved into Notes',
+          message:
+              '${imported.fileName} replaced the note draft. Review the text before saving this workspace.',
+          accent: noteLavender,
+          iconAsset: NexusIcons.note,
+          primaryLabel: 'Continue',
+        );
+        break;
+      case _ImportedPdfAction.append:
+        _syncImportedPdfIntoNote(
+          text: imported.extractedText,
+          replace: false,
+          successMessage: 'Full PDF extract appended to the note draft.',
+          showFeedback: false,
+        );
+        await showNexusSuccessSheet(
+          context: context,
+          title: 'PDF appended to Notes',
+          message:
+              '${imported.fileName} was added below the existing note content. Review the text before saving this workspace.',
+          accent: noteLavender,
+          iconAsset: NexusIcons.note,
+          primaryLabel: 'Continue',
+        );
+        break;
+    }
+  }
+
+  Future<void> _openSourceReader() async {
+    _dismissWorkspaceNotice();
+    var imported = _activeImportedPdf;
+    if (imported == null || imported.pages.isEmpty) {
+      final storedSource = _draftPdfSource;
+      if (storedSource?.persistedRef == null) {
+        _showMessage(
+          'Save the imported PDF source first, or re-import it on this device if this is an older linked note.',
+        );
+        return;
+      }
+
+      final requestToken = ++_sourceReaderLoadToken;
+      try {
+        final persistedSource = storedSource!.persistedRef!;
+        final downloadedImport = await _runWithBusyOverlay<NotePdfImportResult>(
+          title: 'Loading Source Reader',
+          initialMessage:
+              'Downloading the saved PDF source so this workspace can reopen the reader.',
+          allowCancel: true,
+          cancelLabel: 'Close status',
+          onBackgroundCompleteAfterClose: (completedImport) {
+            if (!mounted || requestToken != _sourceReaderLoadToken) {
+              return;
+            }
+            final currentPersistedSource = _draftPdfSource?.persistedRef;
+            if (currentPersistedSource == null ||
+                currentPersistedSource.path != persistedSource.path) {
+              return;
+            }
+
+            _loadImportedPdfIntoWorkspace(completedImport);
+            _showWorkspaceNotice(
+              _WorkspaceNoticeState(
+                icon: Icons.menu_book_rounded,
+                iconTint: softGold,
+                title: 'Reader ready',
+                message:
+                    '${persistedSource.fileName} finished preparing. You can open the extracted reader now.',
+                actionLabel: 'Open Reader',
+                onAction: () {
+                  _dismissWorkspaceNotice();
+                  unawaited(_openSourceReader());
+                },
+              ),
+            );
+          },
+          action: (updateMessage) async {
+            final downloadedFile = await _pdfStorageService
+                .downloadSourceToCache(
+                  persistedSource,
+                  onProgress: updateMessage,
+                );
+            final cachedImport = await _pdfImportService.readCachedExtraction(
+              cacheKey: persistedSource.path,
+              localFilePath: downloadedFile.path,
+            );
+            if (cachedImport != null) {
+              updateMessage(
+                'Using saved local reader data.\n${storedSource.fileName}',
+              );
+              return cachedImport;
+            }
+            updateMessage(
+              'PDF downloaded.\n${storedSource.fileName}\nRebuilding the reader now.',
+            );
+            final rebuiltImport = await _pdfImportService.importFromPath(
+              fileName: storedSource.fileName,
+              path: downloadedFile.path,
+              onProgress: updateMessage,
+            );
+            await _pdfImportService.writeCachedExtraction(
+              cacheKey: persistedSource.path,
+              result: rebuiltImport,
+            );
+            return rebuiltImport;
+          },
+        );
+        imported = downloadedImport;
+      } on _BusyOverlayCancelled {
+        if (!mounted) return;
+        _showMessage(
+          'Loading status closed. PDF processing may still finish in the background.',
+        );
+        return;
+      } on NotePdfStorageException catch (error) {
+        if (!mounted) return;
+        _showMessage(error.message);
+        return;
+      } on NotePdfImportException catch (error) {
+        if (!mounted) return;
+        _showMessage(error.message);
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        _showMessage('Failed to reopen the saved PDF source.');
+        return;
+      }
+
+      if (!mounted) return;
+      final downloadedImport = imported;
+      setState(() {
+        _activeImportedPdf = downloadedImport;
+        _latestImportedPdfPageCount = downloadedImport.pageCount;
+      });
+    }
+
+    final activeImport = imported;
+    if (activeImport.pages.isEmpty) {
+      _showMessage('The saved PDF source could not be loaded.');
+      return;
+    }
+
+    final result = await Navigator.push<SourceReaderResult>(
+      context,
+      _buildWorkspaceRoute(
+        SourceReaderScreen(
+          sourceLabel: _activePdfSourceLabel ?? 'PDF source',
+          pages: activeImport.pages,
+          initialPageIndex: _selectedImportedPdfPageIndex,
+          readablePageCount: activeImport.nonEmptyPageCount,
+        ),
+      ),
+    );
+
+    if (!mounted || result == null) return;
+
+    final importedAfterReturn = _activeImportedPdf;
+    if (importedAfterReturn == null || importedAfterReturn.pages.isEmpty) {
+      return;
+    }
+
+    final nextIndex = result.selectedPageIndex.clamp(
+      0,
+      importedAfterReturn.pages.length - 1,
+    );
+
+    setState(() {
+      _selectedImportedPdfPageIndex = nextIndex;
+    });
+
+    final action = result.action;
+    if (action == null) {
+      return;
+    }
+
+    final selectedPage = importedAfterReturn.pages[nextIndex];
+    switch (action) {
+      case SourceReaderAction.append:
+        _syncImportedPdfIntoNote(
+          text: selectedPage.text,
+          replace: false,
+          successMessage: 'Current source page appended to the note draft.',
+        );
+        break;
+      case SourceReaderAction.replace:
+        _syncImportedPdfIntoNote(
+          text: selectedPage.text,
+          replace: true,
+          successMessage: 'Current source page replaced the note draft.',
+        );
+        break;
+    }
+  }
+
+  Future<T> _runWithBusyOverlay<T>({
+    required String title,
+    required String initialMessage,
+    required Future<T> Function(void Function(String message) updateMessage)
+    action,
+    bool allowCancel = false,
+    String cancelLabel = 'Cancel',
+    void Function(T value)? onBackgroundCompleteAfterClose,
+  }) async {
+    final resultCompleter = Completer<T>();
+    BuildContext? overlayDialogContext;
+    var dismissRequestedBeforeBuild = false;
+    var overlayClosed = false;
+    var operationActive = true;
+
+    void closeOverlay() {
+      if (overlayClosed) {
+        return;
+      }
+      overlayClosed = true;
+      _busyOverlayNotifier.value = null;
+      if (overlayDialogContext != null) {
+        Navigator.of(overlayDialogContext!, rootNavigator: true).pop();
+      } else {
+        dismissRequestedBeforeBuild = true;
+      }
+    }
+
+    void cancelOverlay() {
+      if (!allowCancel || !operationActive) {
+        return;
+      }
+      operationActive = false;
+      if (!resultCompleter.isCompleted) {
+        resultCompleter.completeError(const _BusyOverlayCancelled());
+      }
+      closeOverlay();
+    }
+
+    void updateOverlay(String message) {
+      if (!operationActive) {
+        return;
+      }
+      _busyOverlayNotifier.value = _BusyOverlayState(
+        title: title,
+        message: message,
+        canCancel: allowCancel,
+        cancelLabel: cancelLabel,
+        onCancel: allowCancel ? cancelOverlay : null,
+      );
+    }
+
+    updateOverlay(initialMessage);
+
+    final dialogFuture = showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: title,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        overlayDialogContext = dialogContext;
+        if (dismissRequestedBeforeBuild) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!dialogContext.mounted) {
+              return;
+            }
+            Navigator.of(dialogContext, rootNavigator: true).pop();
+          });
+        }
+        return PopScope(
+          canPop: false,
+          child: ValueListenableBuilder<_BusyOverlayState?>(
+            valueListenable: _busyOverlayNotifier,
+            builder: (context, state, child) {
+              final overlayState =
+                  state ??
+                  const _BusyOverlayState(
+                    title: 'Working...',
+                    message: 'Please wait.',
+                  );
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: _BusyOverlayCard(state: overlayState),
+                ),
+              );
+            },
+          ),
+        );
+      },
+      transitionDuration: const Duration(milliseconds: 140),
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        return FadeTransition(opacity: animation, child: child);
+      },
+    );
+
+    unawaited(() async {
+      try {
+        final value = await action((message) {
+          updateOverlay(message);
+        });
+        if (operationActive && !resultCompleter.isCompleted) {
+          resultCompleter.complete(value);
+        } else if (!operationActive) {
+          onBackgroundCompleteAfterClose?.call(value);
+        }
+      } catch (error, stackTrace) {
+        if (operationActive && !resultCompleter.isCompleted) {
+          resultCompleter.completeError(error, stackTrace);
+        }
+      } finally {
+        closeOverlay();
+      }
+    }());
+
+    try {
+      return await resultCompleter.future;
+    } finally {
+      await dialogFuture.catchError((_) {});
+    }
+  }
+
+  Route<T> _buildWorkspaceRoute<T>(Widget child) {
+    return PageRouteBuilder<T>(
+      pageBuilder: (context, animation, secondaryAnimation) => child,
+      transitionDuration: const Duration(milliseconds: 240),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.02),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openGeneratedMap(MapModel map) async {
+    await Navigator.push(
+      context,
+      _buildWorkspaceRoute(GeneratedMapScreen(map: map)),
+    );
+    if (!mounted) return;
+    _reloadNoteOutputs();
+  }
+
+  Future<void> _openQuiz(QuizModel quiz) async {
+    await Navigator.push(context, _buildWorkspaceRoute(QuizScreen(quiz: quiz)));
+    if (!mounted) return;
+    _reloadNoteOutputs();
+  }
+
+  Future<void> _openSlideDeck(SlideDeckModel deck) async {
+    await Navigator.push(
+      context,
+      _buildWorkspaceRoute(
+        SlideDeckScreen(
+          deck: deck,
+          repository: _slideDeckRepository,
+          onRegenerate: () => _generateSlides(
+            styleOverride: deck.style,
+            showPreparationOverlay: false,
+            showSuccessSheet: false,
+            openAfterSuccess: false,
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _reloadNoteOutputs();
+  }
+
+  Future<bool> _saveNote({bool showFeedback = true}) async {
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
 
     if (title.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Title is required.')));
+      _showMessage('Title is required.');
       return false;
     }
 
@@ -68,35 +1063,128 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _isSaving = true;
     });
 
+    NotePdfSourceRef? uploadedPdfSource;
+    final previousPdfSource = _savedPdfSource?.persistedRef;
+    NotePdfImportResult? importedPdfForCache;
+
     try {
-      if (_isEditing) {
-        _currentNote = await _notesRepository.updateNote(
-          id: _currentNote!.id,
-          title: title,
-          content: content,
+      var pdfSourceForSave = _draftPdfSource?.persistedRef;
+      if (_draftPdfSource?.pendingUpload == true) {
+        final imported = _activeImportedPdf;
+        if (imported == null || imported.localFilePath.trim().isEmpty) {
+          _showMessage(
+            'Re-import the PDF source before saving so it can be stored for the reader.',
+          );
+          return false;
+        }
+
+        final localPdfFile = File(imported.localFilePath);
+        importedPdfForCache = imported;
+        if (!await localPdfFile.exists()) {
+          _showMessage(
+            'The selected PDF is no longer available on this device. Re-import it before saving.',
+          );
+          return false;
+        }
+
+        uploadedPdfSource = await _runWithBusyOverlay<NotePdfSourceRef>(
+          title: 'Saving PDF Source',
+          initialMessage:
+              'Uploading the PDF source to secure storage so this workspace can reopen it later.',
+          action: (updateMessage) {
+            return _pdfStorageService.uploadSource(
+              file: localPdfFile,
+              fileName: imported.fileName,
+              pageCount: imported.pageCount,
+              noteId: _currentNote?.id,
+              onProgress: updateMessage,
+            );
+          },
         );
-      } else {
-        _currentNote = await _notesRepository.createNote(
-          title: title,
-          content: content,
-        );
+        pdfSourceForSave = uploadedPdfSource;
       }
+
+      final savedNote = _hasSavedWorkspace
+          ? await _notesRepository.updateNote(
+              id: _currentNote!.id,
+              title: title,
+              content: content,
+              category: _normalizedCategory(_draftCategory),
+              pdfSource: pdfSourceForSave,
+            )
+          : await _notesRepository.createNote(
+              title: title,
+              content: content,
+              category: _normalizedCategory(_draftCategory),
+              pdfSource: pdfSourceForSave,
+            );
 
       if (!mounted) return false;
 
-      if (closeAfterSave) {
-        Navigator.pop(context);
-      } else if (showFeedback) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Note saved.')));
+      if (previousPdfSource != null &&
+          uploadedPdfSource != null &&
+          (previousPdfSource.bucket != uploadedPdfSource.bucket ||
+              previousPdfSource.path != uploadedPdfSource.path)) {
+        try {
+          await _pdfStorageService.deleteStoredSource(
+            bucket: previousPdfSource.bucket,
+            path: previousPdfSource.path,
+          );
+          await _pdfImportService.clearCachedExtraction(
+            cacheKey: previousPdfSource.path,
+          );
+        } catch (_) {
+          // Keep the note save successful even if old-source cleanup fails.
+        }
+      }
+
+      setState(() {
+        _currentNote = savedNote;
+        _savedTitle = savedNote.title.trim();
+        _savedContent = savedNote.content.trim();
+        _savedCategory = savedNote.category?.trim();
+        _draftCategory = _savedCategory;
+        _savedPdfSource = _draftPdfSourceFromNote(savedNote);
+        _draftPdfSource = _savedPdfSource;
+        _latestImportedPdfPageCount = _savedPdfSource?.pageCount;
+        _noteMapsFuture = _mapsRepository.fetchMapsForNote(savedNote.id);
+        _noteQuizzesFuture = _quizRepository.fetchQuizzesForNote(savedNote.id);
+        _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(
+          savedNote.id,
+        );
+      });
+
+      if (uploadedPdfSource != null && importedPdfForCache != null) {
+        final importedSourceFile = File(importedPdfForCache.localFilePath);
+        if (await importedSourceFile.exists()) {
+          await NotePdfLocalCachePaths.storePdfCopy(
+            cacheKey: uploadedPdfSource.path,
+            sourceFile: importedSourceFile,
+          );
+        }
+        await _pdfImportService.writeCachedExtraction(
+          cacheKey: uploadedPdfSource.path,
+          result: importedPdfForCache,
+        );
+      }
+
+      if (showFeedback) {
+        _showMessage('Note saved.');
       }
       return true;
     } catch (_) {
+      if (uploadedPdfSource != null) {
+        try {
+          await _pdfStorageService.deleteStoredSource(
+            bucket: uploadedPdfSource.bucket,
+            path: uploadedPdfSource.path,
+          );
+        } catch (_) {
+          // Preserve the original save failure for the caller path.
+        }
+      }
       if (!mounted) return false;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Failed to save note.')));
+      _showMessage('Failed to save note.');
       return false;
     } finally {
       if (mounted) {
@@ -107,32 +1195,24 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
   }
 
-  Future<void> _generateNodeMap([BuildContext? sheetContext]) async {
+  Future<void> _generateNodeMap() async {
     if (_isGeneratingMap) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Map generation already in progress.')),
-      );
+      _showMessage('Map generation already in progress.');
       return;
     }
 
     final title = _titleController.text.trim();
     if (title.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Add a note title before generating a map.'),
-        ),
-      );
+      _showMessage('Add a note title before generating a node map.');
+      return;
+    }
+    if (_contentController.text.trim().isEmpty) {
+      _showMessage('Add note content before generating a node map.');
       return;
     }
 
-    final saved = await _saveNote(closeAfterSave: false, showFeedback: false);
+    final saved = await _saveNote(showFeedback: false);
     if (!saved) return;
-
-    if (sheetContext != null && sheetContext.mounted) {
-      Navigator.pop(sheetContext);
-    }
 
     final note = _currentNote;
     if (note == null) return;
@@ -143,28 +1223,41 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     try {
       final generated = await _aiMapRepository.generateMapFromNote(note);
-      await _mapsRepository.createGeneratedMapFromNote(
+      final createdMap = await _mapsRepository.createGeneratedMapFromNote(
         noteId: note.id,
         title: generated.mapTitle,
         nodes: generated.nodes,
         edges: generated.edges,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('AI map generated and added to dashboard.'),
-        ),
+      _dismissWorkspaceNotice();
+      _reloadNoteOutputs();
+      setState(() {
+        _currentTab = _NoteWorkspaceTab.studio;
+      });
+      final openMap = await showNexusSuccessSheet(
+        context: context,
+        title: 'Node map generated',
+        message:
+            '${createdMap.title} is saved to this workspace. Open it now to review the generated concepts and evidence.',
+        accent: accentMagenta,
+        iconAsset: NexusIcons.star,
+        primaryLabel: 'Open map',
+        secondaryLabel: 'Stay in Studio',
       );
+      if (!mounted) return;
+      if (openMap != false) {
+        await _openGeneratedMap(createdMap);
+      }
     } on AppException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      _showMessage(error.message);
+      _showMapGenerationFailureNotice(error.message);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to generate AI map.')),
-      );
+      const message = 'Failed to generate AI map.';
+      _showMessage(message);
+      _showMapGenerationFailureNotice(message);
     } finally {
       if (mounted) {
         setState(() {
@@ -174,106 +1267,2240 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
   }
 
-  void _showJunkDrawer() {
-    showModalBottomSheet(
+  Future<void> _generateQuiz() async {
+    if (_isGeneratingQuiz) {
+      _showMessage('Quiz generation already in progress.');
+      return;
+    }
+
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      _showMessage('Add a note title before generating a quiz.');
+      return;
+    }
+
+    final saved = await _saveNote(showFeedback: false);
+    if (!saved) return;
+
+    final note = _currentNote;
+    if (note == null) return;
+
+    setState(() {
+      _isGeneratingQuiz = true;
+    });
+
+    try {
+      final sourceMaterial = await _runWithBusyOverlay<NoteQuizSourceMaterial>(
+        title: 'Preparing Quiz Source',
+        initialMessage:
+            'Checking the saved note and PDF source before quiz generation.',
+        action: (updateMessage) {
+          return _quizSourceResolver.resolve(
+            note: note,
+            activeImport: _activeImportedPdf,
+            onProgress: updateMessage,
+          );
+        },
+      );
+
+      if (!sourceMaterial.hasUsableSource) {
+        throw const AppException(
+          'Add a PDF source or write note content before generating a quiz.',
+        );
+      }
+
+      final generated = await _aiQuizRepository.generateQuizFromNote(
+        note: note,
+        pdfSourceText: sourceMaterial.pdfSourceText,
+      );
+      final createdQuiz = await _quizRepository.createGeneratedQuizFromNote(
+        noteId: note.id,
+        quiz: generated,
+      );
+      if (!mounted) return;
+      _dismissWorkspaceNotice();
+      _reloadNoteOutputs();
+      setState(() {
+        _currentTab = _NoteWorkspaceTab.studio;
+      });
+      final openQuiz = await showNexusSuccessSheet(
+        context: context,
+        title: 'Quiz generated',
+        message:
+            '${createdQuiz.title} is saved to this workspace. Open it now to answer questions and review source-backed explanations.',
+        accent: accentMagenta,
+        iconAsset: NexusIcons.star,
+        primaryLabel: 'Open quiz',
+        secondaryLabel: 'Stay in Studio',
+      );
+      if (!mounted) return;
+      if (openQuiz != false) {
+        await _openQuiz(createdQuiz);
+      }
+    } on _BusyOverlayCancelled {
+      if (!mounted) return;
+      _showMessage('Quiz source preparation was cancelled.');
+    } on AppException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.quiz_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Quiz generation paused',
+          message: error.message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateQuiz());
+          },
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      const message = 'Failed to generate AI quiz.';
+      _showMessage(message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.quiz_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Quiz generation paused',
+          message: message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateQuiz());
+          },
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGeneratingQuiz = false;
+        });
+      }
+    }
+  }
+
+  Future<SlideDeckModel?> _generateSlides({
+    String? styleOverride,
+    bool showPreparationOverlay = true,
+    bool showSuccessSheet = true,
+    bool openAfterSuccess = true,
+  }) async {
+    if (_isGeneratingSlides) {
+      _showMessage('Slide generation already in progress.');
+      return null;
+    }
+
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      _showMessage('Add a note title before generating slides.');
+      return null;
+    }
+
+    final selectedStyle = styleOverride ?? await _promptSlideDeckStyle();
+    if (!mounted || selectedStyle == null) {
+      return null;
+    }
+
+    final saved = await _saveNote(showFeedback: false);
+    if (!saved) return null;
+
+    final note = _currentNote;
+    if (note == null) return null;
+
+    setState(() {
+      _isGeneratingSlides = true;
+    });
+
+    try {
+      final sourceMaterial = showPreparationOverlay
+          ? await _runWithBusyOverlay<NoteSlideSourceMaterial>(
+              title: 'Preparing Slide Source',
+              initialMessage:
+                  'Checking the saved note and PDF source before slide generation.',
+              action: (updateMessage) {
+                return _slideSourceResolver.resolve(
+                  note: note,
+                  activeImport: _activeImportedPdf,
+                  onProgress: updateMessage,
+                );
+              },
+            )
+          : await _slideSourceResolver.resolve(
+              note: note,
+              activeImport: _activeImportedPdf,
+            );
+
+      if (!sourceMaterial.hasUsableSource) {
+        throw const AppException(
+          'Add a PDF source or write note content before generating slides.',
+        );
+      }
+
+      final generated = await _aiSlidesRepository.generateSlidesFromNote(
+        note: note,
+        pdfSourceText: sourceMaterial.pdfSourceText,
+        style: selectedStyle,
+        includeEvidence: true,
+      );
+      final createdDeck = await _slideDeckRepository
+          .createGeneratedSlideDeckFromNote(noteId: note.id, deck: generated);
+      if (!mounted) return null;
+      _dismissWorkspaceNotice();
+      _reloadNoteOutputs();
+      setState(() {
+        _currentTab = _NoteWorkspaceTab.studio;
+      });
+      if (!showSuccessSheet) {
+        _showMessage('Slides regenerated. Open the latest deck from Studio.');
+        return createdDeck;
+      }
+      final openDeck = await showNexusSuccessSheet(
+        context: context,
+        title: 'Slides generated',
+        message:
+            '${createdDeck.title} is saved to this workspace. Open it now to review the revision deck and source evidence.',
+        accent: accentMagenta,
+        iconAsset: NexusIcons.star,
+        primaryLabel: 'Open slides',
+        secondaryLabel: 'Stay in Studio',
+      );
+      if (!mounted) return null;
+      if (openAfterSuccess && openDeck != false) {
+        await _openSlideDeck(createdDeck);
+      }
+      return createdDeck;
+    } on _BusyOverlayCancelled {
+      if (!mounted) return null;
+      _showMessage('Slide source preparation was cancelled.');
+      return null;
+    } on AppException catch (error) {
+      if (!mounted) return null;
+      _showMessage(error.message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.slideshow_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Slide generation paused',
+          message: error.message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateSlides());
+          },
+        ),
+      );
+      return null;
+    } catch (error) {
+      if (!mounted) return null;
+      final message = _unexpectedSlideFailureMessage(error);
+      _showMessage(message);
+      _showWorkspaceNotice(
+        _WorkspaceNoticeState(
+          icon: Icons.slideshow_outlined,
+          iconTint: Theme.of(context).colorScheme.error,
+          title: 'Slide generation paused',
+          message: message,
+          actionLabel: 'Retry',
+          onAction: () {
+            _dismissWorkspaceNotice();
+            unawaited(_generateSlides());
+          },
+        ),
+      );
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGeneratingSlides = false;
+        });
+      }
+    }
+  }
+
+  Future<String?> _promptSlideDeckStyle() {
+    return showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (BuildContext context) {
-        return Container(
-          padding: const EdgeInsets.only(
-            top: 12,
-            bottom: 24,
-            left: 16,
-            right: 16,
-          ),
-          decoration: BoxDecoration(
-            color: darkPanel,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 24),
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(10),
+      builder: (sheetContext) {
+        return _SlideDeckStyleSheet(
+          onSelected: (style) => Navigator.pop(sheetContext, style),
+        );
+      },
+    );
+  }
+
+  void _switchTab(_NoteWorkspaceTab tab) {
+    if (_currentTab == tab) return;
+    _dismissKeyboard();
+    setState(() {
+      _currentTab = tab;
+    });
+  }
+
+  void _setReadMode(bool value) {
+    _dismissKeyboard();
+    setState(() {
+      _isReadMode = value;
+    });
+  }
+
+  Future<void> _showNoteActions() async {
+    _dismissKeyboard();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        Future<void> runAction(Future<void> Function() action) async {
+          Navigator.pop(sheetContext);
+          await action();
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+          child: Container(
+            decoration: BoxDecoration(
+              color: darkPanelRaised,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.82,
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        _displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      _buildSectionLabel('Note'),
+                      if (_hasUnsavedChanges)
+                        _SheetActionTile(
+                          icon: Icons.save_outlined,
+                          title: _hasSavedWorkspace
+                              ? 'Save changes'
+                              : 'Create workspace',
+                          onTap: _isSaving
+                              ? null
+                              : () => runAction(_saveFromMenu),
+                        ),
+                      _SheetActionTile(
+                        icon: Icons.edit_outlined,
+                        title: 'Rename',
+                        onTap: () => runAction(_showRenameDialog),
+                      ),
+                      _SheetActionTile(
+                        icon: _isReadMode
+                            ? Icons.edit_note_rounded
+                            : Icons.visibility_outlined,
+                        title: _isReadMode
+                            ? 'Switch to edit mode'
+                            : 'Switch to read mode',
+                        onTap: () async {
+                          Navigator.pop(sheetContext);
+                          _setReadMode(!_isReadMode);
+                        },
+                      ),
+                      _SheetActionTile(
+                        icon: Icons.copy_all_outlined,
+                        title: 'Duplicate',
+                        onTap: () => runAction(_duplicateNote),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildSectionLabel('Outputs'),
+                      _SheetActionTile(
+                        icon: Icons.translate_rounded,
+                        title: 'Translate',
+                        onTap: _isTranslating
+                            ? null
+                            : () => runAction(_showTranslateSheet),
+                      ),
+                      _SheetActionTile(
+                        icon: Icons.picture_as_pdf_outlined,
+                        title: 'Export as PDF',
+                        onTap: _isExportingPdf
+                            ? null
+                            : () => runAction(_exportCurrentNoteAsPdf),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildSectionLabel('Danger Zone'),
+                      _SheetActionTile(
+                        icon: Icons.delete_outline_rounded,
+                        iconColor: danger,
+                        title: _hasSavedWorkspace
+                            ? 'Delete note'
+                            : 'Discard draft',
+                        subtitle: _hasSavedWorkspace
+                            ? 'Remove the note and its generated maps.'
+                            : 'Drop unsaved text.',
+                        onTap: _isDeletingNote
+                            ? null
+                            : () => runAction(_confirmDeleteNote),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _buildFontOption('Ag', 'Default', primaryPurple, true),
-                  _buildFontOption('Ag', 'Serif', textGrey, false),
-                  _buildFontOption('Ag', 'Mono', textGrey, false),
-                ],
-              ),
-              const SizedBox(height: 24),
-              const Divider(color: Colors.white12),
-              _buildSheetAction(
-                Icons.account_tree_rounded,
-                'Generate Node Map',
-                primaryPurple,
-                onTap: _isGeneratingMap ? null : () => _generateNodeMap(context),
-              ),
-              _buildSheetAction(
-                Icons.picture_as_pdf_outlined,
-                'Attach PDF',
-                Colors.white,
-              ),
-              _buildSheetAction(
-                Icons.ios_share_rounded,
-                'Export to PDF',
-                Colors.white,
-              ),
-              const Divider(color: Colors.white12),
-              _buildSheetAction(
-                Icons.delete_outline,
-                'Move to Bin',
-                Colors.redAccent,
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _saveFromMenu() async {
+    await _saveNote();
+  }
+
+  Future<void> _showRenameDialog() async {
+    final controller = TextEditingController(text: _displayTitle);
+
+    final nextTitle = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return NoteActionDialog(
+          icon: Icons.edit_outlined,
+          accentColor: primaryPurple,
+          title: 'Rename note',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Title',
+                style: TextStyle(
+                  color: textGrey,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Notebook title',
+                  hintStyle: TextStyle(
+                    color: textGrey.withValues(alpha: 0.45),
+                    fontWeight: FontWeight.w500,
+                  ),
+                  filled: true,
+                  fillColor: darkCanvas,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 15,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide(
+                      color: primaryPurple.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: const BorderSide(color: primaryPurple),
+                  ),
+                ),
+                onSubmitted: (value) =>
+                    Navigator.pop(dialogContext, value.trim()),
+              ),
+            ],
+          ),
+          actions: [
+            NoteDialogButtonSpec(
+              label: 'Cancel',
+              onPressed: () => Navigator.pop(dialogContext),
+            ),
+            NoteDialogButtonSpec(
+              label: 'Rename',
+              isPrimary: true,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted || nextTitle == null) return;
+    if (nextTitle.isEmpty) {
+      _showMessage('Title is required.');
+      return;
+    }
+
+    _titleController.text = nextTitle;
+    _titleController.selection = TextSelection.collapsed(
+      offset: nextTitle.length,
+    );
+    _autoImportedPdfTitle = null;
+
+    if (_hasSavedWorkspace) {
+      await _saveNote(showFeedback: false);
+      if (!mounted) return;
+      _showMessage('Note renamed.');
+    }
+  }
+
+  Future<void> _duplicateNote() async {
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+
+    if (title.isEmpty && content.isEmpty) {
+      _showMessage('Add some note content before duplicating it.');
+      return;
+    }
+
+    try {
+      final duplicate = await _notesRepository.createNote(
+        title: title.isEmpty ? 'Untitled Notebook Copy' : '$title Copy',
+        content: content,
+        category: _normalizedCategory(_draftCategory),
+      );
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        _buildWorkspaceRoute(
+          NoteEditorScreen(note: duplicate, arrivalMessage: 'Copy created.'),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to duplicate note.');
+    }
+  }
+
+  Future<void> _attemptCloseEditor() async {
+    if (!mounted) return;
+
+    if (_isAnyBlockingAction) {
+      _showMessage('Wait for the current action to finish first.');
+      return;
+    }
+
+    if (!_hasUnsavedChanges) {
+      Navigator.pop(context);
+      return;
+    }
+
+    if (_isExitPromptOpen) {
+      return;
+    }
+
+    _isExitPromptOpen = true;
+    final action = await showDialog<_EditorExitAction>(
+      context: context,
+      builder: (dialogContext) {
+        return NoteActionDialog(
+          icon: Icons.exit_to_app_rounded,
+          accentColor: softGold,
+          title: 'Leave this note?',
+          content: Text(
+            'You have unsaved changes in this workspace. Save before leaving, or discard the draft changes.',
+            style: TextStyle(
+              color: textGrey.withValues(alpha: 0.88),
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            NoteDialogButtonSpec(
+              label: 'Cancel',
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _EditorExitAction.cancel),
+            ),
+            NoteDialogButtonSpec(
+              label: 'Discard',
+              isDestructive: true,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _EditorExitAction.discard),
+            ),
+            NoteDialogButtonSpec(
+              label: 'Save',
+              isPrimary: true,
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _EditorExitAction.save),
+            ),
+          ],
+        );
+      },
+    );
+    _isExitPromptOpen = false;
+
+    if (!mounted || action == null || action == _EditorExitAction.cancel) {
+      return;
+    }
+
+    if (action == _EditorExitAction.discard) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final saved = await _saveNote(showFeedback: false);
+    if (!mounted || !saved) return;
+    Navigator.pop(context);
+  }
+
+  Future<void> _importPdfSource() async {
+    if (!isNotePdfImportSupportedPlatform()) {
+      _showMessage('PDF import currently works on Android and iOS only.');
+      return;
+    }
+
+    if (_isImportingPdf) {
+      _showMessage('PDF import is already in progress.');
+      return;
+    }
+
+    setState(() {
+      _isImportingPdf = true;
+    });
+
+    NotePdfFileSelection? selectedPdf;
+    late final NotePdfImportResult imported;
+    final requestToken = ++_pdfImportOperationToken;
+    try {
+      selectedPdf = await _pdfImportService.pickPdfFile();
+      if (selectedPdf == null) {
+        return;
+      }
+
+      imported = await _runWithBusyOverlay<NotePdfImportResult>(
+        title: 'Importing PDF',
+        initialMessage:
+            'Extracting text from the selected PDF.\nYou can close this status. Import will continue in the background.',
+        allowCancel: true,
+        cancelLabel: 'Run in background',
+        onBackgroundCompleteAfterClose: (completedImport) {
+          if (!mounted || requestToken != _pdfImportOperationToken) {
+            return;
+          }
+          setState(() {
+            _pendingBackgroundImportedPdf = completedImport;
+          });
+          _showWorkspaceNotice(
+            _WorkspaceNoticeState(
+              icon: Icons.picture_as_pdf_outlined,
+              iconTint: softGold,
+              title: 'Import ready',
+              message:
+                  '${completedImport.fileName} finished processing. Review it now to choose how it enters this workspace.',
+              actionLabel: 'Review import',
+              onAction: () {
+                unawaited(_reviewPendingBackgroundImport());
+              },
+            ),
+          );
+        },
+        action: (updateMessage) async {
+          return _pdfImportService.importFromPath(
+            fileName: selectedPdf!.fileName,
+            path: selectedPdf.path,
+            onProgress: updateMessage,
+          );
+        },
+      );
+    } on _BusyOverlayCancelled {
+      if (!mounted) return;
+      _showMessage(
+        'Import is continuing in the background. Review it here when it is ready.',
+      );
+      return;
+    } on NotePdfImportException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to import the PDF source.');
+      return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isImportingPdf = false;
+        });
+      }
+    }
+
+    if (!mounted) return;
+
+    final action = await _promptImportedPdfAction(imported);
+
+    if (!mounted || action == null) return;
+
+    await _applyImportedPdfToWorkspace(imported, action: action);
+  }
+
+  Future<void> _confirmDeleteNote() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return NoteActionDialog(
+          icon: Icons.delete_outline_rounded,
+          accentColor: danger,
+          title: _hasSavedWorkspace ? 'Delete note?' : 'Discard draft?',
+          content: Text(
+            _hasSavedWorkspace
+                ? 'This removes the note from My Notes and deletes generated maps created from it.'
+                : 'This closes the draft and removes its unsaved text.',
+            style: TextStyle(
+              color: textGrey.withValues(alpha: 0.88),
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            NoteDialogButtonSpec(
+              label: 'Cancel',
+              onPressed: () => Navigator.pop(dialogContext, false),
+            ),
+            NoteDialogButtonSpec(
+              label: _hasSavedWorkspace ? 'Delete' : 'Discard',
+              isDestructive: true,
+              onPressed: () => Navigator.pop(dialogContext, true),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    if (!_hasSavedWorkspace) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final noteId = _currentNote!.id;
+    final persistedPdfSource = _savedPdfSource?.persistedRef;
+    setState(() {
+      _isDeletingNote = true;
+    });
+
+    try {
+      await _notesRepository.deleteNote(noteId);
+      if (persistedPdfSource != null) {
+        await _pdfImportService.clearCachedExtraction(
+          cacheKey: persistedPdfSource.path,
+        );
+      }
+      if (!mounted) return;
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to delete note.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDeletingNote = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _exportCurrentNoteAsPdf() async {
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+
+    if (title.isEmpty && content.isEmpty) {
+      _showMessage('Add some note content before exporting.');
+      return;
+    }
+
+    setState(() {
+      _isExportingPdf = true;
+    });
+
+    try {
+      await _runWithBusyOverlay<void>(
+        title: 'Preparing PDF',
+        initialMessage: 'Gathering the note content for export...',
+        action: (updateMessage) async {
+          await _pdfExportService.exportNote(
+            title: title,
+            content: content,
+            onProgress: updateMessage,
+          );
+        },
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to export note as PDF.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isExportingPdf = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _showTranslateSheet() async {
+    if (!isNoteTranslationSupportedPlatform()) {
+      _showMessage('Translate currently works on Android and iOS only.');
+      return;
+    }
+
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+    if (title.isEmpty && content.isEmpty) {
+      _showMessage('Add some note content before translating.');
+      return;
+    }
+
+    setState(() {
+      _isTranslating = true;
+    });
+
+    late final NoteLanguageDetection detection;
+    try {
+      detection = await _translationService.detectLanguage(
+        <String>[
+          if (title.isNotEmpty) title,
+          if (content.isNotEmpty) content,
+        ].join('\n\n'),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isTranslating = false;
+      });
+      _showMessage('Language detection failed.');
+      return;
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _isTranslating = false;
+    });
+
+    final selectedTarget = await showModalBottomSheet<NoteTranslationOption>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        var localSelection = NoteTranslationService.supportedTargets.first;
+
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: darkPanelRaised,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Word count: ${_contentController.text.trim().isEmpty ? 0 : _contentController.text.trim().split(RegExp(r'\\s+')).length} words',
-                          style: TextStyle(
-                            color: textGrey.withValues(alpha: 0.7),
-                            fontSize: 12,
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: Colors.white24,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Last edited by You',
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Translate',
                           style: TextStyle(
-                            color: textGrey.withValues(alpha: 0.5),
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Current language: ${detection.label}${detection.isSupported ? '' : ' (unsupported)'}',
+                          style: TextStyle(
+                            color: textGrey.withValues(alpha: 0.82),
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: Text(
+                            'Creates a new copy. Your current note stays unchanged.',
+                            style: TextStyle(
+                              color: textGrey.withValues(alpha: 0.9),
+                              fontSize: 13,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Chinese and English variants are best-effort.',
+                          style: TextStyle(
+                            color: textGrey.withValues(alpha: 0.72),
                             fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        ...NoteTranslationService.supportedTargets.map(
+                          (option) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(18),
+                                onTap: detection.isSupported
+                                    ? () {
+                                        setModalState(() {
+                                          localSelection = option;
+                                        });
+                                      }
+                                    : null,
+                                child: Ink(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: localSelection == option
+                                        ? primaryPurple.withValues(alpha: 0.12)
+                                        : Colors.black.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: localSelection == option
+                                          ? primaryPurple.withValues(
+                                              alpha: 0.32,
+                                            )
+                                          : Colors.white10,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          option.label,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(
+                                        localSelection == option
+                                            ? Icons.check_circle_rounded
+                                            : Icons.circle_outlined,
+                                        color: localSelection == option
+                                            ? primaryPurple
+                                            : textGrey,
+                                        size: 20,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: detection.isSupported
+                                ? () => Navigator.pop(
+                                    sheetContext,
+                                    localSelection,
+                                  )
+                                : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: primaryPurple,
+                              foregroundColor: darkCanvas,
+                              minimumSize: const Size.fromHeight(50),
+                            ),
+                            child: const Text(
+                              'Create translated copy',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
                       ],
                     ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || selectedTarget == null) return;
+
+    setState(() {
+      _isTranslating = true;
+    });
+
+    try {
+      final translatedNote = await _runWithBusyOverlay<NoteModel>(
+        title: 'Creating Translation',
+        initialMessage: 'Preparing the note for translation...',
+        action: (updateMessage) async {
+          final result = await _translationService.translateNote(
+            title: title,
+            content: content,
+            target: selectedTarget,
+            onProgress: updateMessage,
+          );
+
+          final translatedTitle = result.translatedTitle.trim().isEmpty
+              ? '$_displayTitle (${result.option.label})'
+              : result.translatedTitle.trim();
+
+          updateMessage('Saving the translated copy...');
+          final createdNote = await _notesRepository.createNote(
+            title: translatedTitle,
+            content: result.translatedContent,
+            category: _normalizedCategory(_draftCategory),
+          );
+          return createdNote;
+        },
+      );
+
+      if (!mounted) return;
+
+      await Navigator.push(
+        context,
+        _buildWorkspaceRoute(
+          NoteEditorScreen(
+            note: translatedNote,
+            arrivalMessage: 'Translated copy ready in ${selectedTarget.label}.',
+          ),
+        ),
+      );
+    } on NoteTranslationException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Failed to translate note.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isTranslating = false;
+        });
+      }
+    }
+  }
+
+  String _formatDate(DateTime input) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final date = input.toLocal();
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  String _slideStyleLabel(String style) {
+    switch (style) {
+      case 'dark_minimalist':
+        return 'Dark deck';
+      case 'neutral_simple':
+        return 'Neutral deck';
+      case 'clean_light':
+      default:
+        return 'Light deck';
+    }
+  }
+
+  String _unexpectedSlideFailureMessage(Object error) {
+    final details = _compactErrorDetails(error);
+    if (details.isEmpty) {
+      return 'Failed to generate AI slides.';
+    }
+    return 'Slides were generated, but Nexus could not save or reopen the deck. Details: $details';
+  }
+
+  String _compactErrorDetails(Object error) {
+    final raw = error.toString().trim();
+    if (raw.isEmpty) return '';
+    final normalized = raw
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceFirst('PostgrestException(message:', '')
+        .replaceFirst('Exception:', '')
+        .trim();
+    const maxLength = 180;
+    if (normalized.length <= maxLength) {
+      return normalized;
+    }
+    return '${normalized.substring(0, maxLength).trim()}...';
+  }
+
+  Widget _buildBody() {
+    switch (_currentTab) {
+      case _NoteWorkspaceTab.sources:
+        return _buildSourcesTab();
+      case _NoteWorkspaceTab.notes:
+        return _buildNotesTab();
+      case _NoteWorkspaceTab.studio:
+        return _buildStudioTab();
+    }
+  }
+
+  Widget _buildReadableNoteContent() {
+    if (_isContentEmpty) {
+      return Text(
+        'This note is empty.',
+        style: TextStyle(
+          color: textGrey.withValues(alpha: 0.72),
+          fontSize: 16,
+          height: 1.7,
+        ),
+      );
+    }
+
+    final paragraphs = _contentController.text
+        .trim()
+        .split(RegExp(r'\n\s*\n'))
+        .where((part) => part.trim().isNotEmpty)
+        .toList();
+
+    final blocks = paragraphs.isEmpty
+        ? <String>[_contentController.text.trim()]
+        : paragraphs;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: blocks
+          .map(
+            (paragraph) => Padding(
+              padding: const EdgeInsets.only(bottom: 20),
+              child: SelectableText(
+                paragraph.trim(),
+                style: const TextStyle(
+                  color: textGrey,
+                  fontSize: 16.5,
+                  height: 1.8,
+                ),
+              ),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Widget _buildSourcesTab() {
+    final pendingBackgroundImport = _pendingBackgroundImportedPdf;
+    final hasPendingBackgroundImport = pendingBackgroundImport != null;
+    final hasNoteText = _wordCount > 0;
+    final sourceAccent = _hasImportedPdfSource || hasPendingBackgroundImport
+        ? softGold
+        : noteLavender;
+    final sourceReady =
+        hasPendingBackgroundImport || _hasImportedPdfSource || hasNoteText;
+    final notesReady = hasNoteText;
+    final studioReady = _hasSavedWorkspace && hasNoteText;
+    final activeWorkflowStep = studioReady
+        ? 2
+        : notesReady
+        ? 1
+        : 0;
+    final sourceTitle = _hasImportedPdfSource
+        ? _activePdfSourceLabel!
+        : _displayTitle;
+    final sourceDescription = hasPendingBackgroundImport
+        ? 'A PDF finished processing. Choose how it should enter this notebook.'
+        : (_hasImportedPdfSource
+              ? 'Read the source here, then move only useful excerpts into Notes.'
+              : 'Start from a text note or attach a PDF source.');
+    final sourceStateLabel = hasPendingBackgroundImport
+        ? 'Import ready'
+        : (_isImportingPdf
+              ? 'Importing'
+              : (_hasStoredPdfSource
+                    ? 'Source stored'
+                    : (_hasImportedPdfSource
+                          ? 'Source linked'
+                          : (_hasSavedWorkspace ? 'Note saved' : 'New note'))));
+    final attachedTitle = hasPendingBackgroundImport
+        ? pendingBackgroundImport.fileName
+        : (_hasImportedPdfSource ? _activePdfSourceLabel! : 'No PDF attached');
+    final attachedSubtitle = hasPendingBackgroundImport
+        ? 'Keep it as a source, append the extract, or replace empty draft text.'
+        : (_hasImportedPdfSource
+              ? (_hasStoredPdfSource
+                    ? 'Stored source is ready to reopen in the reader.'
+                    : 'Save once to make this source reopenable later.')
+              : 'Import a PDF when your source material lives outside the note.');
+    final primarySourceActionLabel = hasPendingBackgroundImport
+        ? 'Review import'
+        : (_hasImportedPdfSource && _hasLoadedImportedPdf
+              ? 'Open Reader'
+              : (_hasImportedPdfSource && _hasStoredPdfSource
+                    ? 'Load Reader'
+                    : (_hasImportedPdfSource
+                          ? (_isImportingPdf
+                                ? 'Importing PDF...'
+                                : 'Re-import PDF')
+                          : (_isImportingPdf
+                                ? 'Importing PDF...'
+                                : 'Import PDF'))));
+    final primarySourceActionIcon = hasPendingBackgroundImport
+        ? Icons.task_alt_rounded
+        : (_hasImportedPdfSource
+              ? Icons.menu_book_rounded
+              : Icons.picture_as_pdf_outlined);
+    final VoidCallback? primarySourceAction = hasPendingBackgroundImport
+        ? _reviewPendingBackgroundImport
+        : (_hasImportedPdfSource
+              ? (_hasStoredPdfSource || _hasLoadedImportedPdf
+                    ? _openSourceReader
+                    : (_isImportingPdf ? null : _importPdfSource))
+              : (_isImportingPdf ? null : _importPdfSource));
+    final secondarySourceActionLabel = hasPendingBackgroundImport
+        ? 'Import another'
+        : (_hasImportedPdfSource ? 'Review Notes' : null);
+    final VoidCallback? secondarySourceAction = hasPendingBackgroundImport
+        ? (_isImportingPdf ? null : _importPdfSource)
+        : (_hasImportedPdfSource
+              ? () => _switchTab(_NoteWorkspaceTab.notes)
+              : null);
+    final tertiarySourceActionLabel =
+        _hasImportedPdfSource && !hasPendingBackgroundImport
+        ? (_isImportingPdf ? null : 'Replace PDF')
+        : null;
+    final VoidCallback? tertiarySourceAction =
+        _hasImportedPdfSource && !hasPendingBackgroundImport
+        ? (_isImportingPdf ? null : _importPdfSource)
+        : null;
+
+    return SingleChildScrollView(
+      key: const ValueKey<String>('sources'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SourceStatusPanel(
+            icon: _hasImportedPdfSource
+                ? Icons.picture_as_pdf_outlined
+                : Icons.description_outlined,
+            iconTint: sourceAccent,
+            stateLabel: sourceStateLabel,
+            title: sourceTitle,
+            description: sourceDescription,
+          ),
+          const SizedBox(height: 16),
+          _SourceFilePanel(
+            icon: hasPendingBackgroundImport
+                ? Icons.download_done_rounded
+                : _hasImportedPdfSource
+                ? Icons.picture_as_pdf_outlined
+                : Icons.upload_file_outlined,
+            iconTint: softGold,
+            title: attachedTitle,
+            subtitle: attachedSubtitle,
+            primaryLabel: primarySourceActionLabel,
+            primaryIcon: primarySourceActionIcon,
+            onPrimary: primarySourceAction,
+            primaryIsLoading: _isImportingPdf && !hasPendingBackgroundImport,
+            secondaryLabel: secondarySourceActionLabel,
+            onSecondary: secondarySourceAction,
+            tertiaryLabel: tertiarySourceActionLabel,
+            tertiaryIcon: Icons.upload_file_outlined,
+            onTertiary: tertiarySourceAction,
+          ),
+          const SizedBox(height: 16),
+          _SourcePreviewPanel(
+            title: _hasLoadedImportedPdf && _selectedImportedPdfPage != null
+                ? 'Preview from page ${_selectedImportedPdfPage!.number}'
+                : 'Current source preview',
+            body: _sourcePreview,
+            emptyText:
+                'No readable source preview is available yet. Import a PDF or write notes to create source material.',
+            accent: sourceAccent,
+          ),
+          const SizedBox(height: 16),
+          _SourceProgressRail(
+            activeStepIndex: activeWorkflowStep,
+            sourceReady: sourceReady,
+            notesReady: notesReady,
+            studioReady: studioReady,
+          ),
+          if (_hasImportedPdfSource &&
+              !_hasLoadedImportedPdf &&
+              !_hasStoredPdfSource) ...[
+            const SizedBox(height: 12),
+            _SourceNotice(
+              icon: Icons.info_outline_rounded,
+              accent: softGold,
+              message:
+                  'Save this workspace once to make the PDF reopenable later.',
+            ),
+          ],
+          if (!isNotePdfImportSupportedPlatform()) ...[
+            const SizedBox(height: 12),
+            _SourceNotice(
+              icon: Icons.phone_android_rounded,
+              accent: textGrey,
+              message: 'PDF import is currently available on Android and iOS.',
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotesTab() {
+    return Padding(
+      key: const ValueKey<String>('notes'),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+              decoration: BoxDecoration(
+                color: darkPanel,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 10,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: _ModeToggle(
+                      isReadMode: _isReadMode,
+                      onReadTap: () => _setReadMode(true),
+                      onEditTap: () => _setReadMode(false),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (_hasImportedPdfSource) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                      decoration: BoxDecoration(
+                        color: softGold.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: softGold.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.picture_as_pdf_outlined,
+                            color: softGold,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              _isContentEmpty
+                                  ? 'This note is still empty. Read the source in Sources, then move in only the pages or excerpts you want to refine here.'
+                                  : 'This note is the refined study layer. Keep the full PDF in Sources, and use Notes for the parts you actually want to sharpen.',
+                              style: TextStyle(
+                                color: textGrey.withValues(alpha: 0.9),
+                                fontSize: 11.5,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  if (_isReadMode) ...[
                     Text(
-                      'Draft',
+                      _displayTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: textGrey.withValues(alpha: 0.5),
-                        fontSize: 12,
+                        color: Colors.white,
+                        fontSize: _hasImportedPdfSource ? 19 : 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: double.infinity,
+                      height: 1,
+                      color: Colors.white10,
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: Scrollbar(
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: _buildReadableNoteContent(),
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: _titleController,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'Untitled notebook',
+                        hintStyle: TextStyle(
+                          color: Colors.white38,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        isCollapsed: true,
+                        contentPadding: EdgeInsets.zero,
+                        filled: false,
+                      ),
+                      onTapOutside: (_) => _dismissKeyboard(),
+                    ),
+                    const SizedBox(height: 6),
+                    if (_isContentEmpty) ...[
+                      Text(
+                        _hasImportedPdfSource
+                            ? 'Start writing here, or pull in selected source pages from Sources.'
+                            : 'Start writing here.',
+                        style: TextStyle(
+                          color: textGrey.withValues(alpha: 0.74),
+                          fontSize: 12.5,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Expanded(
+                      child: TextField(
+                        controller: _contentController,
+                        maxLines: null,
+                        expands: true,
+                        textAlignVertical: TextAlignVertical.top,
+                        keyboardType: TextInputType.multiline,
+                        style: const TextStyle(
+                          color: textGrey,
+                          fontSize: 15.5,
+                          height: 1.62,
+                        ),
+                        decoration: const InputDecoration(
+                          hintText: 'Write your note...',
+                          hintStyle: TextStyle(
+                            color: Colors.white24,
+                            fontSize: 15.5,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          isCollapsed: true,
+                          contentPadding: EdgeInsets.zero,
+                          filled: false,
+                        ),
+                        onTapOutside: (_) => _dismissKeyboard(),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _hasSavedWorkspace
+                ? (_currentNote == null
+                      ? 'Studio uses the latest saved note.'
+                      : 'Updated ${_formatDate(_currentNote!.updatedAt)}. Studio uses the latest saved note.')
+                : 'Save once to unlock Studio.',
+            style: TextStyle(
+              color: textGrey.withValues(alpha: 0.7),
+              fontSize: 11.5,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStudioTab() {
+    return FutureBuilder<List<MapModel>>(
+      key: const ValueKey<String>('studio'),
+      future: _noteMapsFuture,
+      builder: (context, mapSnapshot) {
+        return FutureBuilder<List<QuizModel>>(
+          future: _noteQuizzesFuture,
+          builder: (context, quizSnapshot) {
+            return FutureBuilder<List<SlideDeckModel>>(
+              future: _noteSlideDecksFuture,
+              builder: (context, deckSnapshot) {
+                final savedMaps = mapSnapshot.data ?? const <MapModel>[];
+                final savedQuizzes = quizSnapshot.data ?? const <QuizModel>[];
+                final savedDecks =
+                    deckSnapshot.data ?? const <SlideDeckModel>[];
+                final latestMap = savedMaps.isEmpty ? null : savedMaps.first;
+                final latestQuiz = savedQuizzes.isEmpty
+                    ? null
+                    : savedQuizzes.first;
+                final latestDeck = savedDecks.isEmpty ? null : savedDecks.first;
+                final isLoadingOutputs =
+                    mapSnapshot.connectionState == ConnectionState.waiting ||
+                    quizSnapshot.connectionState == ConnectionState.waiting ||
+                    deckSnapshot.connectionState == ConnectionState.waiting;
+                final hasOutputError =
+                    mapSnapshot.hasError ||
+                    quizSnapshot.hasError ||
+                    deckSnapshot.hasError;
+                final hasSavedOutputs =
+                    savedMaps.isNotEmpty ||
+                    savedQuizzes.isNotEmpty ||
+                    savedDecks.isNotEmpty;
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_hasImportedPdfSource) ...[
+                        _buildSectionLabel('Active Source'),
+                        _InfoCard(
+                          icon: Icons.picture_as_pdf_outlined,
+                          iconTint: softGold,
+                          title: _activePdfSourceLabel!,
+                          subtitle:
+                              'Quiz and Slides can use the stored PDF text directly. Node Map still uses the refined note text.',
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              const NoteMetaChip(label: 'PDF source'),
+                              if (_latestImportedPdfPageCount != null)
+                                NoteMetaChip(
+                                  label:
+                                      '${_latestImportedPdfPageCount!} pages',
+                                ),
+                              NoteMetaChip(
+                                label: _hasUnsavedChanges
+                                    ? 'Save before generate'
+                                    : 'Ready for generate',
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      if (_hasImportedPdfSource && _isContentEmpty) ...[
+                        _InfoCard(
+                          icon: Icons.edit_note_rounded,
+                          iconTint: softGold,
+                          title: 'Node Map waits for refined note content',
+                          subtitle:
+                              'Quiz and Slides can use the saved PDF source. Move selected pages or excerpts into Notes when you want maps to follow your refined focus.',
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () =>
+                                  _switchTab(_NoteWorkspaceTab.sources),
+                              child: const Text('Open Sources'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      _buildSectionLabel('Generate'),
+                      _StudioActionCard(
+                        icon: Icons.account_tree_rounded,
+                        iconTint: accentMagenta,
+                        title: 'Evidence Map',
+                        subtitle:
+                            'Map relationships from refined note text, then inspect node and connection evidence.',
+                        statusLabel: !_hasSavedWorkspace
+                            ? 'Save note first'
+                            : _isContentEmpty
+                            ? 'Add note content first'
+                            : 'Ready to Generate',
+                        primaryActionLabel: latestMap == null
+                            ? 'Build map'
+                            : 'Regenerate',
+                        onPrimaryAction:
+                            !_hasSavedWorkspace ||
+                                _isGeneratingMap ||
+                                _isContentEmpty
+                            ? null
+                            : _generateNodeMap,
+                        secondaryActionLabel: latestMap == null
+                            ? null
+                            : 'Inspect evidence',
+                        onSecondaryAction: latestMap == null
+                            ? null
+                            : () => _openGeneratedMap(latestMap),
+                        isBusy: _isGeneratingMap,
+                      ),
+                      const SizedBox(height: 14),
+                      _StudioActionCard(
+                        icon: Icons.quiz_outlined,
+                        iconTint: noteLavender,
+                        title: 'Practice Quiz',
+                        subtitle:
+                            'Create answerable revision checks with explanations after each reveal.',
+                        statusLabel: !_hasSavedWorkspace
+                            ? 'Save note first'
+                            : (!_hasImportedPdfSource && _isContentEmpty)
+                            ? 'Add PDF or note text first'
+                            : 'Ready to Generate',
+                        primaryActionLabel: latestQuiz == null
+                            ? 'Generate Quiz'
+                            : 'Regenerate',
+                        onPrimaryAction:
+                            !_hasSavedWorkspace ||
+                                _isGeneratingQuiz ||
+                                (!_hasImportedPdfSource && _isContentEmpty)
+                            ? null
+                            : _generateQuiz,
+                        secondaryActionLabel: latestQuiz == null
+                            ? null
+                            : 'Open quiz',
+                        onSecondaryAction: latestQuiz == null
+                            ? null
+                            : () => _openQuiz(latestQuiz),
+                        isBusy: _isGeneratingQuiz,
+                      ),
+                      const SizedBox(height: 14),
+                      _StudioActionCard(
+                        icon: Icons.slideshow_outlined,
+                        iconTint: softGold,
+                        title: 'Revision Slides',
+                        subtitle:
+                            'Turn the PDF-first source into a 4-8 slide study deck with style and evidence options.',
+                        statusLabel: !_hasSavedWorkspace
+                            ? 'Save note first'
+                            : (!_hasImportedPdfSource && _isContentEmpty)
+                            ? 'Add PDF or note text first'
+                            : 'Ready to Generate',
+                        primaryActionLabel: latestDeck == null
+                            ? 'Create deck'
+                            : 'Regenerate',
+                        onPrimaryAction:
+                            !_hasSavedWorkspace ||
+                                _isGeneratingSlides ||
+                                (!_hasImportedPdfSource && _isContentEmpty)
+                            ? null
+                            : _generateSlides,
+                        secondaryActionLabel: latestDeck == null
+                            ? null
+                            : 'Preview deck',
+                        onSecondaryAction: latestDeck == null
+                            ? null
+                            : () => _openSlideDeck(latestDeck),
+                        isBusy: _isGeneratingSlides,
+                      ),
+                      const SizedBox(height: 22),
+                      _buildSectionLabel('Saved Outputs'),
+                      if (!_hasSavedWorkspace)
+                        _InfoCard(
+                          icon: Icons.lock_outline_rounded,
+                          iconTint: Colors.white,
+                          title: 'Studio unlocks after first save',
+                          subtitle:
+                              'Save the note once so outputs can stay linked to a stable workspace record.',
+                          child: const SizedBox.shrink(),
+                        )
+                      else if (isLoadingOutputs)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: darkPanel,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: const Column(
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: primaryPurple,
+                                ),
+                              ),
+                              SizedBox(height: 14),
+                              Text(
+                                'Loading saved outputs...',
+                                style: TextStyle(color: textGrey, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (hasOutputError)
+                        _InfoCard(
+                          icon: Icons.error_outline_rounded,
+                          iconTint: Colors.redAccent,
+                          title: 'Failed to load outputs',
+                          subtitle:
+                              'The note is still intact. Refresh this screen or save again after connectivity stabilizes.',
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: _reloadNoteOutputs,
+                              child: const Text('Retry'),
+                            ),
+                          ),
+                        )
+                      else if (!hasSavedOutputs)
+                        _InfoCard(
+                          icon: Icons.layers_clear_outlined,
+                          iconTint: primaryPurple,
+                          title: 'No outputs saved yet',
+                          subtitle:
+                              'Generate an evidence-backed node map, source quiz, or revision deck so outputs stay grounded on this note.',
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed:
+                                  _isGeneratingQuiz ||
+                                      (!_hasImportedPdfSource &&
+                                          _isContentEmpty)
+                                  ? null
+                                  : _generateQuiz,
+                              child: const Text('Generate Quiz'),
+                            ),
+                          ),
+                        )
+                      else
+                        Column(
+                          children: [
+                            ...savedMaps.map(
+                              (map) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _OutputCard(
+                                  title: map.title,
+                                  subtitle:
+                                      '${_formatDate(map.updatedAt)} - Evidence-ready',
+                                  tag: map.isPinned ? 'Pinned map' : 'Node map',
+                                  icon: Icons.account_tree_rounded,
+                                  accent: accentMagenta,
+                                  onTap: () => _openGeneratedMap(map),
+                                ),
+                              ),
+                            ),
+                            ...savedQuizzes.map(
+                              (quiz) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _OutputCard(
+                                  title: quiz.title,
+                                  subtitle:
+                                      '${_formatDate(quiz.updatedAt)} - Source quiz ready',
+                                  tag: 'Quiz',
+                                  icon: Icons.quiz_outlined,
+                                  accent: noteLavender,
+                                  onTap: () => _openQuiz(quiz),
+                                ),
+                              ),
+                            ),
+                            ...savedDecks.map(
+                              (deck) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _OutputCard(
+                                  title: deck.title,
+                                  subtitle:
+                                      '${_formatDate(deck.updatedAt)} - Revision deck ready',
+                                  tag: _slideStyleLabel(deck.style),
+                                  icon: Icons.slideshow_outlined,
+                                  accent: softGold,
+                                  onTap: () => _openSlideDeck(deck),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: textGrey.withValues(alpha: 0.82),
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final compactWritingChrome =
+        keyboardOpen && _currentTab == _NoteWorkspaceTab.notes && !_isReadMode;
+
+    return PopScope(
+      canPop: !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        await _attemptCloseEditor();
+      },
+      child: Scaffold(
+        backgroundColor: darkCanvas,
+        body: SafeArea(
+          bottom: false,
+          child: Stack(
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      children: [
+                        _HeaderIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          onPressed: _attemptCloseEditor,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (!compactWritingChrome &&
+                                  _currentTab != _NoteWorkspaceTab.notes) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  _currentTab == _NoteWorkspaceTab.sources
+                                      ? 'Source material'
+                                      : 'Studio outputs',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: textGrey.withValues(alpha: 0.82),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        _HeaderIconButton(
+                          icon: Icons.more_horiz_rounded,
+                          onPressed: _showNoteActions,
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _isSaving || !_hasUnsavedChanges
+                              ? null
+                              : () => _saveNote(),
+                          style: TextButton.styleFrom(
+                            backgroundColor: _hasUnsavedChanges
+                                ? primaryPurple.withValues(alpha: 0.14)
+                                : Colors.white.withValues(alpha: 0.04),
+                            foregroundColor: _hasUnsavedChanges
+                                ? primaryPurple
+                                : textGrey.withValues(alpha: 0.72),
+                            disabledBackgroundColor: Colors.white.withValues(
+                              alpha: 0.04,
+                            ),
+                            disabledForegroundColor: textGrey.withValues(
+                              alpha: 0.72,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: _isSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: primaryPurple,
+                                  ),
+                                )
+                              : Text(
+                                  _hasUnsavedChanges ? 'Save' : 'Saved',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!compactWritingChrome) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                      child: NoteContextMetaRow(labels: _topMetaLabels()),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _buildBody(),
+                    ),
+                  ),
+                ],
+              ),
+              if (_workspaceNotice != null)
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 14,
+                  child: _WorkspaceNoticeCard(
+                    notice: _workspaceNotice!,
+                    onDismiss: _dismissWorkspaceNotice,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              12,
+              compactWritingChrome ? 4 : 6,
+              12,
+              compactWritingChrome ? 8 : 10,
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: darkPanelRaised,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    blurRadius: compactWritingChrome ? 10 : 12,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _TabButton(
+                      icon: Icons.folder_open_outlined,
+                      label: 'Sources',
+                      accent: softGold,
+                      isSelected: _currentTab == _NoteWorkspaceTab.sources,
+                      onTap: () => _switchTab(_NoteWorkspaceTab.sources),
+                    ),
+                  ),
+                  Expanded(
+                    child: _TabButton(
+                      icon: Icons.edit_note_rounded,
+                      label: 'Notes',
+                      accent: noteLavender,
+                      isSelected: _currentTab == _NoteWorkspaceTab.notes,
+                      onTap: () => _switchTab(_NoteWorkspaceTab.notes),
+                    ),
+                  ),
+                  Expanded(
+                    child: _TabButton(
+                      icon: Icons.auto_awesome_outlined,
+                      label: 'Studio',
+                      accent: accentMagenta,
+                      isSelected: _currentTab == _NoteWorkspaceTab.studio,
+                      onTap: () => _switchTab(_NoteWorkspaceTab.studio),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderIconButton extends StatelessWidget {
+  const _HeaderIconButton({required this.icon, required this.onPressed});
+
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.white.withValues(alpha: 0.05),
+        foregroundColor: Colors.white,
+        minimumSize: const Size(44, 44),
+      ),
+      icon: Icon(icon),
+    );
+  }
+}
+
+class _ModeToggle extends StatelessWidget {
+  const _ModeToggle({
+    required this.isReadMode,
+    required this.onReadTap,
+    required this.onEditTap,
+  });
+
+  final bool isReadMode;
+  final VoidCallback onReadTap;
+  final VoidCallback onEditTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ModeToggleChip(
+            label: 'Read',
+            isSelected: isReadMode,
+            onTap: onReadTap,
+          ),
+          const SizedBox(width: 2),
+          _ModeToggleChip(
+            label: 'Edit',
+            isSelected: !isReadMode,
+            onTap: onEditTap,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeToggleChip extends StatelessWidget {
+  const _ModeToggleChip({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? _NoteEditorScreenState.primaryPurple
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: isSelected
+                      ? _NoteEditorScreenState.darkCanvas
+                      : _NoteEditorScreenState.textGrey,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  const _InfoCard({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _NoteEditorScreenState.darkPanel,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 14,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: iconTint.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: iconTint.withValues(alpha: 0.18)),
+                ),
+                child: Icon(icon, color: iconTint, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.82,
+                        ),
+                        fontSize: 13,
+                        height: 1.45,
                       ),
                     ),
                   ],
@@ -281,150 +3508,1591 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               ),
             ],
           ),
-        );
-      },
+          if (child is! SizedBox) ...[const SizedBox(height: 18), child],
+        ],
+      ),
     );
   }
+}
 
-  Widget _buildFontOption(
-    String symbol,
-    String label,
-    Color color,
-    bool isSelected,
-  ) {
-    return Column(
-      children: [
-        Text(
-          symbol,
-          style: TextStyle(
-            color: color,
-            fontSize: 24,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+class _WorkspaceNoticeCard extends StatelessWidget {
+  const _WorkspaceNoticeCard({required this.notice, required this.onDismiss});
+
+  final _WorkspaceNoticeState notice;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        decoration: BoxDecoration(
+          color: _NoteEditorScreenState.darkPanelRaised,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white10),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.24),
+              blurRadius: 18,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: notice.iconTint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: notice.iconTint.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  child: Icon(notice.icon, color: notice.iconTint, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        notice.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        notice.message,
+                        style: TextStyle(
+                          color: _NoteEditorScreenState.textGrey.withValues(
+                            alpha: 0.88,
+                          ),
+                          fontSize: 12.5,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: onDismiss,
+                  style: IconButton.styleFrom(
+                    foregroundColor: _NoteEditorScreenState.textGrey,
+                    backgroundColor: Colors.white.withValues(alpha: 0.04),
+                    minimumSize: const Size(36, 36),
+                  ),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
+            ),
+            if (notice.actionLabel != null && notice.onAction != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: notice.onAction,
+                  style: TextButton.styleFrom(
+                    backgroundColor: _NoteEditorScreenState.primaryPurple,
+                    foregroundColor: _NoteEditorScreenState.darkCanvas,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: Text(
+                    notice.actionLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImportedPdfActionSheet extends StatelessWidget {
+  const _ImportedPdfActionSheet({
+    required this.imported,
+    required this.hasExistingNoteText,
+    required this.onSelected,
+  });
+
+  final NotePdfImportResult imported;
+  final bool hasExistingNoteText;
+  final ValueChanged<_ImportedPdfAction> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          decoration: BoxDecoration(
+            color: _NoteEditorScreenState.darkPanelRaised,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: Colors.white12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.34),
+                blurRadius: 24,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 52,
+                  height: 5,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: _NoteEditorScreenState.softGold.withValues(
+                        alpha: 0.14,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: _NoteEditorScreenState.softGold.withValues(
+                          alpha: 0.28,
+                        ),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.picture_as_pdf_outlined,
+                      color: _NoteEditorScreenState.softGold,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Import ready',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            height: 1.12,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Choose how this PDF enters the notebook.',
+                          style: TextStyle(
+                            color: _NoteEditorScreenState.textGrey.withValues(
+                              alpha: 0.84,
+                            ),
+                            fontSize: 13,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: _NoteEditorScreenState.darkCanvas.withValues(
+                    alpha: 0.72,
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      imported.fileName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        NoteMetaChip(label: '${imported.pageCount} pages'),
+                        NoteMetaChip(
+                          label: '${imported.wordCount} extracted words',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _ImportedPdfChoiceTile(
+                icon: Icons.folder_open_outlined,
+                title: 'Keep as source',
+                subtitle:
+                    'Recommended. Save the PDF for reading, then move only useful parts into Notes.',
+                accent: _NoteEditorScreenState.softGold,
+                isRecommended: true,
+                onTap: () => onSelected(_ImportedPdfAction.sourceOnly),
+              ),
+              const SizedBox(height: 10),
+              _ImportedPdfChoiceTile(
+                icon: Icons.post_add_rounded,
+                title: 'Append extract to Notes',
+                subtitle:
+                    'Add the full extracted text below your current note content.',
+                accent: _NoteEditorScreenState.noteLavender,
+                onTap: () => onSelected(_ImportedPdfAction.append),
+              ),
+              const SizedBox(height: 10),
+              _ImportedPdfChoiceTile(
+                icon: Icons.warning_amber_rounded,
+                title: hasExistingNoteText
+                    ? 'Replace current Notes'
+                    : 'Use as Notes',
+                subtitle: hasExistingNoteText
+                    ? 'Replaces the existing note text with the PDF extract.'
+                    : 'Copies the PDF extract into the empty note body.',
+                accent: _NoteEditorScreenState.accentMagenta,
+                onTap: () => onSelected(_ImportedPdfAction.replace),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 4),
+      ),
+    );
+  }
+}
+
+class _ImportedPdfChoiceTile extends StatelessWidget {
+  const _ImportedPdfChoiceTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accent,
+    required this.onTap,
+    this.isRecommended = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accent;
+  final VoidCallback onTap;
+  final bool isRecommended;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isRecommended ? 0.16 : 0.08),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: accent.withValues(alpha: isRecommended ? 0.34 : 0.18),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: accent, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (isRecommended)
+                          _SourceStateBadge(
+                            label: 'Recommended',
+                            accent: accent,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.86,
+                        ),
+                        fontSize: 12.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceStatusPanel extends StatelessWidget {
+  const _SourceStatusPanel({
+    required this.icon,
+    required this.iconTint,
+    required this.stateLabel,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String stateLabel;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          iconTint.withValues(alpha: 0.035),
+          _NoteEditorScreenState.darkPanel,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: iconTint.withValues(alpha: 0.2)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 18,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: iconTint.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: iconTint.withValues(alpha: 0.22)),
+                ),
+                child: Icon(icon, color: iconTint, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              height: 1.16,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _SourceStateBadge(label: stateLabel, accent: iconTint),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.88,
+                        ),
+                        fontSize: 13,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceFilePanel extends StatelessWidget {
+  const _SourceFilePanel({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.subtitle,
+    required this.primaryLabel,
+    required this.primaryIcon,
+    required this.onPrimary,
+    this.primaryIsLoading = false,
+    this.secondaryLabel,
+    this.onSecondary,
+    this.tertiaryLabel,
+    this.tertiaryIcon,
+    this.onTertiary,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String subtitle;
+  final String primaryLabel;
+  final IconData primaryIcon;
+  final VoidCallback? onPrimary;
+  final bool primaryIsLoading;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+  final String? tertiaryLabel;
+  final IconData? tertiaryIcon;
+  final VoidCallback? onTertiary;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondaryAccent = secondaryLabel == 'Review Notes'
+        ? _NoteEditorScreenState.noteLavender
+        : _NoteEditorScreenState.textGrey;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          iconTint.withValues(alpha: 0.045),
+          _NoteEditorScreenState.darkPanelRaised,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: iconTint.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: iconTint.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: iconTint.withValues(alpha: 0.18)),
+                ),
+                child: Icon(icon, color: iconTint, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Source file',
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.72,
+                        ),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.84,
+                        ),
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              ElevatedButton.icon(
+                onPressed: onPrimary,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: iconTint,
+                  foregroundColor: _NoteEditorScreenState.darkCanvas,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: primaryIsLoading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _NoteEditorScreenState.darkCanvas,
+                        ),
+                      )
+                    : Icon(primaryIcon, size: 18),
+                label: Text(
+                  primaryLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (secondaryLabel != null)
+                OutlinedButton(
+                  onPressed: onSecondary,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: secondaryAccent,
+                    minimumSize: const Size(0, 48),
+                    side: BorderSide(
+                      color: secondaryAccent.withValues(alpha: 0.22),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  child: Text(
+                    secondaryLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              if (tertiaryLabel != null)
+                OutlinedButton.icon(
+                  onPressed: onTertiary,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _NoteEditorScreenState.softGold,
+                    minimumSize: const Size(0, 48),
+                    side: BorderSide(
+                      color: _NoteEditorScreenState.softGold.withValues(
+                        alpha: 0.24,
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  icon: Icon(
+                    tertiaryIcon ?? Icons.upload_file_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    tertiaryLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourcePreviewPanel extends StatelessWidget {
+  const _SourcePreviewPanel({
+    required this.title,
+    required this.body,
+    required this.emptyText,
+    required this.accent,
+  });
+
+  final String title;
+  final String body;
+  final String emptyText;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = body.trim();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            preview.isEmpty ? emptyText : preview,
+            maxLines: 5,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: preview.isEmpty
+                  ? _NoteEditorScreenState.textGrey.withValues(alpha: 0.72)
+                  : Colors.white,
+              fontSize: 14,
+              height: 1.55,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceProgressRail extends StatelessWidget {
+  const _SourceProgressRail({
+    required this.activeStepIndex,
+    required this.sourceReady,
+    required this.notesReady,
+    required this.studioReady,
+  });
+
+  final int activeStepIndex;
+  final bool sourceReady;
+  final bool notesReady;
+  final bool studioReady;
+
+  @override
+  Widget build(BuildContext context) {
+    final sourceDetail = sourceReady ? 'Ready' : 'Add source';
+    final notesDetail = notesReady ? 'Has notes' : 'Refine next';
+    final studioDetail = studioReady ? 'Ready' : 'Save first';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: _NoteEditorScreenState.darkPanel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SourceRailStep(
+              label: 'Sources',
+              detail: sourceDetail,
+              icon: Icons.folder_open_outlined,
+              accent: _NoteEditorScreenState.softGold,
+              isActive: activeStepIndex == 0,
+              isComplete: sourceReady,
+            ),
+          ),
+          _SourceRailDivider(
+            isComplete: notesReady,
+            accent: _NoteEditorScreenState.noteLavender,
+          ),
+          Expanded(
+            child: _SourceRailStep(
+              label: 'Notes',
+              detail: notesDetail,
+              icon: Icons.edit_note_rounded,
+              accent: _NoteEditorScreenState.noteLavender,
+              isActive: activeStepIndex == 1,
+              isComplete: notesReady,
+            ),
+          ),
+          _SourceRailDivider(
+            isComplete: studioReady,
+            accent: _NoteEditorScreenState.accentMagenta,
+          ),
+          Expanded(
+            child: _SourceRailStep(
+              label: 'Studio',
+              detail: studioDetail,
+              icon: Icons.auto_awesome_rounded,
+              accent: _NoteEditorScreenState.accentMagenta,
+              isActive: activeStepIndex == 2,
+              isComplete: studioReady,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceRailStep extends StatelessWidget {
+  const _SourceRailStep({
+    required this.label,
+    required this.detail,
+    required this.icon,
+    required this.accent,
+    this.isActive = false,
+    this.isComplete = false,
+  });
+
+  final String label;
+  final String detail;
+  final IconData icon;
+  final Color accent;
+  final bool isActive;
+  final bool isComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final stateAccent = isActive || isComplete
+        ? accent
+        : _NoteEditorScreenState.textGrey;
+    final iconData = isComplete && !isActive ? Icons.check_rounded : icon;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: stateAccent.withValues(alpha: isActive ? 0.16 : 0.07),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: stateAccent.withValues(alpha: 0.18)),
+          ),
+          child: Icon(iconData, color: stateAccent, size: 18),
+        ),
+        const SizedBox(height: 8),
         Text(
           label,
-          style: TextStyle(color: color.withValues(alpha: 0.7), fontSize: 12),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: isActive ? Colors.white : _NoteEditorScreenState.textGrey,
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.68),
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );
   }
+}
 
-  Widget _buildSheetAction(
-    IconData icon,
-    String title,
-    Color color, {
-    VoidCallback? onTap,
-  }) {
-    return ListTile(
-      leading: Icon(icon, color: color, size: 22),
-      title: Text(
-        title,
-        style: TextStyle(
-          color: color,
-          fontSize: 16,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      onTap: onTap,
-    );
-  }
+class _SourceRailDivider extends StatelessWidget {
+  const _SourceRailDivider({required this.isComplete, required this.accent});
+
+  final bool isComplete;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: darkCanvas,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: Text(
-          _isEditing ? 'Edit Note' : 'New Note',
-          style: TextStyle(
-            color: textGrey.withValues(alpha: 0.9),
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.2,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _isSaving ? null : _saveNote,
-            child: _isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text(
-                    'Save',
-                    style: TextStyle(
-                      color: primaryPurple,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.more_horiz, color: Colors.white),
-            onPressed: _showJunkDrawer,
-          ),
+    return Container(
+      width: 18,
+      height: 1,
+      margin: const EdgeInsets.only(bottom: 28),
+      color: isComplete ? accent.withValues(alpha: 0.52) : Colors.white12,
+    );
+  }
+}
+
+class _SourceNotice extends StatelessWidget {
+  const _SourceNotice({
+    required this.icon,
+    required this.accent,
+    required this.message,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: accent, size: 18),
           const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.88),
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0),
+    );
+  }
+}
+
+class _SourceStateBadge extends StatelessWidget {
+  const _SourceStateBadge({required this.label, required this.accent});
+
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.2)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: accent,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
+class _SlideDeckStyleSheet extends StatelessWidget {
+  const _SlideDeckStyleSheet({required this.onSelected});
+
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          decoration: BoxDecoration(
+            color: _NoteEditorScreenState.darkPanelRaised,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: Colors.white10),
+          ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 16),
-              TextField(
-                controller: _titleController,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                ),
-                decoration: const InputDecoration(
-                  hintText: 'Untitled note',
-                  hintStyle: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 32,
-                    fontWeight: FontWeight.bold,
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  isCollapsed: true,
-                  contentPadding: EdgeInsets.zero,
-                  filled: false,
                 ),
               ),
-              const SizedBox(height: 24),
+              const Text(
+                'Choose slide style',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The deck content stays academic and source-grounded. Style only affects the preview/export direction.',
+                style: TextStyle(
+                  color: _NoteEditorScreenState.textGrey.withValues(
+                    alpha: 0.84,
+                  ),
+                  fontSize: 13,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _SheetActionTile(
+                icon: Icons.light_mode_outlined,
+                title: 'Clean light',
+                subtitle: 'White academic deck with restrained accents.',
+                iconColor: _NoteEditorScreenState.softGold,
+                onTap: () => onSelected('clean_light'),
+              ),
+              _SheetActionTile(
+                icon: Icons.dark_mode_outlined,
+                title: 'Dark minimalist',
+                subtitle: 'Dark revision deck for focused study preview.',
+                iconColor: _NoteEditorScreenState.accentMagenta,
+                onTap: () => onSelected('dark_minimalist'),
+              ),
+              _SheetActionTile(
+                icon: Icons.tune_outlined,
+                title: 'Neutral simple',
+                subtitle: 'Muted low-distraction deck for broad topics.',
+                iconColor: _NoteEditorScreenState.primaryPurple,
+                onTap: () => onSelected('neutral_simple'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StudioActionCard extends StatelessWidget {
+  const _StudioActionCard({
+    required this.icon,
+    required this.iconTint,
+    required this.title,
+    required this.subtitle,
+    required this.statusLabel,
+    this.primaryActionLabel,
+    this.onPrimaryAction,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
+    this.isBusy = false,
+  });
+
+  final IconData icon;
+  final Color iconTint;
+  final String title;
+  final String subtitle;
+  final String statusLabel;
+  final String? primaryActionLabel;
+  final VoidCallback? onPrimaryAction;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
+  final bool isBusy;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasActions =
+        primaryActionLabel != null || secondaryActionLabel != null;
+    final primaryForeground = iconTint == _NoteEditorScreenState.accentMagenta
+        ? Colors.white
+        : _NoteEditorScreenState.darkCanvas;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _NoteEditorScreenState.darkPanel,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: iconTint.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: iconTint.withValues(alpha: 0.16)),
+                ),
+                child: Icon(icon, color: iconTint, size: 24),
+              ),
+              const SizedBox(width: 12),
               Expanded(
-                child: TextField(
-                  controller: _contentController,
-                  maxLines: null,
-                  keyboardType: TextInputType.multiline,
-                  style: const TextStyle(
-                    color: textGrey,
-                    fontSize: 16,
-                    height: 1.6,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.82,
+                        ),
+                        fontSize: 13,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          NoteMetaChip(label: statusLabel),
+          if (hasActions) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                if (primaryActionLabel != null)
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: onPrimaryAction,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: iconTint,
+                        foregroundColor: primaryForeground,
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: isBusy
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: primaryForeground,
+                              ),
+                            )
+                          : Text(
+                              primaryActionLabel!,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    ),
                   ),
-                  decoration: const InputDecoration(
-                    hintText: 'Type your personal notes here...',
-                    hintStyle: TextStyle(color: Colors.white24, fontSize: 16),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    isCollapsed: true,
-                    contentPadding: EdgeInsets.zero,
-                    filled: false,
+                if (primaryActionLabel != null && secondaryActionLabel != null)
+                  const SizedBox(width: 10),
+                if (secondaryActionLabel != null)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: onSecondaryAction,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white12),
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Text(
+                        secondaryActionLabel!,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _OutputCard extends StatelessWidget {
+  const _OutputCard({
+    required this.title,
+    required this.subtitle,
+    required this.tag,
+    required this.icon,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String tag;
+  final IconData icon;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Ink(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _NoteEditorScreenState.darkPanel,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, color: accent, size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: _NoteEditorScreenState.textGrey.withValues(
+                          alpha: 0.78,
+                        ),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  NoteMetaChip(label: tag),
+                  const SizedBox(height: 10),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: _NoteEditorScreenState.textGrey,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetActionTile extends StatelessWidget {
+  const _SheetActionTile({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.onTap,
+    this.iconColor,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = iconColor ?? _NoteEditorScreenState.primaryPurple;
+
+    return Opacity(
+      opacity: onTap == null ? 0.45 : 1,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, color: tint, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle!,
+                          style: TextStyle(
+                            color: _NoteEditorScreenState.textGrey.withValues(
+                              alpha: 0.82,
+                            ),
+                            fontSize: 12.5,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: _NoteEditorScreenState.textGrey,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BusyOverlayState {
+  const _BusyOverlayState({
+    required this.title,
+    required this.message,
+    this.canCancel = false,
+    this.cancelLabel = 'Cancel',
+    this.onCancel,
+  });
+
+  final String title;
+  final String message;
+  final bool canCancel;
+  final String cancelLabel;
+  final VoidCallback? onCancel;
+}
+
+class _BusyOverlayCard extends StatelessWidget {
+  const _BusyOverlayCard({required this.state});
+
+  final _BusyOverlayState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final messageLines = state.message
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList(growable: false);
+    final primaryLine = messageLines.isEmpty ? '' : messageLines.first;
+    final secondaryLine = messageLines.length > 1 ? messageLines[1] : null;
+    final tertiaryLine = messageLines.length > 2
+        ? messageLines.skip(2).join(' ')
+        : null;
+
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: _NoteEditorScreenState.darkPanelRaised,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: Colors.white10),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 20,
+              offset: const Offset(0, 14),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: _NoteEditorScreenState.primaryPurple,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              state.title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (primaryLine.isNotEmpty)
+              Text(
+                primaryLine,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.9),
+                  fontSize: 13.5,
+                  height: 1.45,
+                ),
+              ),
+            if (secondaryLine != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                secondaryLine,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            if (tertiaryLine != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                tertiaryLine,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: _NoteEditorScreenState.textGrey.withValues(
+                    alpha: 0.78,
+                  ),
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+            ],
+            if (state.canCancel && state.onCancel != null) ...[
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: state.onCancel,
+                style: TextButton.styleFrom(
+                  foregroundColor: _NoteEditorScreenState.softGold,
+                  backgroundColor: Colors.white.withValues(alpha: 0.04),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: _NoteEditorScreenState.softGold.withValues(
+                        alpha: 0.16,
+                      ),
+                    ),
+                  ),
+                ),
+                child: Text(
+                  state.cancelLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  const _TabButton({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? accent.withValues(alpha: 0.16)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected
+                  ? accent.withValues(alpha: 0.24)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                color: isSelected ? accent : _NoteEditorScreenState.textGrey,
+                size: 18,
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isSelected
+                      ? Colors.white
+                      : _NoteEditorScreenState.textGrey,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

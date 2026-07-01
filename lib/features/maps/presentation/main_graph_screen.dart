@@ -11,6 +11,8 @@ class MainGraphScreen extends StatelessWidget {
     required this.syncPositions,
     required this.currentScale,
     required this.nodeRadius,
+    required this.selectedNoteId,
+    required this.onNodeFocus,
     required this.onNodeDrag,
     required this.onNoteTap,
   });
@@ -19,6 +21,8 @@ class MainGraphScreen extends StatelessWidget {
   final Map<String, Offset> Function(List<NoteModel>) syncPositions;
   final double currentScale;
   final double nodeRadius;
+  final String? selectedNoteId;
+  final void Function(String noteId) onNodeFocus;
   final void Function(String noteId, Offset delta) onNodeDrag;
   final Future<void> Function(NoteModel note) onNoteTap;
 
@@ -55,7 +59,12 @@ class MainGraphScreen extends StatelessWidget {
         }
 
         final positions = syncPositions(notes);
-        final showLabels = currentScale >= 0.85;
+        final viewport = MediaQuery.sizeOf(context);
+        final screenFactor = (viewport.width / 420).clamp(0.68, 1.0);
+        final labelOpacity = (((currentScale * screenFactor) - 0.42) / 0.58)
+            .clamp(0.0, 1.0)
+            .toDouble();
+        final showLabels = labelOpacity > 0.05;
         final sorted = [...notes]
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
@@ -66,11 +75,18 @@ class MainGraphScreen extends StatelessWidget {
                 painter: _MainGraphEdgesPainter(
                   noteIds: sorted.map((note) => note.id).toList(),
                   positions: positions,
+                  selectedNoteId: selectedNoteId,
                 ),
               ),
             ),
             ...sorted.map((note) {
               final pos = positions[note.id]!;
+              final isSelected = note.id == selectedNoteId;
+              final effectiveLabelOpacity = isSelected
+                  ? 1.0
+                  : currentScale >= 1.18 && labelOpacity < 0.78
+                  ? 0.78
+                  : labelOpacity;
               return Positioned(
                 left: pos.dx - nodeRadius,
                 top: pos.dy - nodeRadius,
@@ -79,7 +95,10 @@ class MainGraphScreen extends StatelessWidget {
                       ? 'Untitled Note'
                       : note.title,
                   radius: nodeRadius,
+                  isSelected: isSelected,
                   showLabel: showLabels,
+                  labelOpacity: effectiveLabelOpacity,
+                  onFocus: () => onNodeFocus(note.id),
                   onPanUpdate: (delta) => onNodeDrag(note.id, delta),
                   onTap: () => onNoteTap(note),
                 ),
@@ -96,14 +115,20 @@ class _MainGraphNode extends StatelessWidget {
   const _MainGraphNode({
     required this.title,
     required this.radius,
+    required this.isSelected,
     required this.showLabel,
+    required this.labelOpacity,
+    required this.onFocus,
     required this.onPanUpdate,
     required this.onTap,
   });
 
   final String title;
   final double radius;
+  final bool isSelected;
   final bool showLabel;
+  final double labelOpacity;
+  final VoidCallback onFocus;
   final ValueChanged<Offset> onPanUpdate;
   final VoidCallback onTap;
 
@@ -111,11 +136,13 @@ class _MainGraphNode extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => onFocus(),
+      onPanStart: (_) => onFocus(),
       onTap: onTap,
       onPanUpdate: (d) => onPanUpdate(d.delta),
       child: SizedBox(
-        width: showLabel ? 220 : radius * 2,
-        height: 36,
+        width: showLabel ? 174 : radius * 2,
+        height: 32,
         child: Row(
           children: [
             Container(
@@ -123,47 +150,69 @@ class _MainGraphNode extends StatelessWidget {
               height: radius * 2,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFFF2F0FF), Color(0xFFD7D0F7)],
+                  colors: isSelected
+                      ? const [Color(0xFFF7F9FC), Color(0xFFA4C7E9)]
+                      : const [Color(0xFFE0E4EA), Color(0xFF9AA4B2)],
                 ),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
+                border: Border.all(
+                  color: isSelected
+                      ? Colors.white.withValues(alpha: 0.88)
+                      : Colors.white.withValues(alpha: 0.38),
+                  width: isSelected ? 1.35 : 0.9,
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFFC8BCF6).withValues(alpha: 0.2),
-                    blurRadius: 16,
-                    spreadRadius: 1,
+                    color: (isSelected ? const Color(0xFFA4C7E9) : Colors.white)
+                        .withValues(alpha: isSelected ? 0.28 : 0.08),
+                    blurRadius: isSelected ? 22 : 10,
+                    spreadRadius: isSelected ? 2 : 0,
                   ),
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.22),
-                    blurRadius: 12,
-                    offset: const Offset(0, 6),
+                    blurRadius: isSelected ? 14 : 9,
+                    offset: const Offset(0, 5),
                   ),
                 ],
               ),
             ),
             if (showLabel) ...[
-              const SizedBox(width: 8),
+              const SizedBox(width: 7),
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white10),
-                  ),
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFE6E1FF),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: labelOpacity,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(
+                        alpha: isSelected ? 0.34 : 0.16,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFFA4C7E9).withValues(alpha: 0.36)
+                            : Colors.white.withValues(alpha: 0.08),
+                      ),
+                    ),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isSelected
+                            ? Colors.white
+                            : const Color(0xFFD6DCE5).withValues(alpha: 0.86),
+                        fontSize: isSelected ? 12 : 11.5,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
@@ -180,30 +229,45 @@ class _MainGraphEdgesPainter extends CustomPainter {
   const _MainGraphEdgesPainter({
     required this.noteIds,
     required this.positions,
+    required this.selectedNoteId,
   });
 
   final List<String> noteIds;
   final Map<String, Offset> positions;
+  final String? selectedNoteId;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (noteIds.length < 2) return;
 
-    final paint = Paint()
-      ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.22)
+    final neutralPaint = Paint()
+      ..color = const Color(0xFFBFC6D4).withValues(alpha: 0.13)
       ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    final selectedPaint = Paint()
+      ..color = const Color(0xFFA4C7E9).withValues(alpha: 0.34)
+      ..strokeWidth = 1.45
       ..style = PaintingStyle.stroke;
 
     for (var i = 1; i < noteIds.length; i++) {
-      final from = positions[noteIds[i - 1]];
-      final to = positions[noteIds[i]];
+      final fromId = noteIds[i - 1];
+      final toId = noteIds[i];
+      final from = positions[fromId];
+      final to = positions[toId];
       if (from == null || to == null) continue;
+      final paint =
+          selectedNoteId != null &&
+              (fromId == selectedNoteId || toId == selectedNoteId)
+          ? selectedPaint
+          : neutralPaint;
       canvas.drawLine(from, to, paint);
     }
   }
 
   @override
   bool shouldRepaint(covariant _MainGraphEdgesPainter oldDelegate) {
-    return oldDelegate.noteIds != noteIds || oldDelegate.positions != positions;
+    return oldDelegate.noteIds != noteIds ||
+        oldDelegate.positions != positions ||
+        oldDelegate.selectedNoteId != selectedNoteId;
   }
 }
