@@ -51,6 +51,49 @@ void main() {
       expect(row['text'], 'Cardinality');
       expect(row['is_correct'], isTrue);
     });
+
+    test('groupOptionsByQuestionId batches options without losing order', () {
+      final firstOption = QuizOptionModel(
+        id: 'option-1',
+        questionId: 'question-1',
+        position: 1,
+        optionKey: 'a',
+        text: 'Entities represent classes of objects.',
+        isCorrect: true,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      final secondOption = QuizOptionModel(
+        id: 'option-2',
+        questionId: 'question-1',
+        position: 2,
+        optionKey: 'b',
+        text: 'Entities are only table names.',
+        isCorrect: false,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      final thirdOption = QuizOptionModel(
+        id: 'option-3',
+        questionId: 'question-2',
+        position: 1,
+        optionKey: 'a',
+        text: 'Relationships link entities.',
+        isCorrect: true,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+
+      final grouped = QuizRepository.groupOptionsByQuestionId([
+        firstOption,
+        secondOption,
+        thirdOption,
+      ]);
+
+      expect(grouped.keys, containsAll(['question-1', 'question-2']));
+      expect(grouped['question-1'], [firstOption, secondOption]);
+      expect(grouped['question-2'], [thirdOption]);
+    });
   });
 
   group('QuizQuestionWithOptions', () {

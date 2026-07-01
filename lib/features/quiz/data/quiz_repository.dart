@@ -40,6 +40,17 @@ class QuizRepository {
     };
   }
 
+  @visibleForTesting
+  static Map<String, List<QuizOptionModel>> groupOptionsByQuestionId(
+    Iterable<QuizOptionModel> options,
+  ) {
+    final grouped = <String, List<QuizOptionModel>>{};
+    for (final option in options) {
+      grouped.putIfAbsent(option.questionId, () => []).add(option);
+    }
+    return grouped;
+  }
+
   Future<QuizModel> createGeneratedQuizFromNote({
     required String noteId,
     required GeneratedQuizInput quiz,
@@ -183,18 +194,41 @@ class QuizRepository {
         .toList();
   }
 
+  Future<List<QuizOptionModel>> fetchOptionsForQuestions(
+    List<String> questionIds,
+  ) async {
+    if (questionIds.isEmpty) {
+      return const [];
+    }
+
+    final rows = await supabaseClient
+        .from('quiz_question_options')
+        .select()
+        .inFilter('question_id', questionIds)
+        .order('question_id', ascending: true)
+        .order('position', ascending: true);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(QuizOptionModel.fromMap)
+        .toList();
+  }
+
   Future<List<QuizQuestionWithOptions>> fetchQuizQuestionsWithOptions(
     String quizId,
   ) async {
     final questions = await fetchQuestions(quizId);
-    final questionsWithOptions = <QuizQuestionWithOptions>[];
-    for (final question in questions) {
-      final options = await fetchOptionsForQuestion(question.id);
-      questionsWithOptions.add(
-        QuizQuestionWithOptions(question: question, options: options),
-      );
-    }
-    return questionsWithOptions;
+    final options = await fetchOptionsForQuestions(
+      questions.map((question) => question.id).toList(growable: false),
+    );
+    final optionsByQuestionId = groupOptionsByQuestionId(options);
+    return [
+      for (final question in questions)
+        QuizQuestionWithOptions(
+          question: question,
+          options: optionsByQuestionId[question.id] ?? const [],
+        ),
+    ];
   }
 
   Future<void> _deleteQuizzes(List<String> quizIds) async {
