@@ -202,7 +202,10 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight - 40,
+                        minHeight: (constraints.maxHeight - 40).clamp(
+                          0.0,
+                          double.infinity,
+                        ),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,

@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-06-30
+Last updated: 2026-07-02
 
 ## Purpose
 
@@ -15,7 +15,7 @@ Core loop:
 ## Current Project State
 
 - Feature-first Flutter structure is active: `lib/app`, `lib/core`, `lib/features`, `lib/shared`.
-- Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`, `quiz`, `slides`.
+- Core features in use: `auth`, `notes`, `maps`, `ai`, `profile`, `quiz`, `slides`, `speech_capture`.
 - Supabase is the source of truth for auth and persistence.
 - Supabase `profiles` is the app-owned source of truth for editable profile data.
 - Auth provider metadata is used only to seed/backfill missing profile values.
@@ -30,7 +30,7 @@ Core loop:
   - `NoteDetailGraphScreen`: generated map graph from `maps` + `map_nodes` + `map_edges`
 - `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
 - `note_editor_screen.dart` is now evolving into a note-centered workspace with three local modes:
-  - `Sources`: source summary, PDF linking/import, and in-app source reading
+  - `Sources`: source summary, PDF linking/import, in-app source reading, and short live speech capture
   - `Notes`: source-note writing, read mode, edit mode, and note utility actions
   - `Studio`: source-scoped generated outputs and actions
 - The note workspace now includes functional local note actions for rename, duplicate, translate, export as PDF, and delete.
@@ -97,6 +97,14 @@ Core loop:
 - Revision slide decks are implemented as an MVP:
   - `POST /generate-slides-from-note` returns structured deck/slides data with evidence snippets and Canva layout hints
   - Flutter persists slide decks/slides, supports reopen, soft-delete/restore, regenerate, Canva handoff, and editable `.pptx` export
+- Live speech capture is implemented as an Android-first MVP:
+  - Flutter uses device-native speech recognition from `Sources`
+  - capture opens in a dedicated full-screen recorder with a responsive waveform and transcript preview
+  - transcript drafts remain local editor state until the user appends or replaces note content
+  - applied transcript text follows the existing save and unsaved-exit protection paths
+  - local transcript formatting improves spacing, capitalization, ending punctuation, and spoken punctuation cues
+  - no backend STT provider, billing/card-required service, or Supabase schema change is involved
+  - demo wording: Nexus supports short live speech capture into notes using device speech recognition. Audio file transcription and longer lecture transcription are planned future work.
 
 ## Data Flow (Current)
 
@@ -127,6 +135,16 @@ Core loop:
 4. Flutter persists the generated output into Supabase-owned user data tables.
 5. Users reopen outputs from the note `Studio` tab and review evidence/export options in-app.
 
+### Live Speech Capture
+
+1. The user opens live speech capture from the note `Sources` tab.
+2. Flutter requests microphone permission through the device-native speech recognition package.
+3. The recorder screen captures a short English transcript and visualizes live sound level locally.
+4. The returned transcript is held as temporary editor state.
+5. The user chooses `Append to Notes`, `Replace Notes`, or `Discard`.
+6. Only applied transcript text becomes note content; persistence still requires the existing note save flow.
+7. Once saved, the transcript-backed note content can be reused by Maps, Quiz, and Slides.
+
 ## Hardening Baseline (Completed)
 
 1. Duplicate-submit guard in note editor generation action.
@@ -146,6 +164,7 @@ Core loop:
 15. Provider-backed generated-map output is quality-gated for useful evidence and meaningful edge labels; rejected provider output falls back deterministically without changing the response contract.
 16. Generated-map evidence inspection is now demo-ready through a compact preview plus full Evidence Inspector rather than a single large sheet.
 17. Quiz generation quality has been tightened without changing the response contract: prompts require source-grounded exam-style questions, fallback avoids all-A/raw-sentence output, and every accepted question keeps a source snippet.
+18. Live speech capture is Flutter-owned, local to the note workspace, and intentionally does not add backend transcription or provider-specific secrets.
 
 ## Architecture Rules
 
@@ -164,6 +183,7 @@ Core loop:
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
 - Backend role: validation + generation only; Flutter persists generated output rows.
+- Live speech capture is not a backend endpoint; it is device-native Flutter functionality.
 - Failure recovery remains Flutter-owned: the backend returns status/error information, while Flutter translates that into user-facing recovery guidance and retry actions.
 
 ## Build Progress
@@ -196,15 +216,16 @@ Core loop:
 - Step 26 Revision slide deck backend generation: completed.
 - Step 27 Revision slide deck Flutter persistence/view/export MVP: completed.
 - Step 28 Quiz generation quality and docs sync: completed.
+- Step 29 Android-first live speech capture into notes: completed.
 
 ## Next Direction
 
-1. Validate and push the current Quiz quality/docs checkpoint:
+1. Validate and push the current live speech capture checkpoint:
    - keep generated platform registrant churn out of commits
-   - run `git diff --check`, backend tests, `flutter analyze`, and `flutter test`
-   - push `codex/sources-uiux-stabilization` after the checkpoint is clean
-2. Merge the stable branch back to `main` only after validation passes.
-3. Start transcription capture from the updated baseline on a fresh branch.
+   - run `git diff --check`, `flutter analyze`, and focused Flutter tests
+   - push `codex/live-speech-capture` after the checkpoint is clean
+2. Merge the validated live speech capture branch back to `master`.
+3. Continue demo hardening from the updated `master` baseline.
 
 ## Planned But Not Started Yet
 
@@ -214,7 +235,8 @@ These are intentionally not part of the immediate roadmap. Keep them visible so 
 - AI verdict comparison against uploaded/provided conclusions.
 - Guided AI tour with text narration and node highlighting.
 - Broader document ingestion beyond the current local PDF import/source reader.
-- Lecture transcript output choices.
+- Audio file transcription.
+- Longer lecture transcription.
 - Google Drive folder ingestion and master map.
 - Direct edge tap hit-testing.
 - Conversational follow-up over map evidence.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
@@ -19,6 +20,7 @@ import 'package:nexus/features/notes/data/note_pdf_local_cache_paths.dart';
 import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
 import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
+import 'package:nexus/features/notes/data/source_text_draft_merge.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
 import 'package:nexus/features/notes/presentation/widgets/source_reader_screen.dart';
@@ -28,6 +30,9 @@ import 'package:nexus/features/quiz/presentation/quiz_screen.dart';
 import 'package:nexus/features/slides/data/slide_deck_model.dart';
 import 'package:nexus/features/slides/data/slide_deck_repository.dart';
 import 'package:nexus/features/slides/presentation/slide_deck_screen.dart';
+import 'package:nexus/features/speech_capture/data/speech_capture_service.dart';
+import 'package:nexus/features/speech_capture/data/speech_transcript_formatter.dart';
+import 'package:nexus/features/speech_capture/presentation/speech_capture_screen.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
 
@@ -130,6 +135,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   static const Color softGold = NexusColors.sourceAmber;
   static const Color accentMagenta = NexusColors.studioMagenta;
   static const Color noteLavender = NexusColors.noteLavender;
+  static const Color speechCyan = Color(0xFF30D6E8);
   static const Color danger = NexusColors.danger;
 
   final _notesRepository = const NotesRepository();
@@ -167,6 +173,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   int _selectedImportedPdfPageIndex = 0;
   int _pdfImportOperationToken = 0;
   int _sourceReaderLoadToken = 0;
+  SpeechCaptureState _speechCaptureState = const SpeechCaptureState.idle();
+  Duration _speechCaptureElapsed = Duration.zero;
   bool _isSaving = false;
   bool _isGeneratingMap = false;
   bool _isGeneratingQuiz = false;
@@ -498,6 +506,107 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _startSpeechCapture() async {
+    if (_isAnyBlockingAction) {
+      _showMessage('Wait for the current action to finish first.');
+      return;
+    }
+
+    _dismissKeyboard();
+    final result = await Navigator.push<SpeechCaptureScreenResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SpeechCaptureScreen(
+          initialTranscript: _speechCaptureState.transcript,
+        ),
+      ),
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+
+    setState(() {
+      _speechCaptureElapsed = result.elapsed;
+      _speechCaptureState = SpeechCaptureState(
+        status: SpeechCaptureStatus.idle,
+        transcript: result.transcript,
+        isFinal: true,
+      );
+    });
+  }
+
+  void _clearSpeechCaptureDraft() {
+    setState(() {
+      _speechCaptureElapsed = Duration.zero;
+      _speechCaptureState = const SpeechCaptureState.idle();
+    });
+  }
+
+  bool _syncSourceTextIntoNoteDraft({
+    required String text,
+    required bool replace,
+    required String emptyMessage,
+  }) {
+    final trimmedText = text.trim();
+    if (trimmedText.isEmpty) {
+      _showMessage(emptyMessage);
+      return false;
+    }
+
+    final nextContent = SourceTextDraftMerge.compose(
+      currentContent: _contentController.text,
+      sourceText: trimmedText,
+      replace: replace,
+    );
+
+    setState(() {
+      _contentController.text = nextContent;
+      _contentController.selection = TextSelection.collapsed(
+        offset: _contentController.text.length,
+      );
+      _currentTab = _NoteWorkspaceTab.notes;
+      _isReadMode = false;
+    });
+
+    return true;
+  }
+
+  void _syncSpeechCaptureDraftIntoNote({required bool replace}) {
+    final synced = _syncSourceTextIntoNoteDraft(
+      text: SpeechTranscriptFormatter.format(_speechCaptureState.transcript),
+      replace: replace,
+      emptyMessage: 'Capture a transcript before moving it into Notes.',
+    );
+    if (!synced) {
+      return;
+    }
+
+    setState(() {
+      _speechCaptureElapsed = Duration.zero;
+      _speechCaptureState = const SpeechCaptureState.idle();
+    });
+
+    _showMessage(
+      replace
+          ? 'Speech transcript replaced the note draft.'
+          : 'Speech transcript appended to the note draft.',
+    );
+  }
+
+  void _appendSpeechCaptureDraft() {
+    _syncSpeechCaptureDraftIntoNote(replace: false);
+  }
+
+  void _replaceSpeechCaptureDraft() {
+    _syncSpeechCaptureDraftIntoNote(replace: true);
+  }
+
+  String _formatSpeechCaptureElapsed(Duration duration) {
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
   bool _samePdfDraft(_DraftPdfSource? left, _DraftPdfSource? right) {
     if (identical(left, right)) {
       return true;
@@ -584,31 +693,19 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     required String successMessage,
     bool showFeedback = true,
   }) {
-    final trimmedText = text.trim();
-    if (trimmedText.isEmpty) {
-      _showMessage('This source section does not contain readable text yet.');
+    final synced = _syncSourceTextIntoNoteDraft(
+      text: text,
+      replace: replace,
+      emptyMessage: 'This source section does not contain readable text yet.',
+    );
+    if (!synced) {
       return;
     }
 
-    final nextContent = replace
-        ? trimmedText
-        : [
-            _contentController.text.trim(),
-            trimmedText,
-          ].where((segment) => segment.isNotEmpty).join('\n\n');
     final activeImportedPdf = _activeImportedPdf;
     final shouldAdoptTitle =
         activeImportedPdf != null &&
         _shouldAutoAdoptPdfTitle(activeImportedPdf.fileName);
-
-    setState(() {
-      _contentController.text = nextContent;
-      _contentController.selection = TextSelection.collapsed(
-        offset: _contentController.text.length,
-      );
-      _currentTab = _NoteWorkspaceTab.notes;
-      _isReadMode = false;
-    });
 
     if (shouldAdoptTitle) {
       _applySystemTitle(_titleFromPdfName(activeImportedPdf.fileName));
@@ -2455,11 +2552,17 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final pendingBackgroundImport = _pendingBackgroundImportedPdf;
     final hasPendingBackgroundImport = pendingBackgroundImport != null;
     final hasNoteText = _wordCount > 0;
+    final hasSpeechCaptureDraft = _speechCaptureState.hasTranscript;
     final sourceAccent = _hasImportedPdfSource || hasPendingBackgroundImport
         ? softGold
-        : noteLavender;
+        : (hasSpeechCaptureDraft || _speechCaptureState.isListening
+              ? speechCyan
+              : noteLavender);
     final sourceReady =
-        hasPendingBackgroundImport || _hasImportedPdfSource || hasNoteText;
+        hasPendingBackgroundImport ||
+        _hasImportedPdfSource ||
+        hasNoteText ||
+        hasSpeechCaptureDraft;
     final notesReady = hasNoteText;
     final studioReady = _hasSavedWorkspace && hasNoteText;
     final activeWorkflowStep = studioReady
@@ -2570,6 +2673,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             tertiaryLabel: tertiarySourceActionLabel,
             tertiaryIcon: Icons.upload_file_outlined,
             onTertiary: tertiarySourceAction,
+          ),
+          const SizedBox(height: 16),
+          _SpeechCapturePanel(
+            state: _speechCaptureState,
+            elapsedLabel: _formatSpeechCaptureElapsed(_speechCaptureElapsed),
+            hasExistingNoteText: hasNoteText,
+            onStart: _startSpeechCapture,
+            onAppend: _appendSpeechCaptureDraft,
+            onReplace: _replaceSpeechCaptureDraft,
+            onClearDraft: _clearSpeechCaptureDraft,
           ),
           const SizedBox(height: 16),
           _SourcePreviewPanel(
@@ -3896,6 +4009,54 @@ class _ImportedPdfChoiceTile extends StatelessWidget {
   }
 }
 
+class _SpeechTranscriptActionGrid extends StatelessWidget {
+  const _SpeechTranscriptActionGrid({
+    required this.hasExistingNoteText,
+    required this.onAppend,
+    required this.onReplace,
+    required this.onDiscard,
+  });
+
+  final bool hasExistingNoteText;
+  final VoidCallback onAppend;
+  final VoidCallback onReplace;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _ImportedPdfChoiceTile(
+          icon: Icons.playlist_add_rounded,
+          title: 'Append to Notes',
+          subtitle: 'Add this transcript below the current note draft.',
+          accent: _NoteEditorScreenState.noteLavender,
+          isRecommended: true,
+          onTap: onAppend,
+        ),
+        const SizedBox(height: 10),
+        _ImportedPdfChoiceTile(
+          icon: Icons.swap_horiz_rounded,
+          title: hasExistingNoteText ? 'Replace current Notes' : 'Use as Notes',
+          subtitle: hasExistingNoteText
+              ? 'Replace the current note draft with this transcript.'
+              : 'Move this transcript into the empty note draft.',
+          accent: _NoteEditorScreenState.accentMagenta,
+          onTap: onReplace,
+        ),
+        const SizedBox(height: 10),
+        _ImportedPdfChoiceTile(
+          icon: Icons.delete_outline_rounded,
+          title: 'Discard transcript',
+          subtitle: 'Remove this temporary speech draft from Sources.',
+          accent: _NoteEditorScreenState.danger,
+          onTap: onDiscard,
+        ),
+      ],
+    );
+  }
+}
+
 class _SourceStatusPanel extends StatelessWidget {
   const _SourceStatusPanel({
     required this.icon,
@@ -4189,6 +4350,450 @@ class _SourceFilePanel extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _SpeechCapturePanel extends StatelessWidget {
+  const _SpeechCapturePanel({
+    required this.state,
+    required this.elapsedLabel,
+    required this.hasExistingNoteText,
+    required this.onStart,
+    required this.onAppend,
+    required this.onReplace,
+    required this.onClearDraft,
+  });
+
+  final SpeechCaptureState state;
+  final String elapsedLabel;
+  final bool hasExistingNoteText;
+  final Future<void> Function() onStart;
+  final VoidCallback onAppend;
+  final VoidCallback onReplace;
+  final VoidCallback onClearDraft;
+
+  @override
+  Widget build(BuildContext context) {
+    final isListening = state.status == SpeechCaptureStatus.listening;
+    final isPreparing = state.status == SpeechCaptureStatus.initializing;
+    final isStopping = state.status == SpeechCaptureStatus.stopping;
+    final hasDraft = state.hasTranscript;
+    final hasError =
+        state.status == SpeechCaptureStatus.error ||
+        state.status == SpeechCaptureStatus.unavailable;
+    final isBusy = isPreparing || isStopping;
+    final accent = hasError
+        ? _NoteEditorScreenState.danger
+        : _NoteEditorScreenState.speechCyan;
+    final statusLabel = isListening
+        ? 'Listening'
+        : isPreparing
+        ? 'Preparing'
+        : isStopping
+        ? 'Stopping'
+        : hasDraft
+        ? 'Draft ready'
+        : hasError
+        ? 'Unavailable'
+        : 'Ready';
+    final helperText = hasError
+        ? state.errorMessage ?? 'Speech recognition could not start.'
+        : isListening
+        ? 'Speak a short study note. The waveform reacts to your voice.'
+        : hasDraft
+        ? 'Temporary transcript draft is ready. Open the recorder to review or replace it.'
+        : 'Open a focused recorder with a full transcript area and live waveform.';
+    final primaryLabel = isPreparing
+        ? 'Preparing...'
+        : isStopping
+        ? 'Stopping...'
+        : 'Open recorder';
+    final primaryIcon = hasDraft
+        ? Icons.mic_external_on_rounded
+        : Icons.mic_rounded;
+    final primaryAction = isBusy ? null : () => unawaited(onStart());
+    final transcript = state.transcript.trim();
+
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: 'Live speech capture. $statusLabel.',
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(
+            accent.withValues(alpha: isListening ? 0.075 : 0.045),
+            _NoteEditorScreenState.darkPanelRaised,
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: accent.withValues(alpha: 0.2)),
+          boxShadow: [
+            if (isListening)
+              BoxShadow(
+                color: accent.withValues(alpha: 0.12),
+                blurRadius: 22,
+                offset: const Offset(0, 10),
+              ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: accent.withValues(alpha: 0.2)),
+                  ),
+                  child: Icon(
+                    Icons.graphic_eq_rounded,
+                    color: accent,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Live speech capture',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _SourceStateBadge(label: statusLabel, accent: accent),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        helperText,
+                        style: TextStyle(
+                          color: _NoteEditorScreenState.textGrey.withValues(
+                            alpha: 0.84,
+                          ),
+                          fontSize: 12.5,
+                          height: 1.38,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              height: 74,
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white10),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      elapsedLabel,
+                      style: TextStyle(
+                        color: isListening
+                            ? Colors.white
+                            : _NoteEditorScreenState.textGrey,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _SpeechWaveform(
+                      soundLevel: state.soundLevel,
+                      isListening: isListening,
+                      hasTranscript: hasDraft,
+                      accent: accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (transcript.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Transcript draft',
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      transcript,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (hasDraft) ...[
+              const SizedBox(height: 14),
+              _SpeechTranscriptActionGrid(
+                hasExistingNoteText: hasExistingNoteText,
+                onAppend: onAppend,
+                onReplace: onReplace,
+                onDiscard: onClearDraft,
+              ),
+            ],
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: primaryAction,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: Colors.white.withValues(
+                      alpha: 0.08,
+                    ),
+                    disabledForegroundColor: _NoteEditorScreenState.textGrey,
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  icon: isBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Icon(primaryIcon, size: 18),
+                  label: Text(
+                    primaryLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SpeechWaveform extends StatefulWidget {
+  const _SpeechWaveform({
+    required this.soundLevel,
+    required this.isListening,
+    required this.hasTranscript,
+    required this.accent,
+  });
+
+  final double soundLevel;
+  final bool isListening;
+  final bool hasTranscript;
+  final Color accent;
+
+  @override
+  State<_SpeechWaveform> createState() => _SpeechWaveformState();
+}
+
+class _SpeechWaveformState extends State<_SpeechWaveform>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpeechWaveform oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncAnimation();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _syncAnimation() {
+    final disableAnimations =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (widget.isListening && !disableAnimations) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: widget.isListening
+          ? 'Voice waveform reacting to microphone input.'
+          : 'Voice waveform idle.',
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return CustomPaint(
+            painter: _SpeechWaveformPainter(
+              soundLevel: widget.soundLevel,
+              isListening: widget.isListening,
+              hasTranscript: widget.hasTranscript,
+              accent: widget.accent,
+              phase: _controller.value,
+            ),
+            child: const SizedBox.expand(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SpeechWaveformPainter extends CustomPainter {
+  const _SpeechWaveformPainter({
+    required this.soundLevel,
+    required this.isListening,
+    required this.hasTranscript,
+    required this.accent,
+    required this.phase,
+  });
+
+  final double soundLevel;
+  final bool isListening;
+  final bool hasTranscript;
+  final Color accent;
+  final double phase;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const barCount = 38;
+    final centerY = size.height / 2;
+    final widthStep = size.width / barCount;
+    final normalizedLevel = ((soundLevel + 2) / 12).clamp(0.0, 1.0).toDouble();
+    final intensity = isListening
+        ? math.max(0.18, normalizedLevel)
+        : hasTranscript
+        ? 0.3
+        : 0.08;
+    final paint = Paint()
+      ..strokeWidth = 2.8
+      ..strokeCap = StrokeCap.round;
+    final baselinePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.08)
+      ..strokeWidth = 1
+      ..strokeCap = StrokeCap.round;
+
+    for (var index = 0; index < barCount; index++) {
+      final x = widthStep * index + widthStep / 2;
+      if (index.isEven) {
+        canvas.drawLine(
+          Offset(x, centerY),
+          Offset(x + widthStep * 0.18, centerY),
+          baselinePaint,
+        );
+      }
+
+      final distanceFromCenter =
+          (index - (barCount - 1) / 2).abs() / ((barCount - 1) / 2);
+      final envelope = 1 - distanceFromCenter * 0.55;
+      final pulse = math.sin(index * 0.72 + phase * math.pi * 2);
+      final secondaryPulse = math.cos(index * 0.37 + phase * math.pi * 3);
+      final motion = isListening
+          ? 0.62 + pulse.abs() * 0.28 + secondaryPulse.abs() * 0.1
+          : 0.72;
+      final height = 6 + (size.height - 12) * envelope * intensity * motion;
+      final opacity = isListening
+          ? 0.48 + envelope * 0.42
+          : hasTranscript
+          ? 0.34 + envelope * 0.28
+          : 0.22;
+
+      paint.color = Color.lerp(
+        Colors.white,
+        accent,
+        isListening ? 0.36 + envelope * 0.38 : 0.16,
+      )!.withValues(alpha: opacity);
+      canvas.drawLine(
+        Offset(x, centerY - height / 2),
+        Offset(x, centerY + height / 2),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpeechWaveformPainter oldDelegate) {
+    return soundLevel != oldDelegate.soundLevel ||
+        isListening != oldDelegate.isListening ||
+        hasTranscript != oldDelegate.hasTranscript ||
+        accent != oldDelegate.accent ||
+        phase != oldDelegate.phase;
   }
 }
 

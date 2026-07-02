@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-06-30
+Last updated: 2026-07-02
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -138,6 +138,13 @@ Purpose: execute the agreed priority order without scope drift.
   - backend endpoint generates structured revision decks with evidence and Canva layout hints
   - Flutter persists/reopens slide decks and slides
   - viewer supports evidence toggle, slide delete/restore, regenerate, Canva handoff, and editable `.pptx` export
+- Completed Android-first live speech capture MVP:
+  - `Sources` opens a dedicated recorder screen using device-native speech recognition
+  - captured transcript remains temporary until the user chooses `Append to Notes` or `Replace Notes`
+  - applied transcript content uses the existing note save and unsaved-exit protection paths
+  - transcript readability is improved locally with spacing, capitalization, ending punctuation, and spoken punctuation cues
+  - no backend STT provider, paid transcription service, or Supabase schema change was added
+  - demo wording: Nexus supports short live speech capture into notes using device speech recognition. Audio file transcription and longer lecture transcription are planned future work.
 - Latest focused verification stayed clean:
   - `flutter analyze lib/features/notes lib/features/maps`
   - `flutter test`
@@ -241,6 +248,7 @@ If `C:\flutter` permission remains problematic, move SDK to a user-writable path
 
 - [x] Option A: `PDF import -> note -> map` local note-preparation flow.
 - [x] Option B: `note/PDF source -> quiz generation` MVP.
+- [x] Option C: Android-first short live speech capture into notes.
 - [x] Add minimal tests for chosen slice.
 - [x] Improve Quiz quality before transcription capture.
 
@@ -307,9 +315,15 @@ Use this roadmap before starting another feature. It is ranked by priority and r
 4. [ ] Merge stable branch back to `main`.
    - Risk-reward: high integration value, medium conflict risk.
    - Goal: make the completed demo baseline official before the next feature branch.
-5. [ ] Start transcription capture on a fresh branch.
+5. [x] Start transcription capture on a fresh branch.
    - Risk-reward: high feature value, higher scope risk.
    - Goal: begin from the updated baseline rather than stacking another large feature on a long-lived branch.
+   - Delivered scope:
+     - Android-first short live capture from `Sources`
+     - device-native speech recognition only
+     - temporary transcript draft with append/replace/discard choices
+     - no backend STT provider and no billing/card-required service
+     - audio file transcription and longer lecture transcription remain future work
 
 ## Planned But Not Started Yet (Do Not Add To Roadmap Until Approved)
 
@@ -327,7 +341,8 @@ Keep this list visible so planned ideas are not forgotten, but do not treat thes
   - full sharing/collaboration workflow
 - Input and ingestion:
   - broader document ingestion beyond current local PDF import/source reader
-  - lecture transcript output choices
+  - audio file transcription
+  - longer lecture transcription
   - Google Drive folder ingestion and master map
 - Map interaction:
   - direct edge tap hit-testing
