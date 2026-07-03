@@ -30,6 +30,60 @@ begin
 end;
 $$;
 
+create or replace function private.regex_escape(value text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  result text := '';
+  current_char text;
+  index integer;
+begin
+  if value is null then
+    return null;
+  end if;
+
+  for index in 1..char_length(value) loop
+    current_char := substr(value, index, 1);
+    if current_char in ('\', '.', '^', '$', '|', '?', '*', '+', '(', ')', '{', '}', '[', ']') then
+      result := result || '\' || current_char;
+    else
+      result := result || current_char;
+    end if;
+  end loop;
+
+  return result;
+end;
+$$;
+
+create or replace function private.normalize_tag_name(value text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  trimmed text;
+begin
+  trimmed := btrim(coalesce(value, ''));
+
+  if trimmed = ''
+    or trimmed like '%/%'
+    or strpos(trimmed, chr(92)) > 0
+    or trimmed like '%[%'
+    or trimmed like '%]%'
+    or trimmed like '%' || chr(10) || '%'
+    or trimmed like '%' || chr(13) || '%'
+  then
+    return null;
+  end if;
+
+  return lower(trimmed);
+end;
+$$;
+
 -- App profile rows. Supabase Auth remains the source of truth for identity.
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -548,6 +602,136 @@ using (
       and tags.owner_id = (select auth.uid())
   )
 );
+
+-- Tag mutation RPCs.
+create or replace function public.rename_note_tag(
+  p_tag_id uuid,
+  p_new_name text
+)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  current_user_id uuid := (select auth.uid());
+  old_name text;
+  old_normalized_name text;
+  new_display_name text := btrim(coalesce(p_new_name, ''));
+  new_normalized_name text := private.normalize_tag_name(p_new_name);
+  tag_pattern text;
+begin
+  if current_user_id is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if new_normalized_name is null then
+    raise exception 'Invalid tag name';
+  end if;
+
+  select name, normalized_name
+  into old_name, old_normalized_name
+  from public.tags
+  where id = p_tag_id
+    and owner_id = current_user_id;
+
+  if old_name is null then
+    raise exception 'Tag not found';
+  end if;
+
+  if new_normalized_name <> old_normalized_name and exists (
+    select 1
+    from public.tags
+    where owner_id = current_user_id
+      and normalized_name = new_normalized_name
+      and id <> p_tag_id
+  ) then
+    raise exception 'Tag already exists';
+  end if;
+
+  tag_pattern := '\[\[\s*' || private.regex_escape(old_name) || '\s*\]\]';
+
+  update public.notes
+  set
+    content = regexp_replace(content, tag_pattern, '[[' || new_display_name || ']]', 'gi'),
+    updated_at = timezone('utc'::text, now())
+  where owner_id = current_user_id
+    and id in (
+      select note_id
+      from public.note_tags
+      where tag_id = p_tag_id
+    );
+
+  update public.tags
+  set
+    name = new_display_name,
+    normalized_name = new_normalized_name
+  where id = p_tag_id
+    and owner_id = current_user_id;
+end;
+$$;
+
+create or replace function public.delete_note_tag(
+  p_tag_id uuid,
+  p_confirmation_name text
+)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  current_user_id uuid := (select auth.uid());
+  current_name text;
+  tag_pattern text;
+begin
+  if current_user_id is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select name
+  into current_name
+  from public.tags
+  where id = p_tag_id
+    and owner_id = current_user_id;
+
+  if current_name is null then
+    raise exception 'Tag not found';
+  end if;
+
+  if p_confirmation_name is distinct from current_name then
+    raise exception 'Tag confirmation did not match';
+  end if;
+
+  tag_pattern := '\[\[\s*' || private.regex_escape(current_name) || '\s*\]\]';
+
+  update public.notes
+  set
+    content = regexp_replace(content, tag_pattern, '', 'gi'),
+    updated_at = timezone('utc'::text, now())
+  where owner_id = current_user_id
+    and id in (
+      select note_id
+      from public.note_tags
+      where tag_id = p_tag_id
+    );
+
+  delete from public.note_tags
+  where tag_id = p_tag_id;
+
+  delete from public.tags
+  where id = p_tag_id
+    and owner_id = current_user_id;
+end;
+$$;
+
+revoke execute on function public.rename_note_tag(uuid, text) from public;
+revoke execute on function public.rename_note_tag(uuid, text) from anon;
+grant execute on function public.rename_note_tag(uuid, text) to authenticated;
+
+revoke execute on function public.delete_note_tag(uuid, text) from public;
+revoke execute on function public.delete_note_tag(uuid, text) from anon;
+grant execute on function public.delete_note_tag(uuid, text) to authenticated;
 
 -- Maps policies.
 drop policy if exists "maps_select_own" on public.maps;

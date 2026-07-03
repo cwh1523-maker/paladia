@@ -156,6 +156,7 @@ Purpose: execute the agreed priority order without scope drift.
   - home graph tag links now render as tag hub nodes with note branches instead of direct note-to-note cliques
   - home graph node positions and viewport transform now persist locally across app restarts
   - top-right home action now opens a full-screen Tags browser with `::tag` and `::note` search result types
+  - tag management now supports RPC-backed rename/delete flows that update related note content and enforce exact-name delete confirmation
 - Latest focused verification stayed clean:
   - `flutter test test/features/notes/presentation/note_tag_editing_test.dart`
   - `flutter test test/features/maps/presentation/main_graph_screen_test.dart`

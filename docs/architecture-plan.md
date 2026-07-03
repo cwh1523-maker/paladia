@@ -113,7 +113,7 @@ Core loop:
 - Flutter uses Supabase client directly for auth/session and CRUD on notes/maps graph data.
 - Note content `[[tag]]` relationships persist through `tags` and `note_tags`; the home graph reads those relationships to render tag hub nodes with note branches, can dim unrelated notes through multi-select active tag filters, note read mode shows valid tags without brackets using a distinct text color, and edit mode can suggest existing tags without suggesting note titles while showing a no-match state for new tag text.
 - Home graph node positions and viewport transform are persisted locally through `MainGraphLayoutStore`; this is device-local convenience state, not shared Supabase data.
-- `TagManagementScreen` is the full-screen tag browsing surface opened from the home graph top-right action; it supports tag rows with note counts, tag-to-note drilldown, note opening, and `::tag` / `::note` search result types. Rename/delete actions are intentionally deferred to the later mutation slice.
+- `TagManagementScreen` is the full-screen tag browsing surface opened from the home graph top-right action; it supports tag rows with note counts, tag-to-note drilldown, note opening, `::tag` / `::note` search result types, and RPC-backed tag rename/delete actions.
 
 ### AI Map Generation
 
@@ -228,6 +228,7 @@ Core loop:
   - Slice 5 active tag graph filtering: completed with multi-select interaction and scroll-safe sheet, pending physical device review.
   - Slice 6 tag hub home graph model and local layout persistence: completed in code, pending physical device review.
   - Slice 7 tag management browse/search screen: completed in code, pending physical device review.
+  - Slice 8 tag rename/delete with Supabase RPCs: completed in code, pending physical device review.
 
 ## Next Direction
 

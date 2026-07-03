@@ -71,6 +71,7 @@ Follow-up schema note:
 
 - `map_edges.metadata jsonb not null default '{}'::jsonb` was added later for generated edge evidence and verified in the live Supabase project on 2026-06-12.
 - `tags` and `note_tags` were added later for note-content `[[tag]]` relationships and verified in the live Supabase project on 2026-07-03.
+- Tag rename/delete RPCs (`public.rename_note_tag`, `public.delete_note_tag`) were added later for atomic tag mutations and verified in the live Supabase project on 2026-07-04.
 
 After applying, verify:
 
@@ -88,6 +89,8 @@ After applying, verify:
   - `anon` has no tag or join-table access. Verified 2026-07-03.
   - Ownership policies exist for tag and join-table select/insert/delete paths. Verified 2026-07-03.
   - `tags_owner_normalized_name_unique` is present for case-insensitive tag identity. Verified 2026-07-03.
+  - Tag mutation RPCs are `security invoker`; `authenticated` can execute them and `anon` cannot. Verified 2026-07-04.
+  - Tag mutation helpers reject empty, malformed, and nested-path tags, and content replacement smoke checks pass. Verified 2026-07-04.
 
 ## Do Not Do Yet
 

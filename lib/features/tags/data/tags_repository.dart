@@ -32,6 +32,34 @@ class TagsRepository {
     await supabaseClient.from('note_tags').delete().eq('note_id', noteId);
   }
 
+  Future<void> renameTag({
+    required String tagId,
+    required String newName,
+  }) async {
+    final normalizedName = TagParser.normalize(newName);
+    if (normalizedName == null) {
+      throw ArgumentError.value(newName, 'newName', 'Invalid tag name');
+    }
+
+    await supabaseClient.rpc<void>(
+      'rename_note_tag',
+      params: {'p_tag_id': tagId, 'p_new_name': newName.trim()},
+    );
+  }
+
+  Future<void> deleteTag({
+    required String tagId,
+    required String confirmationName,
+  }) async {
+    await supabaseClient.rpc<void>(
+      'delete_note_tag',
+      params: {
+        'p_tag_id': tagId,
+        'p_confirmation_name': confirmationName,
+      },
+    );
+  }
+
   Future<List<TagModel>> fetchTagsForNote(String noteId) async {
     final linkRows = await supabaseClient
         .from('note_tags')

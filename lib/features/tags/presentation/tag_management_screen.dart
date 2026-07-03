@@ -4,6 +4,7 @@ import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/features/tags/data/tag_model.dart';
+import 'package:nexus/features/tags/data/tag_parser.dart';
 import 'package:nexus/features/tags/data/tags_repository.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
@@ -91,6 +92,186 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
     );
     if (!mounted) return;
     _reload();
+  }
+
+  Future<void> _renameTag(TagModel tag) async {
+    final nextName = await _showRenameTagDialog(tag);
+    if (nextName == null) return;
+
+    try {
+      await _tagsRepository.renameTag(tagId: tag.id, newName: nextName);
+      if (!mounted) return;
+      setState(() {
+        _selectedTagId = tag.id;
+        _dataFuture = _loadData();
+      });
+      _showSnackBar('Tag renamed.');
+    } catch (_) {
+      if (!mounted) return;
+      _showSnackBar('Unable to rename tag.');
+    }
+  }
+
+  Future<void> _deleteTag(TagModel tag) async {
+    final confirmationName = await _showDeleteTagDialog(tag);
+    if (confirmationName == null) return;
+
+    try {
+      await _tagsRepository.deleteTag(
+        tagId: tag.id,
+        confirmationName: confirmationName,
+      );
+      if (!mounted) return;
+      setState(() {
+        _selectedTagId = null;
+        _dataFuture = _loadData();
+      });
+      _showSnackBar('Tag deleted.');
+    } catch (_) {
+      if (!mounted) return;
+      _showSnackBar('Unable to delete tag.');
+    }
+  }
+
+  Future<String?> _showRenameTagDialog(TagModel tag) {
+    final controller = TextEditingController(text: tag.name);
+    String? errorText;
+
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: darkPanel,
+              title: const Text(
+                'Rename tag',
+                style: TextStyle(color: Colors.white),
+              ),
+              content: TextField(
+                controller: controller,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white),
+                cursorColor: primaryPurple,
+                decoration: InputDecoration(
+                  labelText: 'Tag name',
+                  labelStyle: const TextStyle(color: textGrey),
+                  errorText: errorText,
+                  enabledBorder: const UnderlineInputBorder(
+                    borderSide: BorderSide(color: textGrey),
+                  ),
+                  focusedBorder: const UnderlineInputBorder(
+                    borderSide: BorderSide(color: primaryPurple),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final value = controller.text.trim();
+                    if (TagParser.normalize(value) == null) {
+                      setDialogState(() {
+                        errorText = 'Use a plain tag name.';
+                      });
+                      return;
+                    }
+                    Navigator.pop(dialogContext, value);
+                  },
+                  child: const Text('Rename'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ).whenComplete(controller.dispose);
+  }
+
+  Future<String?> _showDeleteTagDialog(TagModel tag) {
+    final controller = TextEditingController();
+    String? errorText;
+
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: darkPanel,
+              title: const Text(
+                'Delete tag',
+                style: TextStyle(color: Colors.white),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Type the exact tag name to delete it.',
+                    style: TextStyle(color: textGrey.withValues(alpha: 0.82)),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    tag.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    style: const TextStyle(color: Colors.white),
+                    cursorColor: primaryPurple,
+                    decoration: InputDecoration(
+                      labelText: 'Exact tag name',
+                      labelStyle: const TextStyle(color: textGrey),
+                      errorText: errorText,
+                      enabledBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: textGrey),
+                      ),
+                      focusedBorder: const UnderlineInputBorder(
+                        borderSide: BorderSide(color: primaryPurple),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final value = controller.text;
+                    if (value != tag.name) {
+                      setDialogState(() {
+                        errorText = 'Name does not match.';
+                      });
+                      return;
+                    }
+                    Navigator.pop(dialogContext, value);
+                  },
+                  child: const Text('Delete'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ).whenComplete(controller.dispose);
+  }
+
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -332,6 +513,16 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
                   fontWeight: FontWeight.w800,
                 ),
               ),
+            ),
+            IconButton(
+              tooltip: 'Rename tag',
+              onPressed: () => _renameTag(tag),
+              icon: const Icon(Icons.edit_outlined, color: primaryPurple),
+            ),
+            IconButton(
+              tooltip: 'Delete tag',
+              onPressed: () => _deleteTag(tag),
+              icon: const Icon(Icons.delete_outline_rounded, color: textGrey),
             ),
             _buildCountChip('${notes.length} notes'),
           ],
