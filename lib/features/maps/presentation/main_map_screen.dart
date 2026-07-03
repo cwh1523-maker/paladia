@@ -8,6 +8,7 @@ import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
+import 'package:nexus/features/maps/presentation/main_graph_layout_store.dart';
 import 'package:nexus/features/maps/presentation/main_graph_screen.dart';
 import 'package:nexus/features/maps/presentation/map_canvas_data.dart';
 import 'package:nexus/features/maps/presentation/note_detail_graph_screen.dart';
@@ -17,6 +18,9 @@ import 'package:nexus/features/notes/presentation/notes_directory_screen.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:nexus/features/settings/presentation/settings_screen.dart';
+import 'package:nexus/features/tags/data/tag_model.dart';
+import 'package:nexus/features/tags/data/tags_repository.dart';
+import 'package:nexus/features/tags/presentation/tag_management_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
@@ -43,6 +47,8 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   final _mapsRepository = const MapsRepository();
   final _profileRepository = const ProfileRepository();
+  final _tagsRepository = const TagsRepository();
+  final _mainGraphLayoutStore = const MainGraphLayoutStore();
   final TransformationController _transformController =
       TransformationController();
 
@@ -55,15 +61,22 @@ class _MainMapScreenState extends State<MainMapScreen>
   int _loadedEdgeCount = 0;
   String? _canvasStatus;
   double _currentScale = 1.0;
-  String? _selectedMainNoteId;
+  String? _selectedMainGraphNodeId;
   Timer? _persistDebounce;
+  Timer? _mainGraphLayoutPersistDebounce;
   StreamSubscription<AuthState>? _authSubscription;
 
   late Future<List<MapModel>> _mapsFuture;
   late Future<ProfileModel?> _profileFuture;
+  late Future<List<TagModel>> _tagsFuture;
+  late Future<List<NoteTagLinkModel>> _noteTagLinksFuture;
   late Stream<List<NoteModel>> _notesStream;
   Map<String, Offset> _mainGraphPositions = const {};
   String? _mainGraphFitSignature;
+  bool _mainGraphLayoutRestored = false;
+  bool _mainGraphLayoutLoaded = false;
+  Set<String> _activeGraphTagFilterIds = const <String>{};
+  Map<String, String> _activeGraphTagFilterNamesById = const <String, String>{};
 
   @override
   void initState() {
@@ -71,9 +84,12 @@ class _MainMapScreenState extends State<MainMapScreen>
     WidgetsBinding.instance.addObserver(this);
     _mapsFuture = _mapsRepository.fetchMaps();
     _profileFuture = _profileRepository.loadCurrentProfile();
+    _tagsFuture = _buildTagsFuture();
+    _noteTagLinksFuture = _buildNoteTagLinksFuture();
     _notesStream = _buildNotesStream();
     _transformController.value = Matrix4.identity();
     _transformController.addListener(_onTransformChanged);
+    unawaited(_restoreMainGraphLayout());
     _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
       _,
     ) {
@@ -85,6 +101,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   @override
   void dispose() {
     _persistDebounce?.cancel();
+    _mainGraphLayoutPersistDebounce?.cancel();
     _authSubscription?.cancel();
     _transformController.removeListener(_onTransformChanged);
     _transformController.dispose();
@@ -103,17 +120,9 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       _mapsFuture = _mapsRepository.fetchMaps();
       _profileFuture = _profileRepository.loadCurrentProfile();
+      _tagsFuture = _buildTagsFuture();
+      _noteTagLinksFuture = _buildNoteTagLinksFuture();
       _notesStream = _buildNotesStream();
-    });
-  }
-
-  void _toggleDashboard() {
-    final willOpen = !_isDashboardOpen;
-    if (willOpen) {
-      _reloadMaps();
-    }
-    setState(() {
-      _isDashboardOpen = willOpen;
     });
   }
 
@@ -151,6 +160,15 @@ class _MainMapScreenState extends State<MainMapScreen>
     _reloadMaps();
   }
 
+  Future<void> _openTagsWorkspace() async {
+    await Navigator.push(
+      context,
+      _buildWorkspaceRoute(const TagManagementScreen()),
+    );
+    if (!mounted) return;
+    _reloadMaps();
+  }
+
   Future<void> _openNewNote() async {
     await Navigator.push(
       context,
@@ -164,17 +182,18 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       _mapsFuture = _mapsRepository.fetchMaps();
       _profileFuture = _profileRepository.loadCurrentProfile();
+      _noteTagLinksFuture = _buildNoteTagLinksFuture();
+      _tagsFuture = _buildTagsFuture();
       _notesStream = _buildNotesStream();
       _selectedMapId = null;
       _selectedMapTitle = null;
-      _selectedMainNoteId = null;
+      _selectedMainGraphNodeId = null;
       _mainGraphFitSignature = null;
       _mapCanvasFuture = null;
       _loadedNodeCount = 0;
       _loadedEdgeCount = 0;
       _canvasStatus = null;
       _isDashboardOpen = openDashboard;
-      _transformController.value = Matrix4.identity();
     });
   }
 
@@ -683,8 +702,453 @@ class _MainMapScreenState extends State<MainMapScreen>
         });
   }
 
+  Future<List<TagModel>> _buildTagsFuture() {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return Future<List<TagModel>>.value(const <TagModel>[]);
+    }
+    return _tagsRepository.fetchTags();
+  }
+
+  Future<List<NoteTagLinkModel>> _buildNoteTagLinksFuture() {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return Future<List<NoteTagLinkModel>>.value(const <NoteTagLinkModel>[]);
+    }
+    return _tagsRepository.fetchNoteTagLinks();
+  }
+
+  Future<Set<String>> _fetchActiveNoteIds() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return const <String>{};
+
+    final rows = await Supabase.instance.client
+        .from('notes')
+        .select('id')
+        .eq('owner_id', user.id)
+        .isFilter('archived_at', null);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map((row) => row['id'] as String?)
+        .whereType<String>()
+        .toSet();
+  }
+
+  Future<_GraphTagFilterSheetData> _buildGraphTagFilterSheetData() async {
+    final results = await Future.wait<Object>([
+      _buildTagsFuture(),
+      _buildNoteTagLinksFuture(),
+      _fetchActiveNoteIds(),
+    ]);
+    final tags = results[0] as List<TagModel>;
+    final noteTagLinks = results[1] as List<NoteTagLinkModel>;
+    final activeNoteIds = results[2] as Set<String>;
+    final tagIds = tags.map((tag) => tag.id).toSet();
+    final noteCountsByTagId = <String, int>{};
+    for (final link in noteTagLinks) {
+      if (!tagIds.contains(link.tagId) || !activeNoteIds.contains(link.noteId)) {
+        continue;
+      }
+      noteCountsByTagId.update(
+        link.tagId,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    return _GraphTagFilterSheetData(
+      tags: tags,
+      noteCountsByTagId: noteCountsByTagId,
+    );
+  }
+
+  bool get _hasActiveGraphTagFilters => _activeGraphTagFilterIds.isNotEmpty;
+
+  String get _activeGraphTagFilterSummary {
+    if (_activeGraphTagFilterIds.isEmpty) return '';
+    if (_activeGraphTagFilterIds.length == 1) {
+      final tagId = _activeGraphTagFilterIds.first;
+      return _activeGraphTagFilterNamesById[tagId] ?? '1 tag';
+    }
+    return '${_activeGraphTagFilterIds.length} tags';
+  }
+
+  String get _activeGraphTagFilterDetail {
+    if (_activeGraphTagFilterIds.isEmpty) {
+      return 'Choose tags to dim unrelated notes.';
+    }
+
+    final names = _activeGraphTagFilterIds
+        .map((tagId) => _activeGraphTagFilterNamesById[tagId])
+        .whereType<String>()
+        .toList(growable: false);
+    if (names.isEmpty) {
+      return 'Active: ${_activeGraphTagFilterIds.length} tags';
+    }
+    return 'Active: ${names.join(', ')}';
+  }
+
+  void _toggleGraphTagFilter(TagModel tag) {
+    final nextIds = Set<String>.from(_activeGraphTagFilterIds);
+    final nextNames = Map<String, String>.from(_activeGraphTagFilterNamesById);
+    if (nextIds.contains(tag.id)) {
+      nextIds.remove(tag.id);
+      nextNames.remove(tag.id);
+    } else {
+      nextIds.add(tag.id);
+      nextNames[tag.id] = tag.name;
+    }
+
+    setState(() {
+      _activeGraphTagFilterIds = nextIds;
+      _activeGraphTagFilterNamesById = nextNames;
+      _selectedMainGraphNodeId = null;
+    });
+  }
+
+  void _clearGraphTagFilters() {
+    setState(() {
+      _activeGraphTagFilterIds = const <String>{};
+      _activeGraphTagFilterNamesById = const <String, String>{};
+      _selectedMainGraphNodeId = null;
+    });
+  }
+
+  Future<void> _openGraphTagFilterSheet() async {
+    final filterDataFuture = _buildGraphTagFilterSheetData();
+    setState(() {
+      _noteTagLinksFuture = _buildNoteTagLinksFuture();
+    });
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return _buildGraphTagFilterSheet(
+              filterDataFuture,
+              refreshSheet: setSheetState,
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildGraphTagFilterSheet(
+    Future<_GraphTagFilterSheetData> filterDataFuture, {
+    required StateSetter refreshSheet,
+  }) {
+    const primaryPurple = Color(0xFFC8BCF6);
+    const darkPanel = Color(0xFF1F1F22);
+    const textGrey = Color(0xFFC0BFBD);
+    final bottomPadding = MediaQuery.paddingOf(context).bottom + 14;
+
+    return SafeArea(
+      top: false,
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.46,
+        minChildSize: 0.32,
+        maxChildSize: 0.82,
+        expand: false,
+        builder: (context, scrollController) {
+          return ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                color: darkPanel.withValues(alpha: 0.94),
+                padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPadding),
+                child: FutureBuilder<_GraphTagFilterSheetData>(
+                  future: filterDataFuture,
+                  builder: (context, snapshot) {
+                    final data = snapshot.data;
+                    final tags = data?.tags ?? const <TagModel>[];
+                    final hasStatusBody =
+                        snapshot.connectionState == ConnectionState.waiting ||
+                        snapshot.hasError ||
+                        tags.isEmpty;
+
+                    return CustomScrollView(
+                      controller: scrollController,
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 42,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: primaryPurple.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: primaryPurple.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.filter_alt_outlined,
+                                      color: primaryPurple,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Expanded(
+                                    child: Text(
+                                      'Graph Filter',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  _buildClearGraphFiltersButton(refreshSheet),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _activeGraphTagFilterDetail,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: textGrey.withValues(alpha: 0.76),
+                                  fontSize: 13,
+                                  height: 1.25,
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              if (snapshot.connectionState ==
+                                  ConnectionState.waiting)
+                                const LoadingView(
+                                  message: 'Loading tags...',
+                                  textStyle: TextStyle(color: Colors.white70),
+                                  indicatorColor: Colors.white70,
+                                )
+                              else if (snapshot.hasError)
+                                ErrorView(
+                                  message: 'Failed to load tags.',
+                                  messageStyle: const TextStyle(
+                                    color: Colors.white70,
+                                  ),
+                                  onRetry: () {
+                                    Navigator.pop(context);
+                                    _openGraphTagFilterSheet();
+                                  },
+                                )
+                              else if (tags.isEmpty)
+                                const EmptyState(
+                                  message: 'No tags saved yet.',
+                                  icon: Icons.sell_outlined,
+                                  textStyle: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 16,
+                                  ),
+                                  iconColor: Colors.white30,
+                                ),
+                              if (hasStatusBody) const SizedBox(height: 18),
+                            ],
+                          ),
+                        ),
+                        if (snapshot.hasData && tags.isNotEmpty)
+                          SliverList.separated(
+                            itemCount: tags.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, index) {
+                              final tag = tags[index];
+                              return _buildGraphTagFilterRow(
+                                tag: tag,
+                                noteCount: data?.noteCountsByTagId[tag.id] ?? 0,
+                                isSelected: _activeGraphTagFilterIds.contains(
+                                  tag.id,
+                                ),
+                                refreshSheet: refreshSheet,
+                              );
+                            },
+                          ),
+                        const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildGraphTagFilterRow({
+    required TagModel tag,
+    required int noteCount,
+    required bool isSelected,
+    required StateSetter refreshSheet,
+  }) {
+    const primaryPurple = Color(0xFFC8BCF6);
+    const textGrey = Color(0xFFC0BFBD);
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: 'Filter graph by tag ${tag.name}',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          splashColor: primaryPurple.withValues(alpha: 0.1),
+          highlightColor: primaryPurple.withValues(alpha: 0.06),
+          onTap: () {
+            _toggleGraphTagFilter(tag);
+            refreshSheet(() {});
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? primaryPurple.withValues(alpha: 0.14)
+                  : Colors.white.withValues(alpha: 0.045),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected
+                    ? primaryPurple.withValues(alpha: 0.34)
+                    : Colors.white.withValues(alpha: 0.08),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isSelected ? Icons.check_circle_rounded : Icons.sell_outlined,
+                  color: isSelected
+                      ? primaryPurple
+                      : textGrey.withValues(alpha: 0.78),
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    tag.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : Colors.white70,
+                      fontSize: 15,
+                      fontWeight: isSelected
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '$noteCount',
+                  style: TextStyle(
+                    color: isSelected
+                        ? primaryPurple
+                        : textGrey.withValues(alpha: 0.68),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClearGraphFiltersButton(StateSetter refreshSheet) {
+    const primaryPurple = Color(0xFFC8BCF6);
+    final enabled = _hasActiveGraphTagFilters;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: 'Clear all graph tag filters',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          splashColor: primaryPurple.withValues(alpha: 0.12),
+          highlightColor: primaryPurple.withValues(alpha: 0.06),
+          onTap: enabled
+              ? () {
+                  _clearGraphTagFilters();
+                  refreshSheet(() {});
+                }
+              : null,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: enabled
+                  ? primaryPurple.withValues(alpha: 0.12)
+                  : Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: enabled
+                    ? primaryPurple.withValues(alpha: 0.24)
+                    : Colors.white.withValues(alpha: 0.06),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.close_rounded,
+                  color: enabled
+                      ? primaryPurple
+                      : Colors.white.withValues(alpha: 0.28),
+                  size: 16,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  'Clear all',
+                  style: TextStyle(
+                    color: enabled
+                        ? primaryPurple
+                        : Colors.white.withValues(alpha: 0.28),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _onTransformChanged() {
     final nextScale = _transformController.value.getMaxScaleOnAxis();
+    _scheduleMainGraphLayoutPersist();
     if ((nextScale - _currentScale).abs() < 0.02) return;
     if (!mounted) return;
     setState(() {
@@ -692,8 +1156,47 @@ class _MainMapScreenState extends State<MainMapScreen>
     });
   }
 
-  Map<String, Offset> _buildMainGraphPositions(List<NoteModel> notes) {
-    if (notes.isEmpty) return const {};
+  Future<void> _restoreMainGraphLayout() async {
+    final snapshot = await _mainGraphLayoutStore.load();
+    if (!mounted) return;
+
+    setState(() {
+      if (snapshot != null) {
+        _mainGraphPositions = snapshot.positions;
+        _mainGraphLayoutRestored = snapshot.positions.isNotEmpty;
+        final transform = snapshot.transform;
+        if (transform != null) {
+          _transformController.value = Matrix4.fromList(transform);
+          _currentScale = _transformController.value.getMaxScaleOnAxis();
+        }
+      }
+      _mainGraphLayoutLoaded = true;
+    });
+  }
+
+  void _scheduleMainGraphLayoutPersist() {
+    if (!_mainGraphLayoutLoaded ||
+        _selectedMapId != null ||
+        _mainGraphPositions.isEmpty) {
+      return;
+    }
+    _mainGraphLayoutPersistDebounce?.cancel();
+    _mainGraphLayoutPersistDebounce = Timer(
+      const Duration(milliseconds: 320),
+      () {
+        final snapshot = MainGraphLayoutSnapshot(
+          positions: Map<String, Offset>.from(_mainGraphPositions),
+          transform: List<double>.from(_transformController.value.storage),
+        );
+        unawaited(_mainGraphLayoutStore.save(snapshot));
+      },
+    );
+  }
+
+  Map<String, Offset> _buildMainGraphPositions(
+    List<MainGraphNodeData> graphNodes,
+  ) {
+    if (graphNodes.isEmpty) return const {};
 
     final viewport = MediaQuery.sizeOf(context);
     final fieldWidth = math.min(
@@ -706,17 +1209,34 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
     final center = Offset(90 + fieldWidth * 0.43, 150 + fieldHeight * 0.36);
     final maxRadius = math.min(fieldWidth, fieldHeight) * 0.31;
-
-    final sorted = [...notes]
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final tagNodes = graphNodes
+        .where((node) => node.kind == MainGraphNodeKind.tag)
+        .toList(growable: false);
+    final noteNodes = graphNodes
+        .where((node) => node.kind == MainGraphNodeKind.note)
+        .toList(growable: false);
     final positions = <String, Offset>{};
 
-    for (var i = 0; i < sorted.length; i++) {
-      final note = sorted[i];
-      final t = i / math.max(1, sorted.length - 1);
+    for (var i = 0; i < tagNodes.length; i++) {
+      final tagNode = tagNodes[i];
+      final angle = tagNodes.length == 1
+          ? 0.0
+          : (i / tagNodes.length) * math.pi * 2;
+      final radius = tagNodes.length == 1 ? 0.0 : 72.0;
+      positions[tagNode.id] = _clampMainGraphPosition(
+        Offset(
+          center.dx + (radius * math.cos(angle)),
+          center.dy + (radius * math.sin(angle)),
+        ),
+      );
+    }
+
+    for (var i = 0; i < noteNodes.length; i++) {
+      final noteNode = noteNodes[i];
+      final t = i / math.max(1, noteNodes.length - 1);
       final angle = (i * 2.3999632297);
-      final radius = 54 + (maxRadius * math.sqrt(t));
-      positions[note.id] = _clampMainGraphPosition(
+      final radius = 126 + ((maxRadius - 64) * math.sqrt(t));
+      positions[noteNode.id] = _clampMainGraphPosition(
         Offset(
           center.dx + (radius * math.cos(angle)),
           center.dy + (radius * math.sin(angle)),
@@ -727,9 +1247,11 @@ class _MainMapScreenState extends State<MainMapScreen>
     return positions;
   }
 
-  Map<String, Offset> _syncMainGraphPositions(List<NoteModel> notes) {
-    final seeded = _buildMainGraphPositions(notes);
-    final signature = _mainGraphSignature(notes);
+  Map<String, Offset> _syncMainGraphPositions(
+    List<MainGraphNodeData> graphNodes,
+  ) {
+    final seeded = _buildMainGraphPositions(graphNodes);
+    final signature = _mainGraphSignature(graphNodes);
     if (_mainGraphPositions.isEmpty) {
       _mainGraphPositions = seeded;
       _scheduleMainGraphFit(signature, _mainGraphPositions);
@@ -737,19 +1259,23 @@ class _MainMapScreenState extends State<MainMapScreen>
     }
 
     final next = <String, Offset>{};
-    for (final note in notes) {
-      next[note.id] = _mainGraphPositions[note.id] ?? seeded[note.id]!;
+    next.addAll(_mainGraphPositions);
+    for (final node in graphNodes) {
+      next[node.id] = _mainGraphPositions[node.id] ?? seeded[node.id]!;
     }
-    if (_selectedMainNoteId != null && !next.containsKey(_selectedMainNoteId)) {
-      _selectedMainNoteId = null;
+    if (_selectedMainGraphNodeId != null &&
+        !graphNodes.any((node) => node.id == _selectedMainGraphNodeId)) {
+      _selectedMainGraphNodeId = null;
     }
     _mainGraphPositions = next;
-    _scheduleMainGraphFit(signature, _mainGraphPositions);
+    if (!_mainGraphLayoutRestored) {
+      _scheduleMainGraphFit(signature, _mainGraphPositions);
+    }
     return _mainGraphPositions;
   }
 
-  String _mainGraphSignature(List<NoteModel> notes) {
-    final ids = notes.map((note) => note.id).toList()..sort();
+  String _mainGraphSignature(List<MainGraphNodeData> graphNodes) {
+    final ids = graphNodes.map((node) => node.id).toList()..sort();
     return ids.join('|');
   }
 
@@ -831,14 +1357,14 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   void _focusMainNode(String noteId) {
-    if (_selectedMainNoteId == noteId) return;
+    if (_selectedMainGraphNodeId == noteId) return;
     setState(() {
-      _selectedMainNoteId = noteId;
+      _selectedMainGraphNodeId = noteId;
     });
   }
 
-  void _dragMainNode(String noteId, Offset delta) {
-    final current = _mainGraphPositions[noteId];
+  void _dragMainNode(String nodeId, Offset delta) {
+    final current = _mainGraphPositions[nodeId];
     if (current == null) return;
 
     final next = Offset(
@@ -853,9 +1379,11 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
 
     setState(() {
-      _selectedMainNoteId = noteId;
-      _mainGraphPositions = {..._mainGraphPositions, noteId: next};
+      _selectedMainGraphNodeId = nodeId;
+      _mainGraphPositions = {..._mainGraphPositions, nodeId: next};
     });
+    _mainGraphLayoutRestored = true;
+    _scheduleMainGraphLayoutPersist();
   }
 
   Future<void> _openMap(MapModel map) async {
@@ -1092,19 +1620,25 @@ class _MainMapScreenState extends State<MainMapScreen>
                 child: _selectedMapId == null
                     ? MainGraphScreen(
                         notesStream: _notesStream,
+                        tagsFuture: _tagsFuture,
+                        noteTagLinksFuture: _noteTagLinksFuture,
                         syncPositions: _syncMainGraphPositions,
                         currentScale: _currentScale,
                         nodeRadius: _nodeRadius,
-                        selectedNoteId: _selectedMainNoteId,
+                        selectedNodeId: _selectedMainGraphNodeId,
+                        activeTagIds: _activeGraphTagFilterIds,
                         onNodeFocus: _focusMainNode,
                         onNodeDrag: _dragMainNode,
                         onNoteTap: (note) async {
-                          _focusMainNode(note.id);
+                          _focusMainNode(MainGraphNodeIds.note(note.id));
                           await Navigator.push(
                             context,
                             _buildWorkspaceRoute(NoteEditorScreen(note: note)),
                           );
                           _reloadMaps();
+                        },
+                        onTagTap: (tag) {
+                          _focusMainNode(MainGraphNodeIds.tag(tag.id));
                         },
                       )
                     : NoteDetailGraphScreen(
@@ -1328,18 +1862,16 @@ class _MainMapScreenState extends State<MainMapScreen>
                       ),
                       IconButton(
                         style: _workspaceIconButtonStyle(
-                          active: _selectedMapId == null && _isDashboardOpen,
+                          active: _selectedMapId == null,
                         ),
                         icon: Icon(
                           _selectedMapId == null
-                              ? (_isDashboardOpen
-                                    ? Icons.close_rounded
-                                    : Icons.space_dashboard_rounded)
+                              ? Icons.sell_outlined
                               : Icons.dashboard_rounded,
                         ),
                         onPressed: () {
                           if (_selectedMapId == null) {
-                            _toggleDashboard();
+                            _openTagsWorkspace();
                             return;
                           }
                           _returnToWorkspace();
@@ -1350,7 +1882,100 @@ class _MainMapScreenState extends State<MainMapScreen>
                 ),
               ),
             ),
+            if (_selectedMapId == null)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 64,
+                right: 18,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: _isDashboardOpen ? 0 : 1,
+                  child: IgnorePointer(
+                    ignoring: _isDashboardOpen,
+                    child: _buildGraphTagFilterButton(),
+                  ),
+                ),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGraphTagFilterButton() {
+    const primaryPurple = Color(0xFFC8BCF6);
+    final hasFilter = _hasActiveGraphTagFilters;
+    final summary = _activeGraphTagFilterSummary;
+
+    return Semantics(
+      button: true,
+      label: hasFilter
+          ? 'Graph filter active: $summary'
+          : 'Open graph tag filter',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          splashColor: primaryPurple.withValues(alpha: 0.12),
+          highlightColor: primaryPurple.withValues(alpha: 0.06),
+          onTap: _openGraphTagFilterSheet,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.center,
+            constraints: BoxConstraints(
+              minWidth: 42,
+              maxWidth: hasFilter ? 190 : 42,
+              minHeight: 42,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: hasFilter ? 12 : 0,
+              vertical: 9,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: hasFilter ? 0.36 : 0.24),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: hasFilter
+                    ? primaryPurple.withValues(alpha: 0.34)
+                    : Colors.white.withValues(alpha: 0.1),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 14,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  hasFilter
+                      ? Icons.filter_alt_rounded
+                      : Icons.filter_alt_outlined,
+                  color: hasFilter ? primaryPurple : Colors.white,
+                  size: 19,
+                ),
+                if (hasFilter) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: primaryPurple,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1701,4 +2326,14 @@ class _MainMapScreenState extends State<MainMapScreen>
       highlightColor: const Color(0xFFC8BCF6).withValues(alpha: 0.16),
     );
   }
+}
+
+class _GraphTagFilterSheetData {
+  const _GraphTagFilterSheetData({
+    required this.tags,
+    required this.noteCountsByTagId,
+  });
+
+  final List<TagModel> tags;
+  final Map<String, int> noteCountsByTagId;
 }

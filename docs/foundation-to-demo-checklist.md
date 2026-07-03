@@ -1,6 +1,6 @@
 # Nexus Foundation to Demo Checklist
 
-Last updated: 2026-07-02
+Last updated: 2026-07-03
 
 Purpose: execute the agreed priority order without scope drift.
 
@@ -145,8 +145,23 @@ Purpose: execute the agreed priority order without scope drift.
   - transcript readability is improved locally with spacing, capitalization, ending punctuation, and spoken punctuation cues
   - no backend STT provider, paid transcription service, or Supabase schema change was added
   - demo wording: Nexus supports short live speech capture into notes using device speech recognition. Audio file transcription and longer lecture transcription are planned future work.
+- Completed tag-linked home graph foundation slices:
+  - `[[tag]]` content saves now sync into Supabase `tags` and `note_tags`
+  - home graph edges now prefer shared-tag semantic links between tagged notes
+  - untagged notes retain weak dashed fallback edges instead of disappearing from the overview
+  - selected semantic neighbors get stronger visual emphasis
+  - note read mode now shows valid inline `[[tag]]` tokens without brackets using distinct text color while edit mode remains plain text
+  - edit mode now expands typed `[[` into `[[]]`, keeps the cursor between brackets, shows a floating existing-tag suggestion tray above the keyboard, shows a no-match state for new tag text, and inserts the selected tag display name
+  - home graph now has multi-select active tag filters that dim unrelated notes and edges instead of hiding them
+  - home graph tag links now render as tag hub nodes with note branches instead of direct note-to-note cliques
+  - home graph node positions and viewport transform now persist locally across app restarts
+  - top-right home action now opens a full-screen Tags browser with `::tag` and `::note` search result types
 - Latest focused verification stayed clean:
-  - `flutter analyze lib/features/notes lib/features/maps`
+  - `flutter test test/features/notes/presentation/note_tag_editing_test.dart`
+  - `flutter test test/features/maps/presentation/main_graph_screen_test.dart`
+  - `flutter analyze lib/features/notes lib/features/tags test/features/notes/presentation/note_tag_editing_test.dart`
+  - `flutter analyze lib/features/maps/presentation lib/features/tags test/features/maps/presentation/main_graph_screen_test.dart`
+  - `flutter analyze`
   - `flutter test`
 - Latest milestone verification stayed clean:
   - `flutter analyze lib/features/notes`

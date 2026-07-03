@@ -21,6 +21,8 @@ import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
 import 'package:nexus/features/notes/data/note_translation_service.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/data/source_text_draft_merge.dart';
+import 'package:nexus/features/notes/presentation/note_read_tag_segments.dart';
+import 'package:nexus/features/notes/presentation/note_tag_editing.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
 import 'package:nexus/features/notes/presentation/widgets/source_reader_screen.dart';
@@ -33,6 +35,8 @@ import 'package:nexus/features/slides/presentation/slide_deck_screen.dart';
 import 'package:nexus/features/speech_capture/data/speech_capture_service.dart';
 import 'package:nexus/features/speech_capture/data/speech_transcript_formatter.dart';
 import 'package:nexus/features/speech_capture/presentation/speech_capture_screen.dart';
+import 'package:nexus/features/tags/data/tag_model.dart';
+import 'package:nexus/features/tags/data/tags_repository.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
 
@@ -142,6 +146,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _mapsRepository = const MapsRepository();
   final _quizRepository = const QuizRepository();
   final _slideDeckRepository = const SlideDeckRepository();
+  final _tagsRepository = const TagsRepository();
   final _aiMapRepository = const AiMapRepository();
   final _aiQuizRepository = const AiQuizRepository();
   final _aiSlidesRepository = const AiSlidesRepository();
@@ -153,6 +158,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _pdfStorageService = const NotePdfStorageService();
   final _titleController = TextEditingController();
   final _contentController = TextEditingController();
+  final _contentFocusNode = FocusNode();
   final ValueNotifier<_BusyOverlayState?> _busyOverlayNotifier =
       ValueNotifier<_BusyOverlayState?>(null);
 
@@ -160,6 +166,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   Future<List<MapModel>>? _noteMapsFuture;
   Future<List<QuizModel>>? _noteQuizzesFuture;
   Future<List<SlideDeckModel>>? _noteSlideDecksFuture;
+  List<TagModel> _availableTags = const <TagModel>[];
   String _savedTitle = '';
   String _savedContent = '';
   String? _savedCategory;
@@ -186,8 +193,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   bool _isExitPromptOpen = false;
   bool _isReadMode = false;
   bool _isApplyingSystemTitle = false;
+  bool _isApplyingTagEdit = false;
+  TextEditingValue _lastContentEditingValue = TextEditingValue.empty;
   _NoteWorkspaceTab _currentTab = _NoteWorkspaceTab.notes;
   _WorkspaceNoticeState? _workspaceNotice;
+  ActiveTagQuery? _activeTagQuery;
 
   bool get _hasSavedWorkspace => _currentNote != null;
   bool get _hasUnsavedChanges {
@@ -282,6 +292,25 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   bool get _hasStoredPdfSource => _draftPdfSource?.isStored == true;
 
+  bool get _shouldShowTagSuggestions {
+    return _activeTagQuery != null &&
+        !_isReadMode &&
+        _currentTab == _NoteWorkspaceTab.notes &&
+        _contentFocusNode.hasFocus;
+  }
+
+  List<String> get _tagSuggestionNames {
+    final query = _activeTagQuery;
+    if (!_shouldShowTagSuggestions || query == null) {
+      return const <String>[];
+    }
+
+    return NoteTagEditing.filterTagNames(
+      tagNames: _availableTags.map((tag) => tag.name),
+      partial: query.partial,
+    );
+  }
+
   List<String> _topMetaLabels() {
     switch (_currentTab) {
       case _NoteWorkspaceTab.sources:
@@ -336,10 +365,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(note.id);
       unawaited(_hydrateStoredReaderCache());
     }
+    _lastContentEditingValue = _contentController.value;
 
     _titleController.addListener(_handleTitleChanged);
     _titleController.addListener(_handleDraftChanged);
-    _contentController.addListener(_handleDraftChanged);
+    _contentController.addListener(_handleContentChanged);
+    _contentFocusNode.addListener(_handleContentFocusChanged);
+    unawaited(_loadAvailableTags());
 
     final arrivalMessage = widget.arrivalMessage;
     if (arrivalMessage != null && arrivalMessage.trim().isNotEmpty) {
@@ -354,9 +386,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   void dispose() {
     _titleController.removeListener(_handleTitleChanged);
     _titleController.removeListener(_handleDraftChanged);
-    _contentController.removeListener(_handleDraftChanged);
+    _contentController.removeListener(_handleContentChanged);
+    _contentFocusNode.removeListener(_handleContentFocusChanged);
     _titleController.dispose();
     _contentController.dispose();
+    _contentFocusNode.dispose();
     _busyOverlayNotifier.dispose();
     _translationService.dispose();
     super.dispose();
@@ -365,6 +399,41 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   void _handleDraftChanged() {
     if (!mounted) return;
     setState(() {});
+  }
+
+  void _handleContentChanged() {
+    if (!mounted) return;
+
+    final currentValue = _contentController.value;
+    if (!_isApplyingTagEdit) {
+      final expandedValue = NoteTagEditing.expandOpeningBrackets(
+        previous: _lastContentEditingValue,
+        current: currentValue,
+      );
+      if (expandedValue != null) {
+        _isApplyingTagEdit = true;
+        _contentController.value = expandedValue;
+        _isApplyingTagEdit = false;
+        _lastContentEditingValue = expandedValue;
+        return;
+      }
+    }
+
+    _lastContentEditingValue = currentValue;
+    final nextQuery = NoteTagEditing.findActiveTagQuery(currentValue);
+    setState(() {
+      _activeTagQuery = nextQuery;
+    });
+  }
+
+  void _handleContentFocusChanged() {
+    if (!mounted || _contentFocusNode.hasFocus || _activeTagQuery == null) {
+      return;
+    }
+
+    setState(() {
+      _activeTagQuery = null;
+    });
   }
 
   void _handleTitleChanged() {
@@ -376,6 +445,45 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     if (autoTitle != null && _titleController.text.trim() != autoTitle) {
       _autoImportedPdfTitle = null;
     }
+  }
+
+  Future<void> _loadAvailableTags() async {
+    try {
+      final tags = await _tagsRepository.fetchTags();
+      if (!mounted) return;
+      setState(() {
+        _availableTags = tags;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _availableTags = const <TagModel>[];
+      });
+    }
+  }
+
+  void _applyTagSuggestion(String tagName) {
+    final currentValue = _contentController.value;
+    final query =
+        NoteTagEditing.findActiveTagQuery(currentValue) ?? _activeTagQuery;
+    if (query == null) return;
+
+    final nextValue = NoteTagEditing.replaceActiveTagQuery(
+      value: currentValue,
+      query: query,
+      tagName: tagName,
+    );
+
+    _isApplyingTagEdit = true;
+    _contentController.value = nextValue;
+    _isApplyingTagEdit = false;
+    _lastContentEditingValue = nextValue;
+    _contentFocusNode.requestFocus();
+
+    if (!mounted) return;
+    setState(() {
+      _activeTagQuery = NoteTagEditing.findActiveTagQuery(nextValue);
+    });
   }
 
   Future<void> _hydrateStoredReaderCache() async {
@@ -498,6 +606,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   void _dismissKeyboard() {
     FocusScope.of(context).unfocus();
+    if (_activeTagQuery != null) {
+      setState(() {
+        _activeTagQuery = null;
+      });
+    }
   }
 
   void _showMessage(String message) {
@@ -1268,6 +1381,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       if (showFeedback) {
         _showMessage('Note saved.');
       }
+      unawaited(_loadAvailableTags());
       return true;
     } catch (_) {
       if (uploadedPdfSource != null) {
@@ -1635,6 +1749,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _dismissKeyboard();
     setState(() {
       _currentTab = tab;
+      _activeTagQuery = null;
     });
   }
 
@@ -1642,6 +1757,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _dismissKeyboard();
     setState(() {
       _isReadMode = value;
+      _activeTagQuery = null;
     });
   }
 
@@ -2534,8 +2650,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           .map(
             (paragraph) => Padding(
               padding: const EdgeInsets.only(bottom: 20),
-              child: SelectableText(
-                paragraph.trim(),
+              child: SelectableText.rich(
+                TextSpan(children: _buildReadableNoteSpans(paragraph.trim())),
                 style: const TextStyle(
                   color: textGrey,
                   fontSize: 16.5,
@@ -2546,6 +2662,19 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           )
           .toList(),
     );
+  }
+
+  List<TextSpan> _buildReadableNoteSpans(String text) {
+    final segments = NoteReadTagSegments.parse(text);
+
+    return segments
+        .map(
+          (segment) => TextSpan(
+            text: segment.text,
+            style: segment.isTag ? const TextStyle(color: noteLavender) : null,
+          ),
+        )
+        .toList(growable: false);
   }
 
   Widget _buildSourcesTab() {
@@ -2867,6 +2996,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     Expanded(
                       child: TextField(
                         controller: _contentController,
+                        focusNode: _contentFocusNode,
                         maxLines: null,
                         expands: true,
                         textAlignVertical: TextAlignVertical.top,
@@ -3238,6 +3368,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final compactWritingChrome =
         keyboardOpen && _currentTab == _NoteWorkspaceTab.notes && !_isReadMode;
+    final showTagSuggestions = keyboardOpen && _shouldShowTagSuggestions;
+    final tagSuggestions = _tagSuggestionNames;
 
     return PopScope(
       canPop: !_hasUnsavedChanges,
@@ -3373,6 +3505,21 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     onDismiss: _dismissWorkspaceNotice,
                   ),
                 ),
+              if (showTagSuggestions)
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  bottom: keyboardOpen ? 16 : 104,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextFieldTapRegion(
+                      child: _TagSuggestionStrip(
+                        suggestions: tagSuggestions,
+                        onSelected: _applyTagSuggestion,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -3431,6 +3578,175 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TagSuggestionStrip extends StatelessWidget {
+  const _TagSuggestionStrip({
+    required this.suggestions,
+    required this.onSelected,
+  });
+
+  final List<String> suggestions;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final maxTrayWidth = math.min(screenWidth - 48, 440.0);
+    final suggestionWidgets = suggestions.isEmpty
+        ? const <Widget>[_TagSuggestionEmptyPill()]
+        : suggestions
+              .map(
+                (tagName) => _TagSuggestionPill(
+                  tagName: tagName,
+                  onSelected: onSelected,
+                ),
+              )
+              .toList(growable: false);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxTrayWidth),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+        decoration: BoxDecoration(
+          color: _NoteEditorScreenState.darkPanelRaised.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: _NoteEditorScreenState.noteLavender.withValues(alpha: 0.22),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 16,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: _NoteEditorScreenState.noteLavender.withValues(
+                  alpha: 0.12,
+                ),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _NoteEditorScreenState.noteLavender.withValues(
+                    alpha: 0.12,
+                  ),
+                ),
+              ),
+              child: const Icon(
+                Icons.sell_outlined,
+                color: _NoteEditorScreenState.noteLavender,
+                size: 17,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (
+                      var index = 0;
+                      index < suggestionWidgets.length;
+                      index++
+                    ) ...[
+                      if (index > 0) const SizedBox(width: 6),
+                      suggestionWidgets[index],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TagSuggestionPill extends StatelessWidget {
+  const _TagSuggestionPill({required this.tagName, required this.onSelected});
+
+  final String tagName;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 220),
+      child: Semantics(
+        button: true,
+        label: 'Insert tag $tagName',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onSelected(tagName),
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: _NoteEditorScreenState.noteLavender.withValues(
+                  alpha: 0.2,
+                ),
+              ),
+            ),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                tagName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _NoteEditorScreenState.noteLavender,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TagSuggestionEmptyPill extends StatelessWidget {
+  const _TagSuggestionEmptyPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.14),
+        ),
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          'No match found',
+          style: TextStyle(
+            color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.88),
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

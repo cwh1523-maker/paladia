@@ -114,6 +114,25 @@ create table if not exists public.notes (
   updated_at timestamptz not null default timezone('utc'::text, now())
 );
 
+create table if not exists public.tags (
+  id uuid primary key default extensions.gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  normalized_name text not null,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint tags_name_not_blank check (btrim(name) <> ''),
+  constraint tags_normalized_name_not_blank check (btrim(normalized_name) <> ''),
+  constraint tags_owner_normalized_name_unique unique (owner_id, normalized_name)
+);
+
+create table if not exists public.note_tags (
+  note_id uuid not null references public.notes(id) on delete cascade,
+  tag_id uuid not null references public.tags(id) on delete cascade,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  primary key (note_id, tag_id)
+);
+
 create table if not exists public.maps (
   id uuid primary key default extensions.gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
@@ -271,6 +290,8 @@ create index if not exists notes_owner_updated_idx on public.notes(owner_id, upd
 create index if not exists notes_owner_pinned_idx on public.notes(owner_id, is_pinned);
 create index if not exists notes_pdf_source_path_idx on public.notes(pdf_source_path)
   where pdf_source_path is not null;
+create index if not exists tags_owner_name_idx on public.tags(owner_id, name);
+create index if not exists note_tags_tag_idx on public.note_tags(tag_id);
 create index if not exists maps_owner_updated_idx on public.maps(owner_id, updated_at desc);
 create index if not exists maps_source_note_idx on public.maps(source_note_id);
 create index if not exists map_nodes_map_idx on public.map_nodes(map_id);
@@ -301,6 +322,11 @@ for each row execute function private.set_updated_at();
 drop trigger if exists set_notes_updated_at on public.notes;
 create trigger set_notes_updated_at
 before update on public.notes
+for each row execute function private.set_updated_at();
+
+drop trigger if exists set_tags_updated_at on public.tags;
+create trigger set_tags_updated_at
+before update on public.tags
 for each row execute function private.set_updated_at();
 
 drop trigger if exists set_maps_updated_at on public.maps;
@@ -353,6 +379,8 @@ set public = excluded.public;
 
 revoke all on public.profiles from anon, authenticated;
 revoke all on public.notes from anon, authenticated;
+revoke all on public.tags from anon, authenticated;
+revoke all on public.note_tags from anon, authenticated;
 revoke all on public.maps from anon, authenticated;
 revoke all on public.map_nodes from anon, authenticated;
 revoke all on public.map_edges from anon, authenticated;
@@ -364,6 +392,8 @@ revoke all on public.slide_deck_slides from anon, authenticated;
 
 grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.notes to authenticated;
+grant select, insert, update, delete on public.tags to authenticated;
+grant select, insert, delete on public.note_tags to authenticated;
 grant select, insert, update, delete on public.maps to authenticated;
 grant select, insert, update, delete on public.map_nodes to authenticated;
 grant select, insert, update, delete on public.map_edges to authenticated;
@@ -376,6 +406,8 @@ grant select, insert, update, delete on public.slide_deck_slides to authenticate
 -- Row Level Security.
 alter table public.profiles enable row level security;
 alter table public.notes enable row level security;
+alter table public.tags enable row level security;
+alter table public.note_tags enable row level security;
 alter table public.maps enable row level security;
 alter table public.map_nodes enable row level security;
 alter table public.map_edges enable row level security;
@@ -437,6 +469,85 @@ on public.notes
 for delete
 to authenticated
 using ((select auth.uid()) = owner_id);
+
+-- Tag policies.
+drop policy if exists "tags_select_own" on public.tags;
+create policy "tags_select_own"
+on public.tags
+for select
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+drop policy if exists "tags_insert_own" on public.tags;
+create policy "tags_insert_own"
+on public.tags
+for insert
+to authenticated
+with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "tags_update_own" on public.tags;
+create policy "tags_update_own"
+on public.tags
+for update
+to authenticated
+using ((select auth.uid()) = owner_id)
+with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "tags_delete_own" on public.tags;
+create policy "tags_delete_own"
+on public.tags
+for delete
+to authenticated
+using ((select auth.uid()) = owner_id);
+
+-- Note/tag join policies.
+drop policy if exists "note_tags_select_own" on public.note_tags;
+create policy "note_tags_select_own"
+on public.note_tags
+for select
+to authenticated
+using (
+  exists (
+    select 1
+    from public.notes
+    join public.tags on tags.id = note_tags.tag_id
+    where notes.id = note_tags.note_id
+      and notes.owner_id = (select auth.uid())
+      and tags.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "note_tags_insert_own" on public.note_tags;
+create policy "note_tags_insert_own"
+on public.note_tags
+for insert
+to authenticated
+with check (
+  exists (
+    select 1
+    from public.notes
+    join public.tags on tags.id = note_tags.tag_id
+    where notes.id = note_tags.note_id
+      and notes.owner_id = (select auth.uid())
+      and tags.owner_id = (select auth.uid())
+  )
+);
+
+drop policy if exists "note_tags_delete_own" on public.note_tags;
+create policy "note_tags_delete_own"
+on public.note_tags
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.notes
+    join public.tags on tags.id = note_tags.tag_id
+    where notes.id = note_tags.note_id
+      and notes.owner_id = (select auth.uid())
+      and tags.owner_id = (select auth.uid())
+  )
+);
 
 -- Maps policies.
 drop policy if exists "maps_select_own" on public.maps;

@@ -1,6 +1,6 @@
 # Nexus Architecture Plan
 
-Last updated: 2026-07-02
+Last updated: 2026-07-03
 
 ## Purpose
 
@@ -24,14 +24,14 @@ Core loop:
   - `SUPABASE_URL`
   - `SUPABASE_ANON_KEY`
   - `AI_BACKEND_BASE_URL`
-- Database schema and RLS for `profiles`, `notes`, `maps`, `map_nodes`, `map_edges` are applied (`docs/database-schema.sql`).
+- Database schema and RLS for `profiles`, `notes`, `tags`, `note_tags`, `maps`, `map_nodes`, `map_edges` are applied (`docs/database-schema.sql`).
 - Main graph and generated-map graph responsibilities are split into focused presentation components:
-  - `MainGraphScreen`: note-title graph from notes stream
+  - `MainGraphScreen`: note/tag home graph from notes, tags, and note-tag links, with tag hub nodes branching to linked notes and weak fallback edges for untagged notes
   - `NoteDetailGraphScreen`: generated map graph from `maps` + `map_nodes` + `map_edges`
 - `main_map_screen.dart` still acts as the orchestration container for the main workspace experience.
 - `note_editor_screen.dart` is now evolving into a note-centered workspace with three local modes:
   - `Sources`: source summary, PDF linking/import, in-app source reading, and short live speech capture
-  - `Notes`: source-note writing, read mode, edit mode, and note utility actions
+  - `Notes`: source-note writing, read mode with bracketless inline tag coloring, edit mode with existing-tag suggestions, and note utility actions
   - `Studio`: source-scoped generated outputs and actions
 - The note workspace now includes functional local note actions for rename, duplicate, translate, export as PDF, and delete.
 - PDF import is implemented as local note preparation, not a backend ingestion pipeline:
@@ -111,6 +111,9 @@ Core loop:
 ### Authentication and Persistence
 
 - Flutter uses Supabase client directly for auth/session and CRUD on notes/maps graph data.
+- Note content `[[tag]]` relationships persist through `tags` and `note_tags`; the home graph reads those relationships to render tag hub nodes with note branches, can dim unrelated notes through multi-select active tag filters, note read mode shows valid tags without brackets using a distinct text color, and edit mode can suggest existing tags without suggesting note titles while showing a no-match state for new tag text.
+- Home graph node positions and viewport transform are persisted locally through `MainGraphLayoutStore`; this is device-local convenience state, not shared Supabase data.
+- `TagManagementScreen` is the full-screen tag browsing surface opened from the home graph top-right action; it supports tag rows with note counts, tag-to-note drilldown, note opening, and `::tag` / `::note` search result types. Rename/delete actions are intentionally deferred to the later mutation slice.
 
 ### AI Map Generation
 
@@ -217,6 +220,14 @@ Core loop:
 - Step 27 Revision slide deck Flutter persistence/view/export MVP: completed.
 - Step 28 Quiz generation quality and docs sync: completed.
 - Step 29 Android-first live speech capture into notes: completed.
+- Step 30 Tag-linked home graph foundation: in progress.
+  - Slice 1 tag parser/schema/repository sync: completed.
+  - Slice 2 shared-tag home graph edges: completed and physically reviewed on device.
+  - Slice 3 read-mode inline tag rendering: completed and physically reviewed on device.
+  - Slice 4 editor tag suggestions: completed and physically reviewed on device.
+  - Slice 5 active tag graph filtering: completed with multi-select interaction and scroll-safe sheet, pending physical device review.
+  - Slice 6 tag hub home graph model and local layout persistence: completed in code, pending physical device review.
+  - Slice 7 tag management browse/search screen: completed in code, pending physical device review.
 
 ## Next Direction
 

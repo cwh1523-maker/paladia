@@ -2,12 +2,14 @@ import 'package:nexus/core/supabase/supabase_client_provider.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/note_pdf_storage_service.dart';
+import 'package:nexus/features/tags/data/tags_repository.dart';
 
 class NotesRepository {
   const NotesRepository();
 
   static const _mapsRepository = MapsRepository();
   static const _pdfStorageService = NotePdfStorageService();
+  static const _tagsRepository = TagsRepository();
 
   Future<List<NoteModel>> fetchNotes() async {
     final rows = await supabaseClient
@@ -48,7 +50,9 @@ class NotesRepository {
         .select()
         .single();
 
-    return NoteModel.fromMap(row);
+    final note = NoteModel.fromMap(row);
+    await _tagsRepository.syncTagsForNote(note);
+    return note;
   }
 
   Future<NoteModel> updateNote({
@@ -73,7 +77,9 @@ class NotesRepository {
         .select()
         .single();
 
-    return NoteModel.fromMap(row);
+    final note = NoteModel.fromMap(row);
+    await _tagsRepository.syncTagsForNote(note);
+    return note;
   }
 
   Future<void> deleteNote(String id) async {
@@ -101,5 +107,6 @@ class NotesRepository {
         .from('notes')
         .update({'archived_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', id);
+    await _tagsRepository.deleteLinksForNote(id);
   }
 }

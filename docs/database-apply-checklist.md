@@ -70,6 +70,7 @@ Status: verified on 2026-05-26.
 Follow-up schema note:
 
 - `map_edges.metadata jsonb not null default '{}'::jsonb` was added later for generated edge evidence and verified in the live Supabase project on 2026-06-12.
+- `tags` and `note_tags` were added later for note-content `[[tag]]` relationships and verified in the live Supabase project on 2026-07-03.
 
 After applying, verify:
 
@@ -80,6 +81,13 @@ After applying, verify:
 - `authenticated` has the intended table access. Verified.
 - Existing profile rows are still present. Verified.
 - New user signup creates a profile row. Trigger exists; final behavior should be tested with the next real signup.
+- Tag schema is live:
+  - `public.tags` exists with RLS enabled. Verified 2026-07-03.
+  - `public.note_tags` exists with RLS enabled. Verified 2026-07-03.
+  - `authenticated` has the intended tag and join-table grants. Verified 2026-07-03.
+  - `anon` has no tag or join-table access. Verified 2026-07-03.
+  - Ownership policies exist for tag and join-table select/insert/delete paths. Verified 2026-07-03.
+  - `tags_owner_normalized_name_unique` is present for case-insensitive tag identity. Verified 2026-07-03.
 
 ## Do Not Do Yet
 
