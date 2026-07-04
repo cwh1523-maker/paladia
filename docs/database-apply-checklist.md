@@ -89,7 +89,7 @@ After applying, verify:
   - `anon` has no tag or join-table access. Verified 2026-07-03.
   - Ownership policies exist for tag and join-table select/insert/delete paths. Verified 2026-07-03.
   - `tags_owner_normalized_name_unique` is present for case-insensitive tag identity. Verified 2026-07-03.
-  - Tag mutation RPCs are `security invoker`; `authenticated` can execute them and `anon` cannot. Verified 2026-07-04.
+  - Tag mutation RPCs are guarded `security definer` functions with explicit `auth.uid()` ownership checks; `authenticated` can execute them and `anon` cannot. Verified 2026-07-04.
   - Tag mutation helpers reject empty, malformed, and nested-path tags, and content replacement smoke checks pass. Verified 2026-07-04.
 
 ## Do Not Do Yet

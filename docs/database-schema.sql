@@ -84,6 +84,9 @@ begin
 end;
 $$;
 
+revoke execute on function private.regex_escape(text) from public;
+revoke execute on function private.normalize_tag_name(text) from public;
+
 -- App profile rows. Supabase Auth remains the source of truth for identity.
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -610,7 +613,7 @@ create or replace function public.rename_note_tag(
 )
 returns void
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
@@ -677,7 +680,7 @@ create or replace function public.delete_note_tag(
 )
 returns void
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare
