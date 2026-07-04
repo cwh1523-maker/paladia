@@ -220,15 +220,15 @@ Core loop:
 - Step 27 Revision slide deck Flutter persistence/view/export MVP: completed.
 - Step 28 Quiz generation quality and docs sync: completed.
 - Step 29 Android-first live speech capture into notes: completed.
-- Step 30 Tag-linked home graph foundation: in progress.
+- Step 30 Tag-linked home graph foundation: completed and physically reviewed on device.
   - Slice 1 tag parser/schema/repository sync: completed.
   - Slice 2 shared-tag home graph edges: completed and physically reviewed on device.
   - Slice 3 read-mode inline tag rendering: completed and physically reviewed on device.
   - Slice 4 editor tag suggestions: completed and physically reviewed on device.
-  - Slice 5 active tag graph filtering: completed with multi-select interaction and scroll-safe sheet, pending physical device review.
-  - Slice 6 tag hub home graph model and local layout persistence: completed in code, pending physical device review.
-  - Slice 7 tag management browse/search screen: completed in code, pending physical device review.
-  - Slice 8 tag rename/delete with Supabase RPCs: completed in code, pending physical device review.
+  - Slice 5 active tag graph filtering: completed and physically reviewed on device.
+  - Slice 6 tag hub home graph model and local layout persistence: completed and physically reviewed on device.
+  - Slice 7 tag management browse/search screen: completed and physically reviewed on device.
+  - Slice 8 tag rename/delete with Supabase RPCs: completed and physically reviewed on device.
 
 ## Next Direction
 
