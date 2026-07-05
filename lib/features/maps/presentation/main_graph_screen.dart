@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/tags/data/tag_model.dart';
@@ -7,7 +5,7 @@ import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 
-enum MainGraphEdgeKind { semantic, fallback }
+enum MainGraphEdgeKind { semantic }
 
 enum MainGraphNodeKind { note, tag }
 
@@ -110,7 +108,6 @@ class MainGraphEdgeBuilder {
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final noteIds = sortedNotes.map((note) => note.id).toSet();
     final tagIds = tags.map((tag) => tag.id).toSet();
-    final taggedNoteIds = <String>{};
     final semanticPairKeys = <String>{};
     final semanticEdges = <MainGraphEdge>[];
 
@@ -118,7 +115,6 @@ class MainGraphEdgeBuilder {
       if (!noteIds.contains(link.noteId) || !tagIds.contains(link.tagId)) {
         continue;
       }
-      taggedNoteIds.add(link.noteId);
       final sourceId = MainGraphNodeIds.tag(link.tagId);
       final targetId = MainGraphNodeIds.note(link.noteId);
       final key = _pairKey(sourceId, targetId);
@@ -132,22 +128,7 @@ class MainGraphEdgeBuilder {
       );
     }
 
-    final untaggedNoteIds = sortedNotes
-        .where((note) => !taggedNoteIds.contains(note.id))
-        .map((note) => MainGraphNodeIds.note(note.id))
-        .toList(growable: false);
-    final fallbackEdges = <MainGraphEdge>[];
-    for (var i = 1; i < untaggedNoteIds.length; i++) {
-      fallbackEdges.add(
-        MainGraphEdge(
-          sourceNodeId: untaggedNoteIds[i - 1],
-          targetNodeId: untaggedNoteIds[i],
-          kind: MainGraphEdgeKind.fallback,
-        ),
-      );
-    }
-
-    return [...fallbackEdges, ...semanticEdges];
+    return semanticEdges;
   }
 
   static Set<String> semanticNeighborIds({
@@ -318,9 +299,7 @@ class MainGraphScreen extends StatelessWidget {
                                 : 'Untitled Note'
                           : node.title,
                       kind: node.kind,
-                      radius: node.kind == MainGraphNodeKind.tag
-                          ? nodeRadius + 2
-                          : nodeRadius,
+                      radius: nodeRadius,
                       isSelected: isSelected,
                       isSemanticNeighbor: isSemanticNeighbor,
                       isDimmedByTagFilter: isDimmedByTagFilter,
@@ -381,137 +360,137 @@ class _MainGraphNode extends StatelessWidget {
   Widget build(BuildContext context) {
     final isTag = kind == MainGraphNodeKind.tag;
     final nodeOpacity = isDimmedByTagFilter ? 0.28 : 1.0;
-    final textOpacity = isDimmedByTagFilter ? 0.38 : labelOpacity;
+    final textOpacity = isDimmedByTagFilter ? 0.32 : labelOpacity;
     final active = isSelected || isSemanticNeighbor;
+    const notePrimary = Color(0xFF45B1E8);
+    const noteSecondary = Color(0xFF468FEA);
+    const noteSurface = Color(0xFF102235);
+    const tagPrimary = Color(0xFFE23D6F);
+    const tagSecondary = Color(0xFFB21F4A);
+    const tagSurface = Color(0xFF2A0D1A);
+    final accent = isTag ? tagPrimary : notePrimary;
+    final secondaryAccent = isTag ? tagSecondary : noteSecondary;
+    final nodeSurface = isTag ? tagSurface : noteSurface;
+    final borderAlpha = isSelected
+        ? 0.95
+        : isSemanticNeighbor
+        ? 0.74
+        : isTag
+        ? 0.7
+        : 0.58;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => onFocus(),
-      onPanStart: (_) => onFocus(),
-      onTap: onTap,
-      onPanUpdate: (d) => onPanUpdate(d.delta),
-      child: Opacity(
-        opacity: nodeOpacity,
-        child: SizedBox(
-          width: showLabel ? 186 : radius * 2,
-          height: 34,
-          child: Row(
-            children: [
-              Container(
-                width: radius * 2,
-                height: radius * 2,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: isTag
-                        ? active
-                              ? const [Color(0xFFDAD2FF), Color(0xFF8D7AE8)]
-                              : const [Color(0xFFC8BCF6), Color(0xFF7867B9)]
-                        : active
-                        ? const [Color(0xFFF7F9FC), Color(0xFFA4C7E9)]
-                        : const [Color(0xFFE0E4EA), Color(0xFF9AA4B2)],
-                  ),
-                  border: Border.all(
-                    color: isSelected
-                        ? Colors.white.withValues(alpha: 0.9)
-                        : active
-                        ? (isTag
-                                  ? const Color(0xFFC8BCF6)
-                                  : const Color(0xFFA4C7E9))
-                              .withValues(alpha: 0.58)
-                        : Colors.white.withValues(alpha: 0.38),
-                    width: active ? 1.3 : 0.9,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          (active
-                                  ? (isTag
-                                        ? const Color(0xFFC8BCF6)
-                                        : const Color(0xFFA4C7E9))
-                                  : Colors.white)
-                              .withValues(
-                                alpha: isSelected
-                                    ? 0.3
-                                    : isSemanticNeighbor
-                                    ? 0.18
-                                    : 0.08,
-                              ),
-                      blurRadius: active ? 20 : 10,
-                      spreadRadius: isSelected ? 2 : 0,
+    return Semantics(
+      button: true,
+      label: '${isTag ? 'Tag' : 'Note'} node, $title',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => onFocus(),
+        onPanStart: (_) => onFocus(),
+        onTap: onTap,
+        onPanUpdate: (d) => onPanUpdate(d.delta),
+        child: Opacity(
+          opacity: nodeOpacity,
+          child: SizedBox(
+            width: showLabel ? 188 : radius * 2,
+            height: 36,
+            child: Row(
+              children: [
+                Container(
+                  width: radius * 2,
+                  height: radius * 2,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: nodeSurface.withValues(alpha: active ? 0.96 : 0.84),
+                    border: Border.all(
+                      color: isSelected
+                          ? Colors.white.withValues(alpha: 0.94)
+                          : accent.withValues(alpha: borderAlpha),
+                      width: isSelected
+                          ? 2
+                          : isTag
+                          ? 1.9
+                          : active
+                          ? 1.55
+                          : 1.15,
                     ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.22),
-                      blurRadius: isSelected ? 14 : 9,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: isTag
-                    ? const Icon(
-                        Icons.sell_outlined,
-                        color: Color(0xFF17151F),
-                        size: 12,
-                      )
-                    : null,
-              ),
-              if (showLabel) ...[
-                const SizedBox(width: 7),
-                Expanded(
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 160),
-                    opacity: textOpacity,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(
-                          alpha: isTag
-                              ? isSelected
-                                    ? 0.42
-                                    : 0.26
-                              : isSelected
-                              ? 0.34
-                              : 0.16,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected
-                              ? (isTag
-                                        ? const Color(0xFFC8BCF6)
-                                        : const Color(0xFFA4C7E9))
-                                    .withValues(alpha: 0.38)
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(
+                          alpha: isSelected
+                              ? 0.38
                               : isSemanticNeighbor
-                              ? (isTag
-                                        ? const Color(0xFFC8BCF6)
-                                        : const Color(0xFFA4C7E9))
-                                    .withValues(alpha: 0.22)
-                              : Colors.white.withValues(alpha: 0.08),
+                              ? 0.24
+                              : isTag
+                              ? 0.14
+                              : 0.1,
                         ),
+                        blurRadius: active || isTag ? 18 : 12,
+                        spreadRadius: isSelected ? 2 : 0,
                       ),
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: active || isTag
-                              ? Colors.white
-                              : const Color(0xFFD6DCE5).withValues(alpha: 0.86),
-                          fontSize: isTag || isSelected ? 12 : 11.5,
-                          fontWeight: active || isTag
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.34),
+                        blurRadius: isSelected ? 14 : 9,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: isTag ? radius * 0.82 : radius * 0.7,
+                      height: isTag ? radius * 0.82 : radius * 0.7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: active ? accent : secondaryAccent,
                       ),
                     ),
                   ),
                 ),
+                if (showLabel) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 160),
+                      opacity: textOpacity,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(
+                            0xFF05080D,
+                          ).withValues(alpha: isSelected ? 0.58 : 0.38),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: active || isTag
+                                ? accent.withValues(alpha: active ? 0.36 : 0.2)
+                                : Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: active
+                                ? Colors.white
+                                : isTag
+                                ? const Color(0xFFFFD4DF)
+                                : const Color(
+                                    0xFFDDF6FF,
+                                  ).withValues(alpha: 0.9),
+                            fontSize: isTag || isSelected ? 12 : 11.5,
+                            fontWeight: active || isTag
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -538,18 +517,6 @@ class _MainGraphEdgesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (edges.isEmpty) return;
 
-    final fallbackPaint = Paint()
-      ..color = const Color(0xFFBFC6D4).withValues(alpha: 0.1)
-      ..strokeWidth = 1.2
-      ..style = PaintingStyle.stroke;
-    final dimmedFallbackPaint = Paint()
-      ..color = const Color(0xFFBFC6D4).withValues(alpha: 0.035)
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-    final selectedFallbackPaint = Paint()
-      ..color = const Color(0xFFBFC6D4).withValues(alpha: 0.18)
-      ..strokeWidth = 1.25
-      ..style = PaintingStyle.stroke;
     final semanticPaint = Paint()
       ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.3)
       ..strokeWidth = 1.75
@@ -578,50 +545,15 @@ class _MainGraphEdgesPainter extends CustomPainter {
           hasActiveTagFilter &&
           (!activeTagNodeIds.contains(edge.sourceNodeId) ||
               !activeTagNodeIds.contains(edge.targetNodeId));
-      if (edge.kind == MainGraphEdgeKind.semantic) {
-        canvas.drawLine(
-          from,
-          to,
-          isDimmedByTagFilter
-              ? dimmedSemanticPaint
-              : isSelectedEdge
-              ? selectedSemanticPaint
-              : semanticPaint,
-        );
-      } else {
-        _drawDashedLine(
-          canvas: canvas,
-          from: from,
-          to: to,
-          paint: isDimmedByTagFilter
-              ? dimmedFallbackPaint
-              : isSelectedEdge
-              ? selectedFallbackPaint
-              : fallbackPaint,
-        );
-      }
-    }
-  }
-
-  void _drawDashedLine({
-    required Canvas canvas,
-    required Offset from,
-    required Offset to,
-    required Paint paint,
-  }) {
-    const dashWidth = 10.0;
-    const dashGap = 7.0;
-    final delta = to - from;
-    final distance = delta.distance;
-    if (distance <= 0) return;
-    final direction = delta / distance;
-    var drawn = 0.0;
-
-    while (drawn < distance) {
-      final start = from + direction * drawn;
-      final end = from + direction * math.min(drawn + dashWidth, distance);
-      canvas.drawLine(start, end, paint);
-      drawn += dashWidth + dashGap;
+      canvas.drawLine(
+        from,
+        to,
+        isDimmedByTagFilter
+            ? dimmedSemanticPaint
+            : isSelectedEdge
+            ? selectedSemanticPaint
+            : semanticPaint,
+      );
     }
   }
 

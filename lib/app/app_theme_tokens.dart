@@ -170,9 +170,9 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: [
-        NexusColors.graphiteMuted,
-        NexusColors.brandBlue,
-        NexusColors.brandBlueMid,
+        NexusColors.lightCanvas,
+        NexusColors.lightSurfaceTint,
+        NexusColors.lightSurface,
       ],
     ),
   );
@@ -216,9 +216,9 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: [
-        NexusColors.graphite,
-        NexusColors.brandBlue,
-        NexusColors.brandBlueMid,
+        NexusColors.darkCanvas,
+        NexusColors.darkSurface,
+        Color(0xFF102132),
       ],
     ),
   );

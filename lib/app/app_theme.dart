@@ -26,7 +26,7 @@ class AppTheme {
   static const Color error = NexusColors.danger;
 
   static LinearGradient get authBackgroundGradient {
-    return lightTokens.authBackgroundGradient;
+    return darkTokens.authBackgroundGradient;
   }
 
   static ThemeData get light => _buildTheme(lightTokens, Brightness.light);

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:nexus/app/app_theme.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/auth_screen.dart';
 import 'package:nexus/features/maps/presentation/main_map_screen.dart';
@@ -56,11 +56,12 @@ class _AuthBootstrapScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
 
     return Scaffold(
-      backgroundColor: AppTheme.darkCanvas,
+      backgroundColor: tokens.canvas,
       body: DecoratedBox(
-        decoration: BoxDecoration(gradient: AppTheme.authBackgroundGradient),
+        decoration: BoxDecoration(gradient: tokens.authBackgroundGradient),
         child: SafeArea(
           child: Center(
             child: Padding(
@@ -69,11 +70,9 @@ class _AuthBootstrapScreen extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 360),
                 padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
+                  color: tokens.surface.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -82,12 +81,12 @@ class _AuthBootstrapScreen extends StatelessWidget {
                       width: 74,
                       height: 74,
                       decoration: BoxDecoration(
-                        color: AppTheme.primaryAccent.withValues(alpha: 0.18),
+                        color: tokens.brandSoft.withValues(alpha: 0.36),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.account_tree_rounded,
-                        color: AppTheme.primaryAccent,
+                        color: tokens.brand,
                         size: 38,
                       ),
                     ),
@@ -95,7 +94,7 @@ class _AuthBootstrapScreen extends StatelessWidget {
                     Text(
                       'NEXUS',
                       style: theme.textTheme.headlineMedium?.copyWith(
-                        color: Colors.white,
+                        color: tokens.textPrimary,
                         letterSpacing: 4,
                         fontWeight: FontWeight.w800,
                       ),
@@ -105,7 +104,7 @@ class _AuthBootstrapScreen extends StatelessWidget {
                       message,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge?.copyWith(
-                        color: Colors.white70,
+                        color: tokens.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 22),

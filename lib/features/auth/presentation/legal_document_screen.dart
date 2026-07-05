@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 
 class LegalDocumentScreen extends StatelessWidget {
@@ -19,7 +18,7 @@ class LegalDocumentScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: tokens.canvas,
-      appBar: AppBar(title: Text(title), foregroundColor: tokens.textInverse),
+      appBar: AppBar(title: Text(title), foregroundColor: tokens.textPrimary),
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: tokens.authBackgroundGradient),
         child: SafeArea(
@@ -33,11 +32,9 @@ class LegalDocumentScreen extends StatelessWidget {
                 return Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
+                    color: tokens.surface.withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: tokens.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,21 +48,21 @@ class LegalDocumentScreen extends StatelessWidget {
                         ),
                         child: Icon(
                           Icons.shield_outlined,
-                          color: tokens.brandSoft,
+                          color: tokens.brand,
                         ),
                       ),
                       const SizedBox(height: 16),
                       Text(
                         title,
                         style: theme.textTheme.titleLarge?.copyWith(
-                          color: Colors.white,
+                          color: tokens.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         'Review the key points for your Nexus account before continuing back to sign in or sign up.',
                         style: theme.textTheme.bodyMedium?.copyWith(
-                          color: Colors.white70,
+                          color: tokens.textSecondary,
                         ),
                       ),
                     ],
@@ -77,9 +74,9 @@ class LegalDocumentScreen extends StatelessWidget {
               return Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppTheme.warmSurfaceRaised,
+                  color: tokens.surface.withValues(alpha: 0.82),
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.outlineSoft),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -87,14 +84,14 @@ class LegalDocumentScreen extends StatelessWidget {
                     Text(
                       section.heading,
                       style: theme.textTheme.titleMedium?.copyWith(
-                        color: AppTheme.textPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 10),
                     Text(
                       section.body,
                       style: theme.textTheme.bodyLarge?.copyWith(
-                        color: AppTheme.textPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ],

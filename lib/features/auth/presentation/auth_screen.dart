@@ -55,7 +55,7 @@ class _AuthScreenState extends State<AuthScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.warmSurfaceRaised,
+        backgroundColor: AppTheme.darkPanelRaised,
         title: const Row(
           children: [
             Icon(
@@ -244,7 +244,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                           textAlign: TextAlign.center,
                                           style: theme.textTheme.labelLarge
                                               ?.copyWith(
-                                                color: AppTheme.textPrimary,
+                                                color: tokens.textPrimary,
                                                 fontWeight: FontWeight.w700,
                                               ),
                                         ),
@@ -389,7 +389,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                         children: [
                                           Expanded(
                                             child: Divider(
-                                              color: AppTheme.outlineSoft
+                                              color: tokens.border
                                                   .withValues(alpha: 0.9),
                                             ),
                                           ),
@@ -401,13 +401,13 @@ class _AuthScreenState extends State<AuthScreen> {
                                               'or',
                                               style: theme.textTheme.bodyMedium
                                                   ?.copyWith(
-                                                    color: AppTheme.textMuted,
+                                                    color: tokens.textMuted,
                                                   ),
                                             ),
                                           ),
                                           Expanded(
                                             child: Divider(
-                                              color: AppTheme.outlineSoft
+                                              color: tokens.border
                                                   .withValues(alpha: 0.9),
                                             ),
                                           ),
@@ -435,11 +435,9 @@ class _AuthScreenState extends State<AuthScreen> {
                               vertical: 14,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.08),
-                              ),
+                              color: tokens.surface.withValues(alpha: 0.82),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: tokens.border),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -449,7 +447,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       ? "Don't have an account yet?"
                                       : 'Already have an account?',
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: Colors.white70,
+                                    color: tokens.textSecondary,
                                   ),
                                 ),
                                 TextButton(
@@ -475,12 +473,14 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Widget _buildConsentBlock(ThemeData theme) {
+    final tokens = context.nexusTokens;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.warmSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.outlineSoft),
+        color: tokens.surfaceTint.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,7 +502,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     Text(
                       'Agree before continuing',
                       style: theme.textTheme.titleMedium?.copyWith(
-                        color: AppTheme.textPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -585,27 +585,33 @@ class _AuthBackdrop extends StatelessWidget {
       child: Stack(
         children: [
           Positioned(
-            top: -80,
-            right: -40,
-            child: Container(
-              width: 220,
-              height: 220,
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: tokens.brandSoft.withValues(alpha: 0.18),
+                border: Border(
+                  bottom: BorderSide(
+                    color: tokens.brand.withValues(alpha: 0.08),
+                  ),
+                ),
               ),
+              child: const SizedBox(height: 112),
             ),
           ),
           Positioned(
-            left: -70,
-            bottom: 60,
-            child: Container(
-              width: 180,
-              height: 180,
+            left: 24,
+            right: 24,
+            bottom: 28,
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: tokens.source.withValues(alpha: 0.12),
+                border: Border(
+                  top: BorderSide(
+                    color: tokens.source.withValues(alpha: 0.12),
+                  ),
+                ),
               ),
+              child: const SizedBox(height: 1),
             ),
           ),
         ],
@@ -630,21 +636,21 @@ class _BrandHeader extends StatelessWidget {
           width: 76,
           height: 76,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.08),
+            color: tokens.brandSoft.withValues(alpha: 0.4),
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            border: Border.all(color: tokens.brand.withValues(alpha: 0.16)),
           ),
           child: Icon(
             Icons.account_tree_rounded,
             size: 38,
-            color: tokens.brandSoft,
+            color: tokens.brand,
           ),
         ),
         const SizedBox(height: 18),
         Text(
           'NEXUS',
           style: theme.textTheme.headlineMedium?.copyWith(
-            color: Colors.white,
+            color: tokens.textPrimary,
             letterSpacing: 4,
             fontWeight: FontWeight.w800,
           ),
@@ -655,7 +661,9 @@ class _BrandHeader extends StatelessWidget {
               ? 'Return to your visual study workspace.'
               : 'Create a home for your notes and maps.',
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyLarge?.copyWith(color: Colors.white70),
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: tokens.textSecondary,
+          ),
         ),
       ],
     );

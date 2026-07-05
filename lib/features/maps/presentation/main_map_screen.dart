@@ -1589,8 +1589,8 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   @override
   Widget build(BuildContext context) {
-    const Color darkCanvas = Color(0xFF1A1918);
-    const Color darkPanel = Color(0xFF1F1F22);
+    const Color darkCanvas = NexusColors.darkCanvas;
+    const Color darkPanel = NexusColors.darkSurfaceRaised;
     const Color primaryPurple = Color(0xFFC8BCF6);
     const Color textGrey = Color(0xFFC0BFBD);
 
@@ -1797,21 +1797,21 @@ class _MainMapScreenState extends State<MainMapScreen>
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
                         curve: Curves.easeOutCubic,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(
-                            alpha: _selectedMapId == null ? 0.18 : 0.26,
-                          ),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: _selectedMapId == null
-                                ? Colors.white10
-                                : primaryPurple.withValues(alpha: 0.22),
-                          ),
-                        ),
+                        padding: _selectedMapId == null
+                            ? EdgeInsets.zero
+                            : const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                        decoration: _selectedMapId == null
+                            ? null
+                            : BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.26),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: primaryPurple.withValues(alpha: 0.22),
+                                ),
+                              ),
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 220),
                           switchInCurve: Curves.easeOutCubic,
@@ -1828,36 +1828,42 @@ class _MainMapScreenState extends State<MainMapScreen>
                               ),
                             );
                           },
-                          child: Column(
-                            key: ValueKey<String>(
-                              '${_selectedMapId ?? 'workspace'}-${_isDashboardOpen ? 'dashboard' : 'canvas'}',
-                            ),
-                            children: [
-                              Text(
-                                _selectedMapId == null
-                                    ? 'Workspace Overview'
-                                    : (_selectedMapTitle ?? 'Map Canvas'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 16,
+                          child: _selectedMapId == null
+                              ? const Text(
+                                  key: ValueKey<String>('graph-view-title'),
+                                  'Graph View',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16,
+                                  ),
+                                )
+                              : Column(
+                                  key: ValueKey<String>(
+                                    '${_selectedMapId ?? 'workspace'}-${_isDashboardOpen ? 'dashboard' : 'canvas'}',
+                                  ),
+                                  children: [
+                                    Text(
+                                      _selectedMapTitle ?? 'Map Canvas',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Node map canvas',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.68,
+                                        ),
+                                        fontSize: 12,
+                                        height: 1.2,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _selectedMapId == null
-                                    ? (_isDashboardOpen
-                                          ? 'Browsing pinned and recent maps'
-                                          : 'Notes, maps, and graph workspace')
-                                    : 'Node map canvas',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.68),
-                                  fontSize: 12,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                       ),
                       IconButton(

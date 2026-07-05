@@ -168,7 +168,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       child: Scaffold(
         backgroundColor: tokens.canvas,
         appBar: AppBar(
-          foregroundColor: tokens.textInverse,
+          foregroundColor: tokens.textPrimary,
           title: const Text('Reset password'),
         ),
         body: DecoratedBox(
@@ -183,7 +183,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   Text(
                     'Recover your account without leaving the flow.',
                     style: theme.textTheme.bodyLarge?.copyWith(
-                      color: Colors.white70,
+                      color: tokens.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -274,6 +274,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Widget _buildOtpStep() {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
     const borderRadius = BorderRadius.all(Radius.circular(16));
 
     final defaultPinTheme = PinTheme(
@@ -281,11 +282,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       height: 58,
       textStyle: theme.textTheme.titleLarge?.copyWith(
         fontSize: 22,
-        color: AppTheme.textPrimary,
+        color: tokens.textPrimary,
       ),
       decoration: BoxDecoration(
-        color: AppTheme.warmSurface,
-        border: Border.all(color: AppTheme.outlineSoft),
+        color: tokens.surface,
+        border: Border.all(color: tokens.border),
         borderRadius: borderRadius,
       ),
     );
@@ -436,6 +437,7 @@ class _StepProgress extends StatelessWidget {
       (ResetStep.otp, 'Verify'),
       (ResetStep.newPassword, 'Password'),
     ];
+    final tokens = context.nexusTokens;
 
     return Row(
       children: steps.map((step) {
@@ -452,19 +454,19 @@ class _StepProgress extends StatelessWidget {
                     ? AppTheme.primaryAccent
                     : isReached
                     ? AppTheme.primaryAccent.withValues(alpha: 0.22)
-                    : AppTheme.warmSurface,
+                    : tokens.surface,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(
                   color: isReached
                       ? AppTheme.primaryAccentStrong.withValues(alpha: 0.5)
-                      : AppTheme.outlineSoft,
+                      : tokens.border,
                 ),
               ),
               child: Text(
                 step.$2,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: AppTheme.textPrimary,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -490,6 +492,7 @@ class _StepHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
 
     return Column(
       children: [
@@ -500,7 +503,7 @@ class _StepHeader extends StatelessWidget {
             color: AppTheme.primaryAccent.withValues(alpha: 0.3),
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, color: AppTheme.textPrimary, size: 30),
+          child: Icon(icon, color: tokens.textPrimary, size: 30),
         ),
         const SizedBox(height: 16),
         Text(

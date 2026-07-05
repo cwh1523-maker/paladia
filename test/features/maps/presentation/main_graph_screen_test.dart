@@ -56,7 +56,7 @@ void main() {
       ]);
     });
 
-    test('keeps fallback edges only between untagged notes', () {
+    test('leaves untagged notes isolated while keeping tag edges', () {
       final edges = MainGraphEdgeBuilder.build(
         notes: [
           note('tagged-a', 0),
@@ -72,11 +72,6 @@ void main() {
       );
 
       expect(edges, [
-        const MainGraphEdge(
-          sourceNodeId: 'note:untagged-a',
-          targetNodeId: 'note:untagged-b',
-          kind: MainGraphEdgeKind.fallback,
-        ),
         const MainGraphEdge(
           sourceNodeId: 'tag:tag-1',
           targetNodeId: 'note:tagged-a',
@@ -131,9 +126,9 @@ void main() {
             kind: MainGraphEdgeKind.semantic,
           ),
           MainGraphEdge(
-            sourceNodeId: 'note:note-a',
+            sourceNodeId: 'tag:tag-2',
             targetNodeId: 'note:note-b',
-            kind: MainGraphEdgeKind.fallback,
+            kind: MainGraphEdgeKind.semantic,
           ),
         ],
       );
