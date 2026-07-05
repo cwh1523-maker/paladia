@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
+import 'package:nexus/features/maps/presentation/main_graph_hint_store.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
 import 'package:nexus/features/maps/presentation/main_graph_layout_store.dart';
 import 'package:nexus/features/maps/presentation/main_graph_screen.dart';
@@ -44,11 +45,13 @@ class _MainMapScreenState extends State<MainMapScreen>
   static const double _mainMinReadableScale = 0.68;
   static const double _mainTopPanelReserve = 150;
   static const double _mainBottomPanelReserve = 56;
+  static const double _mainCanvasSafeInset = 220;
 
   final _mapsRepository = const MapsRepository();
   final _profileRepository = const ProfileRepository();
   final _tagsRepository = const TagsRepository();
   final _mainGraphLayoutStore = const MainGraphLayoutStore();
+  final _mainGraphHintStore = const MainGraphHintStore();
   final TransformationController _transformController =
       TransformationController();
 
@@ -77,6 +80,9 @@ class _MainMapScreenState extends State<MainMapScreen>
   bool _mainGraphLayoutLoaded = false;
   Set<String> _activeGraphTagFilterIds = const <String>{};
   Map<String, String> _activeGraphTagFilterNamesById = const <String, String>{};
+  MainGraphTagFilterMode _activeGraphTagFilterMode =
+      MainGraphTagFilterMode.any;
+  bool _mainGraphOneNoteHintDismissed = false;
 
   @override
   void initState() {
@@ -90,6 +96,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     _transformController.value = Matrix4.identity();
     _transformController.addListener(_onTransformChanged);
     unawaited(_restoreMainGraphLayout());
+    unawaited(_loadMainGraphHintState());
     _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
       _,
     ) {
@@ -124,6 +131,95 @@ class _MainMapScreenState extends State<MainMapScreen>
       _noteTagLinksFuture = _buildNoteTagLinksFuture();
       _notesStream = _buildNotesStream();
     });
+    unawaited(_reconcileActiveGraphTagFilters());
+    unawaited(_loadMainGraphHintState());
+  }
+
+  Future<void> _loadMainGraphHintState() async {
+    final dismissed = await _mainGraphHintStore.isOneNoteHintDismissed();
+    if (!mounted || dismissed == _mainGraphOneNoteHintDismissed) return;
+    setState(() {
+      _mainGraphOneNoteHintDismissed = dismissed;
+    });
+  }
+
+  void _dismissMainGraphOneNoteHint() {
+    if (!_mainGraphOneNoteHintDismissed) {
+      setState(() {
+        _mainGraphOneNoteHintDismissed = true;
+      });
+    }
+    unawaited(_mainGraphHintStore.setOneNoteHintDismissed(true));
+  }
+
+  void _resetMainGraphEmptyViewport() {
+    if (_selectedMapId != null) return;
+
+    final identity = Matrix4.identity();
+    if (_matrixStorageEquals(_transformController.value, identity) &&
+        (_currentScale - 1.0).abs() < 0.01) {
+      return;
+    }
+
+    _transformController.value = identity;
+    if (!mounted) return;
+    setState(() {
+      _currentScale = 1.0;
+    });
+  }
+
+  bool _matrixStorageEquals(Matrix4 first, Matrix4 second) {
+    final a = first.storage;
+    final b = second.storage;
+    for (var i = 0; i < a.length; i++) {
+      if ((a[i] - b[i]).abs() > 0.0001) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _reconcileActiveGraphTagFilters() async {
+    if (_activeGraphTagFilterIds.isEmpty) {
+      return;
+    }
+
+    try {
+      final tags = await _tagsRepository.fetchTags();
+      if (!mounted) return;
+
+      final tagsById = {for (final tag in tags) tag.id: tag};
+      final nextIds = _activeGraphTagFilterIds
+          .where(tagsById.containsKey)
+          .toSet();
+      final nextNames = {
+        for (final tagId in nextIds) tagId: tagsById[tagId]!.name,
+      };
+      final removedSelectedTag =
+          _selectedMainGraphNodeId != null &&
+          _selectedMainGraphNodeId!.startsWith('tag:') &&
+          !nextIds.contains(_selectedMainGraphNodeId!.substring(4));
+      final idsChanged =
+          nextIds.length != _activeGraphTagFilterIds.length ||
+          !nextIds.containsAll(_activeGraphTagFilterIds);
+      final namesChanged = nextNames.entries.any(
+        (entry) => _activeGraphTagFilterNamesById[entry.key] != entry.value,
+      );
+
+      if (!idsChanged && !namesChanged && !removedSelectedTag) {
+        return;
+      }
+
+      setState(() {
+        _activeGraphTagFilterIds = nextIds;
+        _activeGraphTagFilterNamesById = nextNames;
+        if (removedSelectedTag) {
+          _selectedMainGraphNodeId = null;
+        }
+      });
+    } catch (_) {
+      // Filter reconciliation is best-effort UI cleanup after tag mutations.
+    }
   }
 
   Route<T> _buildWorkspaceRoute<T>(Widget child) {
@@ -766,11 +862,8 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   String get _activeGraphTagFilterSummary {
     if (_activeGraphTagFilterIds.isEmpty) return '';
-    if (_activeGraphTagFilterIds.length == 1) {
-      final tagId = _activeGraphTagFilterIds.first;
-      return _activeGraphTagFilterNamesById[tagId] ?? '1 tag';
-    }
-    return '${_activeGraphTagFilterIds.length} tags';
+    final count = _activeGraphTagFilterIds.length;
+    return '$count tag${count == 1 ? '' : 's'} active';
   }
 
   String get _activeGraphTagFilterDetail {
@@ -783,9 +876,14 @@ class _MainMapScreenState extends State<MainMapScreen>
         .whereType<String>()
         .toList(growable: false);
     if (names.isEmpty) {
-      return 'Active: ${_activeGraphTagFilterIds.length} tags';
+      return _activeGraphTagFilterMode == MainGraphTagFilterMode.all
+          ? 'Showing notes matching all selected tags.'
+          : 'Showing notes matching any selected tag.';
     }
-    return 'Active: ${names.join(', ')}';
+    final modeText = _activeGraphTagFilterMode == MainGraphTagFilterMode.all
+        ? 'All selected'
+        : 'Any selected';
+    return '$modeText: ${names.join(', ')}';
   }
 
   void _toggleGraphTagFilter(TagModel tag) {
@@ -810,6 +908,14 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       _activeGraphTagFilterIds = const <String>{};
       _activeGraphTagFilterNamesById = const <String, String>{};
+      _selectedMainGraphNodeId = null;
+    });
+  }
+
+  void _setGraphTagFilterMode(MainGraphTagFilterMode mode) {
+    if (_activeGraphTagFilterMode == mode) return;
+    setState(() {
+      _activeGraphTagFilterMode = mode;
       _selectedMainGraphNodeId = null;
     });
   }
@@ -939,6 +1045,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                                   height: 1.25,
                                 ),
                               ),
+                              const SizedBox(height: 14),
+                              _buildGraphFilterModeControl(refreshSheet),
                               const SizedBox(height: 18),
                               if (snapshot.connectionState ==
                                   ConnectionState.waiting)
@@ -1082,6 +1190,97 @@ class _MainMapScreenState extends State<MainMapScreen>
     );
   }
 
+  Widget _buildGraphFilterModeControl(StateSetter refreshSheet) {
+    const filterAccent = Color(0xFF45B1E8);
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.24),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildGraphFilterModeOption(
+              label: 'Any',
+              semanticsLabel: 'Match any selected tag',
+              mode: MainGraphTagFilterMode.any,
+              accent: filterAccent,
+              refreshSheet: refreshSheet,
+            ),
+          ),
+          Expanded(
+            child: _buildGraphFilterModeOption(
+              label: 'All',
+              semanticsLabel: 'Match all selected tags',
+              mode: MainGraphTagFilterMode.all,
+              accent: filterAccent,
+              refreshSheet: refreshSheet,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGraphFilterModeOption({
+    required String label,
+    required String semanticsLabel,
+    required MainGraphTagFilterMode mode,
+    required Color accent,
+    required StateSetter refreshSheet,
+  }) {
+    final selected = _activeGraphTagFilterMode == mode;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semanticsLabel,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          splashColor: accent.withValues(alpha: 0.12),
+          highlightColor: accent.withValues(alpha: 0.08),
+          onTap: () {
+            _setGraphTagFilterMode(mode);
+            refreshSheet(() {});
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+              color: selected
+                  ? accent.withValues(alpha: 0.18)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected
+                    ? accent.withValues(alpha: 0.34)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: selected ? Colors.white : Colors.white70,
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildClearGraphFiltersButton(StateSetter refreshSheet) {
     const primaryPurple = Color(0xFFC8BCF6);
     final enabled = _hasActiveGraphTagFilters;
@@ -1162,10 +1361,15 @@ class _MainMapScreenState extends State<MainMapScreen>
 
     setState(() {
       if (snapshot != null) {
-        _mainGraphPositions = snapshot.positions;
-        _mainGraphLayoutRestored = snapshot.positions.isNotEmpty;
+        final normalized = _insetMainGraphPositions(snapshot.positions);
+        final shifted = normalized.length == snapshot.positions.length &&
+            normalized.entries.any(
+              (entry) => snapshot.positions[entry.key] != entry.value,
+            );
+        _mainGraphPositions = normalized;
+        _mainGraphLayoutRestored = normalized.isNotEmpty && !shifted;
         final transform = snapshot.transform;
-        if (transform != null) {
+        if (transform != null && !shifted) {
           _transformController.value = Matrix4.fromList(transform);
           _currentScale = _transformController.value.getMaxScaleOnAxis();
         }
@@ -1235,7 +1439,10 @@ class _MainMapScreenState extends State<MainMapScreen>
       final noteNode = noteNodes[i];
       final t = i / math.max(1, noteNodes.length - 1);
       final angle = (i * 2.3999632297);
-      final radius = 126 + ((maxRadius - 64) * math.sqrt(t));
+      final minNoteRadius = tagNodes.isEmpty ? 126.0 : 238.0;
+      final radius =
+          minNoteRadius +
+          (math.max(0.0, maxRadius - minNoteRadius) * math.sqrt(t));
       positions[noteNode.id] = _clampMainGraphPosition(
         Offset(
           center.dx + (radius * math.cos(angle)),
@@ -1351,8 +1558,32 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   Offset _clampMainGraphPosition(Offset position) {
     return Offset(
-      position.dx.clamp(_nodeRadius, _canvasSize - _mainFitNodeWidth),
-      position.dy.clamp(_nodeRadius, _canvasSize - _mainFitNodeHeight),
+      position.dx.clamp(
+        _mainCanvasSafeInset,
+        _canvasSize - _mainFitNodeWidth - _mainCanvasSafeInset,
+      ),
+      position.dy.clamp(
+        _mainCanvasSafeInset,
+        _canvasSize - _mainFitNodeHeight - _mainCanvasSafeInset,
+      ),
+    );
+  }
+
+  Map<String, Offset> _insetMainGraphPositions(Map<String, Offset> positions) {
+    if (positions.isEmpty) return positions;
+
+    final bounds = _mainGraphPositionBounds(positions);
+    final dx = math.max(0.0, _mainCanvasSafeInset - bounds.left);
+    final dy = math.max(0.0, _mainCanvasSafeInset - bounds.top);
+    if (dx == 0 && dy == 0) {
+      return positions;
+    }
+
+    return positions.map(
+      (key, value) => MapEntry(
+        key,
+        _clampMainGraphPosition(value.translate(dx, dy)),
+      ),
     );
   }
 
@@ -1627,6 +1858,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                         nodeRadius: _nodeRadius,
                         selectedNodeId: _selectedMainGraphNodeId,
                         activeTagIds: _activeGraphTagFilterIds,
+                        activeTagFilterMode: _activeGraphTagFilterMode,
+                        showOneNoteHint: !_mainGraphOneNoteHintDismissed,
                         onNodeFocus: _focusMainNode,
                         onNodeDrag: _dragMainNode,
                         onNoteTap: (note) async {
@@ -1640,6 +1873,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                         onTagTap: (tag) {
                           _focusMainNode(MainGraphNodeIds.tag(tag.id));
                         },
+                        onCreateNote: _openNewNote,
+                        onDismissOneNoteHint: _dismissMainGraphOneNoteHint,
+                        onEmptyGraphObserved: _resetMainGraphEmptyViewport,
                       )
                     : NoteDetailGraphScreen(
                         selectedMapId: _selectedMapId,
@@ -1908,22 +2144,25 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Widget _buildGraphTagFilterButton() {
-    const primaryPurple = Color(0xFFC8BCF6);
+    const filterAccent = Color(0xFF45B1E8);
     final hasFilter = _hasActiveGraphTagFilters;
     final summary = _activeGraphTagFilterSummary;
+    final modeLabel = _activeGraphTagFilterMode == MainGraphTagFilterMode.all
+        ? 'matching all selected tags'
+        : 'matching any selected tag';
 
     return Semantics(
       button: true,
       label: hasFilter
-          ? 'Graph filter active: $summary'
+          ? 'Graph filter active: $summary, $modeLabel'
           : 'Open graph tag filter',
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
-          splashColor: primaryPurple.withValues(alpha: 0.12),
-          highlightColor: primaryPurple.withValues(alpha: 0.06),
+          splashColor: filterAccent.withValues(alpha: 0.12),
+          highlightColor: filterAccent.withValues(alpha: 0.06),
           onTap: _openGraphTagFilterSheet,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
@@ -1943,7 +2182,7 @@ class _MainMapScreenState extends State<MainMapScreen>
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: hasFilter
-                    ? primaryPurple.withValues(alpha: 0.34)
+                    ? filterAccent.withValues(alpha: 0.38)
                     : Colors.white.withValues(alpha: 0.1),
               ),
               boxShadow: [
@@ -1961,7 +2200,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                   hasFilter
                       ? Icons.filter_alt_rounded
                       : Icons.filter_alt_outlined,
-                  color: hasFilter ? primaryPurple : Colors.white,
+                  color: hasFilter ? filterAccent : Colors.white,
                   size: 19,
                 ),
                 if (hasFilter) ...[
@@ -1972,7 +2211,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: primaryPurple,
+                        color: filterAccent,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),

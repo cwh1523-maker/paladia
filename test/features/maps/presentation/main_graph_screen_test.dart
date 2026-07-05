@@ -136,7 +136,7 @@ void main() {
       expect(neighbors, {'note:note-a'});
     });
 
-    test('identifies graph nodes belonging to active tag filters', () {
+    test('identifies graph nodes matching any active tag filter', () {
       final nodeIds = MainGraphEdgeBuilder.nodeIdsForTags(
         tagIds: {'tag-1', 'tag-3'},
         noteTagLinks: const [
@@ -153,6 +153,25 @@ void main() {
         'note:note-a',
         'note:note-c',
         'note:note-d',
+      });
+    });
+
+    test('identifies graph nodes matching all active tag filters', () {
+      final nodeIds = MainGraphEdgeBuilder.nodeIdsForTags(
+        tagIds: {'tag-1', 'tag-3'},
+        mode: MainGraphTagFilterMode.all,
+        noteTagLinks: const [
+          NoteTagLinkModel(noteId: 'note-a', tagId: 'tag-1'),
+          NoteTagLinkModel(noteId: 'note-a', tagId: 'tag-3'),
+          NoteTagLinkModel(noteId: 'note-b', tagId: 'tag-1'),
+          NoteTagLinkModel(noteId: 'note-c', tagId: 'tag-3'),
+        ],
+      );
+
+      expect(nodeIds, {
+        'tag:tag-1',
+        'tag:tag-3',
+        'note:note-a',
       });
     });
 

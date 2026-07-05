@@ -35,6 +35,7 @@ class AuthRepository {
     await supabaseClient.auth.signInWithOAuth(
       OAuthProvider.google,
       redirectTo: kIsWeb ? null : _mobileOAuthRedirect,
+      scopes: 'openid email profile',
       authScreenLaunchMode: kIsWeb
           ? LaunchMode.platformDefault
           : LaunchMode.externalApplication,

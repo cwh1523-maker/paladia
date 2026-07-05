@@ -1,13 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/tags/data/tag_model.dart';
-import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 
 enum MainGraphEdgeKind { semantic }
 
 enum MainGraphNodeKind { note, tag }
+
+enum MainGraphTagFilterMode { any, all }
 
 class MainGraphNodeIds {
   const MainGraphNodeIds._();
@@ -146,14 +149,30 @@ class MainGraphEdgeBuilder {
   static Set<String> nodeIdsForTags({
     required List<NoteTagLinkModel> noteTagLinks,
     required Set<String> tagIds,
+    MainGraphTagFilterMode mode = MainGraphTagFilterMode.any,
   }) {
     if (tagIds.isEmpty) return const <String>{};
-    final nodeIds = <String>{};
+    final nodeIds = tagIds.map(MainGraphNodeIds.tag).toSet();
+    final tagsByNoteId = <String, Set<String>>{};
+
     for (final link in noteTagLinks) {
-      if (!tagIds.contains(link.tagId)) continue;
-      nodeIds.add(MainGraphNodeIds.tag(link.tagId));
-      nodeIds.add(MainGraphNodeIds.note(link.noteId));
+      if (!tagIds.contains(link.tagId)) {
+        continue;
+      }
+      tagsByNoteId
+          .putIfAbsent(link.noteId, () => <String>{})
+          .add(link.tagId);
     }
+
+    for (final entry in tagsByNoteId.entries) {
+      final matches = mode == MainGraphTagFilterMode.all
+          ? entry.value.containsAll(tagIds)
+          : entry.value.isNotEmpty;
+      if (matches) {
+        nodeIds.add(MainGraphNodeIds.note(entry.key));
+      }
+    }
+
     return nodeIds;
   }
 
@@ -173,10 +192,15 @@ class MainGraphScreen extends StatelessWidget {
     required this.nodeRadius,
     required this.selectedNodeId,
     this.activeTagIds = const <String>{},
+    this.activeTagFilterMode = MainGraphTagFilterMode.any,
+    this.showOneNoteHint = false,
     required this.onNodeFocus,
     required this.onNodeDrag,
     required this.onNoteTap,
     required this.onTagTap,
+    required this.onCreateNote,
+    required this.onDismissOneNoteHint,
+    required this.onEmptyGraphObserved,
   });
 
   final Stream<List<NoteModel>> notesStream;
@@ -187,10 +211,15 @@ class MainGraphScreen extends StatelessWidget {
   final double nodeRadius;
   final String? selectedNodeId;
   final Set<String> activeTagIds;
+  final MainGraphTagFilterMode activeTagFilterMode;
+  final bool showOneNoteHint;
   final void Function(String nodeId) onNodeFocus;
   final void Function(String nodeId, Offset delta) onNodeDrag;
   final Future<void> Function(NoteModel note) onNoteTap;
   final void Function(TagModel tag) onTagTap;
+  final VoidCallback onCreateNote;
+  final VoidCallback onDismissOneNoteHint;
+  final VoidCallback onEmptyGraphObserved;
 
   @override
   Widget build(BuildContext context) {
@@ -216,11 +245,11 @@ class MainGraphScreen extends StatelessWidget {
 
         final notes = snapshot.data ?? const <NoteModel>[];
         if (notes.isEmpty) {
-          return const EmptyState(
-            message: 'Create a note to start your graph.',
-            icon: Icons.account_tree_outlined,
-            textStyle: TextStyle(color: Colors.white54, fontSize: 18),
-            iconColor: Colors.white30,
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            onEmptyGraphObserved();
+          });
+          return _MainGraphEmptyState(
+            onCreateNote: onCreateNote,
           );
         }
 
@@ -260,8 +289,10 @@ class MainGraphScreen extends StatelessWidget {
             final activeTagNodeIds = MainGraphEdgeBuilder.nodeIdsForTags(
               noteTagLinks: noteTagLinks,
               tagIds: activeTagIds,
+              mode: activeTagFilterMode,
             );
             final hasActiveTagFilter = activeTagIds.isNotEmpty;
+            final shouldShowOneNoteHint = showOneNoteHint && notes.length == 1;
 
             return Stack(
               children: [
@@ -320,11 +351,199 @@ class MainGraphScreen extends StatelessWidget {
                     ),
                   );
                 }),
+                if (shouldShowOneNoteHint)
+                  Positioned(
+                    left: 24,
+                    top: 150,
+                    child: _MainGraphHintBubble(
+                      onDismiss: onDismissOneNoteHint,
+                    ),
+                  ),
               ],
             );
           },
         );
       },
+    );
+  }
+}
+
+class _MainGraphEmptyState extends StatelessWidget {
+  const _MainGraphEmptyState({required this.onCreateNote});
+
+  final VoidCallback onCreateNote;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewport = MediaQuery.sizeOf(context);
+    final width = (viewport.width - 48).clamp(260.0, 380.0).toDouble();
+    final left = math.max(24.0, (viewport.width - width) / 2);
+    final top = math.max(150.0, viewport.height * 0.34);
+
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          top: top,
+          width: width,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFF070B12).withValues(alpha: 0.68),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 28,
+                  offset: const Offset(0, 16),
+                ),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFF45B1E8).withValues(alpha: 0.12),
+                      border: Border.all(
+                        color: const Color(0xFF45B1E8).withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.account_tree_outlined,
+                      color: Color(0xFF9EDBFF),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'No notes yet',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Create a note and it will appear in this graph space.',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.58),
+                      fontSize: 13,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: onCreateNote,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF45B1E8),
+                      foregroundColor: const Color(0xFF041018),
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    label: const Text(
+                      'Create note',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MainGraphHintBubble extends StatelessWidget {
+  const _MainGraphHintBubble({required this.onDismiss});
+
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewport = MediaQuery.sizeOf(context);
+    final width = (viewport.width - 48).clamp(260.0, 320.0).toDouble();
+
+    return SizedBox(
+      width: width,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF111722).withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: const Color(0xFF45B1E8).withValues(alpha: 0.18),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.32),
+              blurRadius: 24,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'One note added',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Add tags like [[exam]] or create another note to see connections form.',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.7),
+                        fontSize: 12.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 34,
+                height: 34,
+                child: IconButton(
+                  tooltip: 'Dismiss graph hint',
+                  onPressed: onDismiss,
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: Colors.white.withValues(alpha: 0.7),
+                    size: 18,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -359,8 +578,8 @@ class _MainGraphNode extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isTag = kind == MainGraphNodeKind.tag;
-    final nodeOpacity = isDimmedByTagFilter ? 0.28 : 1.0;
-    final textOpacity = isDimmedByTagFilter ? 0.32 : labelOpacity;
+    final nodeOpacity = isDimmedByTagFilter ? 0.16 : 1.0;
+    final textOpacity = isDimmedByTagFilter ? 0.18 : labelOpacity;
     final active = isSelected || isSemanticNeighbor;
     const notePrimary = Color(0xFF45B1E8);
     const noteSecondary = Color(0xFF468FEA);
@@ -522,14 +741,19 @@ class _MainGraphEdgesPainter extends CustomPainter {
       ..strokeWidth = 1.75
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
+    final activeFilterPaint = Paint()
+      ..color = const Color(0xFF45B1E8).withValues(alpha: 0.68)
+      ..strokeWidth = 2.7
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
     final dimmedSemanticPaint = Paint()
-      ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.08)
-      ..strokeWidth = 1.15
+      ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.035)
+      ..strokeWidth = 0.9
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     final selectedSemanticPaint = Paint()
-      ..color = const Color(0xFFE9E3FF).withValues(alpha: 0.58)
-      ..strokeWidth = 2.35
+      ..color = const Color(0xFFDDF6FF).withValues(alpha: 0.78)
+      ..strokeWidth = 3
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     final sortedEdges = [...edges]
@@ -545,6 +769,10 @@ class _MainGraphEdgesPainter extends CustomPainter {
           hasActiveTagFilter &&
           (!activeTagNodeIds.contains(edge.sourceNodeId) ||
               !activeTagNodeIds.contains(edge.targetNodeId));
+      final isActiveFilterEdge =
+          hasActiveTagFilter &&
+          activeTagNodeIds.contains(edge.sourceNodeId) &&
+          activeTagNodeIds.contains(edge.targetNodeId);
       canvas.drawLine(
         from,
         to,
@@ -552,6 +780,8 @@ class _MainGraphEdgesPainter extends CustomPainter {
             ? dimmedSemanticPaint
             : isSelectedEdge
             ? selectedSemanticPaint
+            : isActiveFilterEdge
+            ? activeFilterPaint
             : semanticPaint,
       );
     }

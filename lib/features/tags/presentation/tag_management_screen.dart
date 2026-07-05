@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/features/maps/presentation/main_graph_hint_store.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
@@ -25,6 +28,7 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
 
   final _tagsRepository = const TagsRepository();
   final _notesRepository = const NotesRepository();
+  final _mainGraphHintStore = const MainGraphHintStore();
   final _searchController = TextEditingController();
 
   late Future<_TagManagementData> _dataFuture;
@@ -147,6 +151,73 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
     );
   }
 
+  Future<void> _showGraphHintInfo() async {
+    await _mainGraphHintStore.setOneNoteHintDismissed(false);
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: darkPanel,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(22, 20, 14, 0),
+          contentPadding: const EdgeInsets.fromLTRB(22, 10, 22, 4),
+          actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          title: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF45B1E8).withValues(alpha: 0.12),
+                  border: Border.all(
+                    color: const Color(0xFF45B1E8).withValues(alpha: 0.28),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.info_outline_rounded,
+                  color: Color(0xFF9EDBFF),
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Graph hint',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: const Text(
+            'One note added\nAdd tags like [[exam]] or create another note to see connections form.',
+            style: TextStyle(
+              color: textGrey,
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Done'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   void _showSnackBar(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -170,6 +241,11 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Graph hint',
+            onPressed: () => unawaited(_showGraphHintInfo()),
+            icon: const Icon(Icons.info_outline_rounded),
+          ),
           IconButton(
             tooltip: 'Refresh tags',
             onPressed: _reload,

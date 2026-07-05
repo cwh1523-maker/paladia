@@ -126,7 +126,12 @@ class ProfileRepository {
   }
 
   String? _extractIdentityAvatarUrl(User user) {
-    return _firstMetadataString(user, const ['avatar_url', 'picture']);
+    return _firstMetadataString(user, const [
+      'avatar_url',
+      'picture',
+      'picture_url',
+      'profile_image_url',
+    ]);
   }
 
   String? _firstMetadataString(User user, List<String> keys) {
@@ -134,6 +139,17 @@ class ProfileRepository {
       final value = user.userMetadata?[key];
       if (value is String && value.trim().isNotEmpty) {
         return value.trim();
+      }
+    }
+
+    for (final identity in user.identities ?? const <UserIdentity>[]) {
+      final data = identity.identityData;
+      if (data == null) continue;
+      for (final key in keys) {
+        final value = data[key];
+        if (value is String && value.trim().isNotEmpty) {
+          return value.trim();
+        }
       }
     }
     return null;

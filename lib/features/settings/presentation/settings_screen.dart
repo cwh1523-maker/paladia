@@ -79,16 +79,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showPlannedMessage(String label) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$label is planned for a later settings slice.'),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 3),
-      ),
-    );
-  }
-
   Color _statusToneColor(WorkspaceStatusTone tone, AppThemeTokens tokens) {
     return switch (tone) {
       WorkspaceStatusTone.success => tokens.success,
@@ -521,29 +511,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               tokens: tokens,
                               iconAsset: NexusIcons.palette,
                               iconColor: tokens.source,
-                              title: 'Appearance / Theme',
-                              subtitle:
-                                  'Light and dark selection after app-wide theme QA',
-                              trailingLabel: 'Locked',
-                              onTap: () =>
-                                  _showPlannedMessage('Appearance / Theme'),
-                            ),
-                            _SettingsRow(
-                              tokens: tokens,
-                              iconAsset: NexusIcons.bellNotification,
-                              iconColor: tokens.brandAccent,
-                              title: 'Notifications',
-                              subtitle: 'Study reminders and workspace updates',
-                              onTap: () => _showPlannedMessage('Notifications'),
-                            ),
-                            _SettingsRow(
-                              tokens: tokens,
-                              iconAsset: NexusIcons.mobileButton,
-                              iconColor: tokens.warning,
-                              title: 'Haptics',
-                              subtitle:
-                                  'Touch feedback for confirmations and warnings',
-                              onTap: () => _showPlannedMessage('Haptics'),
+                              title: 'Appearance',
+                              subtitle: 'Dark workspace theme active',
+                              trailingLabel: 'Active',
+                              showChevron: false,
                             ),
                           ],
                         ),
@@ -561,25 +532,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   'Sync state, connection health, and saved maps',
                               onTap: _openDataAndStorage,
                             ),
-                            _SettingsRow(
-                              tokens: tokens,
-                              iconAsset: NexusIcons.lock,
-                              iconColor: tokens.success,
-                              title: 'Privacy',
-                              subtitle:
-                                  'Sharing, source handling, and account safety',
-                              onTap: () => _showPlannedMessage('Privacy'),
-                            ),
-                            _SettingsRow(
-                              tokens: tokens,
-                              iconAsset: NexusIcons.star,
-                              iconColor: tokens.studio,
-                              title: 'AI / Generation',
-                              subtitle:
-                                  'Generation defaults without exposing providers',
-                              onTap: () =>
-                                  _showPlannedMessage('AI / Generation'),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 22),
@@ -593,8 +545,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               iconColor: tokens.brandAccent,
                               title: 'About Nexus',
                               subtitle:
-                                  'Version, project context, and help links',
-                              onTap: () => _showPlannedMessage('About Nexus'),
+                                  'Visual study workspace prototype',
+                              trailingLabel: '2026',
+                              showChevron: false,
                             ),
                           ],
                         ),
