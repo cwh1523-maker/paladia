@@ -10,6 +10,7 @@ import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -277,13 +278,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             ),
                             child: _isSaving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Color(0xFF17171B),
-                                    ),
+                                ? const NexusMorphLoader(
+                                    size: NexusLoaderSize.sm,
+                                    color: Color(0xFF17171B),
                                   )
                                 : const Text('Save profile'),
                           ),

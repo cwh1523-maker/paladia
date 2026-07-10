@@ -4,10 +4,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/app/nexus_navigation.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/features/ai/data/ai_map_repository.dart';
 import 'package:nexus/features/ai/data/ai_quiz_repository.dart';
 import 'package:nexus/features/ai/data/ai_slides_repository.dart';
+import 'package:nexus/features/generation/application/generation_job_controller.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/generated_map_screen.dart';
@@ -38,6 +40,7 @@ import 'package:nexus/features/speech_capture/presentation/speech_capture_screen
 import 'package:nexus/features/tags/data/tag_model.dart';
 import 'package:nexus/features/tags/data/tags_repository.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
 
 enum _NoteWorkspaceTab { sources, notes, studio }
@@ -48,6 +51,30 @@ enum _ImportedPdfAction { sourceOnly, replace, append }
 
 class _BusyOverlayCancelled implements Exception {
   const _BusyOverlayCancelled();
+}
+
+enum NoteEditorGeneratedArrivalType { map, quiz, slides }
+
+class NoteEditorGeneratedArrival {
+  const NoteEditorGeneratedArrival.map(this.map)
+    : type = NoteEditorGeneratedArrivalType.map,
+      quiz = null,
+      deck = null;
+
+  const NoteEditorGeneratedArrival.quiz(this.quiz)
+    : type = NoteEditorGeneratedArrivalType.quiz,
+      map = null,
+      deck = null;
+
+  const NoteEditorGeneratedArrival.slides(this.deck)
+    : type = NoteEditorGeneratedArrivalType.slides,
+      map = null,
+      quiz = null;
+
+  final NoteEditorGeneratedArrivalType type;
+  final MapModel? map;
+  final QuizModel? quiz;
+  final SlideDeckModel? deck;
 }
 
 class _WorkspaceNoticeState {
@@ -120,10 +147,18 @@ class _DraftPdfSource {
 }
 
 class NoteEditorScreen extends StatefulWidget {
-  const NoteEditorScreen({super.key, this.note, this.arrivalMessage});
+  const NoteEditorScreen({
+    super.key,
+    this.note,
+    this.arrivalMessage,
+    this.openStudioOnStart = false,
+    this.generatedArrival,
+  });
 
   final NoteModel? note;
   final String? arrivalMessage;
+  final bool openStudioOnStart;
+  final NoteEditorGeneratedArrival? generatedArrival;
 
   @override
   State<NoteEditorScreen> createState() => _NoteEditorScreenState();
@@ -150,6 +185,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   final _aiMapRepository = const AiMapRepository();
   final _aiQuizRepository = const AiQuizRepository();
   final _aiSlidesRepository = const AiSlidesRepository();
+  final _generationController = GenerationJobController.instance;
   final _quizSourceResolver = const NoteQuizSourceResolver();
   final _slideSourceResolver = const NoteSlideSourceResolver();
   final _translationService = NoteTranslationService();
@@ -183,9 +219,6 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   SpeechCaptureState _speechCaptureState = const SpeechCaptureState.idle();
   Duration _speechCaptureElapsed = Duration.zero;
   bool _isSaving = false;
-  bool _isGeneratingMap = false;
-  bool _isGeneratingQuiz = false;
-  bool _isGeneratingSlides = false;
   bool _isDeletingNote = false;
   bool _isTranslating = false;
   bool _isExportingPdf = false;
@@ -210,15 +243,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   bool get _isAnyBlockingAction {
     return _isSaving ||
-        _isGeneratingMap ||
-        _isGeneratingQuiz ||
-        _isGeneratingSlides ||
         _isDeletingNote ||
         _isTranslating ||
         _isExportingPdf ||
         _isImportingPdf ||
         _busyOverlayNotifier.value != null;
   }
+
+  bool get _hasActiveGenerationJob => _generationController.hasActiveJob;
 
   String get _displayTitle {
     final title = _titleController.text.trim();
@@ -345,6 +377,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     super.initState();
     _currentNote = widget.note;
     _isReadMode = widget.note != null;
+    if (widget.openStudioOnStart || widget.generatedArrival != null) {
+      _currentTab = _NoteWorkspaceTab.studio;
+    }
 
     final note = _currentNote;
     if (note != null) {
@@ -371,10 +406,17 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _titleController.addListener(_handleDraftChanged);
     _contentController.addListener(_handleContentChanged);
     _contentFocusNode.addListener(_handleContentFocusChanged);
+    _generationController.addListener(_handleGenerationJobChanged);
     unawaited(_loadAvailableTags());
 
+    final generatedArrival = widget.generatedArrival;
     final arrivalMessage = widget.arrivalMessage;
-    if (arrivalMessage != null && arrivalMessage.trim().isNotEmpty) {
+    if (generatedArrival != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_showGeneratedArrivalSuccess(generatedArrival));
+      });
+    } else if (arrivalMessage != null && arrivalMessage.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _showMessage(arrivalMessage);
@@ -388,6 +430,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _titleController.removeListener(_handleDraftChanged);
     _contentController.removeListener(_handleContentChanged);
     _contentFocusNode.removeListener(_handleContentFocusChanged);
+    _generationController.removeListener(_handleGenerationJobChanged);
     _titleController.dispose();
     _contentController.dispose();
     _contentFocusNode.dispose();
@@ -397,6 +440,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   void _handleDraftChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _handleGenerationJobChanged() {
     if (!mounted) return;
     setState(() {});
   }
@@ -576,6 +624,132 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     );
   }
 
+  bool _canStartGeneration() {
+    if (!_generationController.canStartJob) {
+      _showMessage('Wait for the current generation to finish first.');
+      return false;
+    }
+    return true;
+  }
+
+  bool get _isCurrentWorkspaceRoute {
+    if (!mounted) {
+      return false;
+    }
+    return ModalRoute.of(context)?.isCurrent ?? false;
+  }
+
+  Future<void> _showGeneratedArrivalSuccess(
+    NoteEditorGeneratedArrival arrival,
+  ) async {
+    switch (arrival.type) {
+      case NoteEditorGeneratedArrivalType.map:
+        final map = arrival.map;
+        if (map != null) {
+          await _showGeneratedMapSuccess(map);
+        }
+      case NoteEditorGeneratedArrivalType.quiz:
+        final quiz = arrival.quiz;
+        if (quiz != null) {
+          await _showGeneratedQuizSuccess(quiz);
+        }
+      case NoteEditorGeneratedArrivalType.slides:
+        final deck = arrival.deck;
+        if (deck != null) {
+          await _showGeneratedSlidesSuccess(deck);
+        }
+    }
+  }
+
+  void _openGeneratedArrival(
+    NoteModel note,
+    NoteEditorGeneratedArrival arrival,
+  ) {
+    if (_isCurrentWorkspaceRoute) {
+      unawaited(_showGeneratedArrivalSuccess(arrival));
+      return;
+    }
+
+    nexusNavigatorKey.currentState?.push(
+      buildNexusWorkspaceRoute(
+        NoteEditorScreen(
+          note: note,
+          openStudioOnStart: true,
+          generatedArrival: arrival,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showGeneratedMapSuccess(MapModel map) async {
+    if (!mounted) return;
+    _dismissWorkspaceNotice();
+    _reloadNoteOutputs();
+    setState(() {
+      _currentTab = _NoteWorkspaceTab.studio;
+    });
+    final openMap = await showNexusSuccessSheet(
+      context: context,
+      title: 'Node map generated',
+      message:
+          '${map.title} is saved to this workspace. Open it now to review the generated concepts and evidence.',
+      accent: accentMagenta,
+      iconAsset: NexusIcons.star,
+      primaryLabel: 'Open map',
+      secondaryLabel: 'Stay in Studio',
+    );
+    if (!mounted) return;
+    if (openMap != false) {
+      await _openGeneratedMap(map);
+    }
+  }
+
+  Future<void> _showGeneratedQuizSuccess(QuizModel quiz) async {
+    if (!mounted) return;
+    _dismissWorkspaceNotice();
+    _reloadNoteOutputs();
+    setState(() {
+      _currentTab = _NoteWorkspaceTab.studio;
+    });
+    final openQuiz = await showNexusSuccessSheet(
+      context: context,
+      title: 'Quiz generated',
+      message:
+          '${quiz.title} is saved to this workspace. Open it now to answer questions and review source-backed explanations.',
+      accent: accentMagenta,
+      iconAsset: NexusIcons.star,
+      primaryLabel: 'Open quiz',
+      secondaryLabel: 'Stay in Studio',
+    );
+    if (!mounted) return;
+    if (openQuiz != false) {
+      await _openQuiz(quiz);
+    }
+  }
+
+  Future<void> _showGeneratedSlidesSuccess(SlideDeckModel deck) async {
+    if (!mounted) return;
+    _dismissWorkspaceNotice();
+    _reloadNoteOutputs();
+    setState(() {
+      _currentTab = _NoteWorkspaceTab.studio;
+    });
+    final openDeck = await showNexusSuccessSheet(
+      context: context,
+      title: 'Slides generated',
+      message:
+          '${deck.title} is saved to this workspace. Open it now to review the revision deck and source evidence.',
+      accent: accentMagenta,
+      iconAsset: NexusIcons.star,
+      primaryLabel: 'Open slides',
+      secondaryLabel: 'Stay in Studio',
+    );
+    if (!mounted) return;
+    if (openDeck != false) {
+      await _openSlideDeck(deck);
+    }
+  }
+
   Future<void> _reviewPendingBackgroundImport() async {
     final imported = _pendingBackgroundImportedPdf;
     if (imported == null) {
@@ -617,6 +791,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showGenerationBackgroundMessage() {
+    showNexusSnackBar(
+      'Generation continues in the background. Use the floating status to return to Studio.',
+    );
   }
 
   Future<void> _startSpeechCapture() async {
@@ -1201,28 +1381,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Route<T> _buildWorkspaceRoute<T>(Widget child) {
-    return PageRouteBuilder<T>(
-      pageBuilder: (context, animation, secondaryAnimation) => child,
-      transitionDuration: const Duration(milliseconds: 240),
-      reverseTransitionDuration: const Duration(milliseconds: 180),
-      transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.02),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
-    );
+    return buildNexusWorkspaceRoute(child);
   }
 
   Future<void> _openGeneratedMap(MapModel map) async {
@@ -1260,7 +1419,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _reloadNoteOutputs();
   }
 
-  Future<bool> _saveNote({bool showFeedback = true}) async {
+  Future<bool> _saveNote({
+    bool showFeedback = true,
+    bool allowDuringGeneration = false,
+  }) async {
+    if (!allowDuringGeneration && _generationController.hasActiveJob) {
+      _showMessage('Wait for the current generation to finish before saving.');
+      return false;
+    }
+
     final title = _titleController.text.trim();
     final content = _contentController.text.trim();
 
@@ -1407,10 +1574,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Future<void> _generateNodeMap() async {
-    if (_isGeneratingMap) {
-      _showMessage('Map generation already in progress.');
-      return;
-    }
+    if (!_canStartGeneration()) return;
 
     final title = _titleController.text.trim();
     if (title.isEmpty) {
@@ -1428,61 +1592,72 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final note = _currentNote;
     if (note == null) return;
 
-    setState(() {
-      _isGeneratingMap = true;
-    });
+    _startMapGenerationJob(note);
+  }
 
-    try {
-      final generated = await _aiMapRepository.generateMapFromNote(note);
-      final createdMap = await _mapsRepository.createGeneratedMapFromNote(
-        noteId: note.id,
-        title: generated.mapTitle,
-        nodes: generated.nodes,
-        edges: generated.edges,
-      );
-      if (!mounted) return;
-      _dismissWorkspaceNotice();
-      _reloadNoteOutputs();
-      setState(() {
-        _currentTab = _NoteWorkspaceTab.studio;
-      });
-      final openMap = await showNexusSuccessSheet(
-        context: context,
-        title: 'Node map generated',
-        message:
-            '${createdMap.title} is saved to this workspace. Open it now to review the generated concepts and evidence.',
-        accent: accentMagenta,
-        iconAsset: NexusIcons.star,
-        primaryLabel: 'Open map',
-        secondaryLabel: 'Stay in Studio',
-      );
-      if (!mounted) return;
-      if (openMap != false) {
-        await _openGeneratedMap(createdMap);
+  void _startMapGenerationJob(NoteModel note) {
+    void retryMap() => _startMapGenerationJob(note);
+
+    _generationController.startJob(
+      type: GenerationJobType.map,
+      stage: GenerationJobStage.generating,
+      title: 'Generating evidence map',
+      message:
+          'Paladia is reading this note and finding evidence-backed relationships.',
+      originNoteId: note.id,
+      onRetry: retryMap,
+    );
+
+    unawaited(() async {
+      try {
+        final generated = await _aiMapRepository.generateMapFromNote(note);
+        _generationController.updateStage(
+          stage: GenerationJobStage.savingOutput,
+          title: 'Saving evidence map',
+          message: 'The generated nodes and links are being saved to Studio.',
+        );
+        final createdMap = await _mapsRepository.createGeneratedMapFromNote(
+          noteId: note.id,
+          title: generated.mapTitle,
+          nodes: generated.nodes,
+          edges: generated.edges,
+        );
+        final arrival = NoteEditorGeneratedArrival.map(createdMap);
+        _generationController.complete(
+          title: 'Evidence map ready',
+          message: '${createdMap.title} is saved in this note\'s Studio tab.',
+          onOpenOrigin: () => _openGeneratedArrival(note, arrival),
+        );
+        if (_isCurrentWorkspaceRoute) {
+          await _showGeneratedMapSuccess(createdMap);
+        }
+      } on AppException catch (error) {
+        _generationController.fail(
+          title: 'Map generation paused',
+          message: error.message,
+          onRetry: retryMap,
+        );
+        if (mounted) {
+          _showMessage(error.message);
+          _showMapGenerationFailureNotice(error.message);
+        }
+      } catch (_) {
+        const message = 'Failed to generate AI map.';
+        _generationController.fail(
+          title: 'Map generation paused',
+          message: message,
+          onRetry: retryMap,
+        );
+        if (mounted) {
+          _showMessage(message);
+          _showMapGenerationFailureNotice(message);
+        }
       }
-    } on AppException catch (error) {
-      if (!mounted) return;
-      _showMessage(error.message);
-      _showMapGenerationFailureNotice(error.message);
-    } catch (_) {
-      if (!mounted) return;
-      const message = 'Failed to generate AI map.';
-      _showMessage(message);
-      _showMapGenerationFailureNotice(message);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isGeneratingMap = false;
-        });
-      }
-    }
+    }());
   }
 
   Future<void> _generateQuiz() async {
-    if (_isGeneratingQuiz) {
-      _showMessage('Quiz generation already in progress.');
-      return;
-    }
+    if (!_canStartGeneration()) return;
 
     final title = _titleController.text.trim();
     if (title.isEmpty) {
@@ -1496,101 +1671,123 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final note = _currentNote;
     if (note == null) return;
 
-    setState(() {
-      _isGeneratingQuiz = true;
-    });
+    final activeImport = _activeImportedPdf;
+    _startQuizGenerationJob(note: note, activeImport: activeImport);
+  }
 
-    try {
-      final sourceMaterial = await _runWithBusyOverlay<NoteQuizSourceMaterial>(
-        title: 'Preparing Quiz Source',
-        initialMessage:
-            'Checking the saved note and PDF source before quiz generation.',
-        action: (updateMessage) {
-          return _quizSourceResolver.resolve(
-            note: note,
-            activeImport: _activeImportedPdf,
-            onProgress: updateMessage,
-          );
-        },
-      );
+  void _startQuizGenerationJob({
+    required NoteModel note,
+    required NotePdfImportResult? activeImport,
+  }) {
+    void retryQuiz() {
+      _startQuizGenerationJob(note: note, activeImport: activeImport);
+    }
 
-      if (!sourceMaterial.hasUsableSource) {
-        throw const AppException(
-          'Add a PDF source or write note content before generating a quiz.',
+    _generationController.startJob(
+      type: GenerationJobType.quiz,
+      stage: GenerationJobStage.preparingSource,
+      title: 'Preparing study source',
+      message: 'Paladia is checking the saved note and PDF source for quiz generation.',
+      originNoteId: note.id,
+      onRetry: retryQuiz,
+    );
+
+    unawaited(() async {
+      try {
+        final sourceMaterial = await _quizSourceResolver.resolve(
+          note: note,
+          activeImport: activeImport,
+          onProgress: (message) {
+            _generationController.updateStage(
+              stage: GenerationJobStage.preparingSource,
+              title: 'Preparing study source',
+              message: message,
+            );
+          },
         );
-      }
 
-      final generated = await _aiQuizRepository.generateQuizFromNote(
-        note: note,
-        pdfSourceText: sourceMaterial.pdfSourceText,
-      );
-      final createdQuiz = await _quizRepository.createGeneratedQuizFromNote(
-        noteId: note.id,
-        quiz: generated,
-      );
-      if (!mounted) return;
-      _dismissWorkspaceNotice();
-      _reloadNoteOutputs();
-      setState(() {
-        _currentTab = _NoteWorkspaceTab.studio;
-      });
-      final openQuiz = await showNexusSuccessSheet(
-        context: context,
-        title: 'Quiz generated',
-        message:
-            '${createdQuiz.title} is saved to this workspace. Open it now to answer questions and review source-backed explanations.',
-        accent: accentMagenta,
-        iconAsset: NexusIcons.star,
-        primaryLabel: 'Open quiz',
-        secondaryLabel: 'Stay in Studio',
-      );
-      if (!mounted) return;
-      if (openQuiz != false) {
-        await _openQuiz(createdQuiz);
-      }
-    } on _BusyOverlayCancelled {
-      if (!mounted) return;
-      _showMessage('Quiz source preparation was cancelled.');
-    } on AppException catch (error) {
-      if (!mounted) return;
-      _showMessage(error.message);
-      _showWorkspaceNotice(
-        _WorkspaceNoticeState(
-          icon: Icons.quiz_outlined,
-          iconTint: Theme.of(context).colorScheme.error,
+        if (!sourceMaterial.hasUsableSource) {
+          throw const AppException(
+            'Add a PDF source or write note content before generating a quiz.',
+          );
+        }
+
+        _generationController.updateStage(
+          stage: GenerationJobStage.generating,
+          title: 'Generating practice quiz',
+          message:
+              'Paladia is creating source-backed questions and explanations.',
+        );
+
+        final generated = await _aiQuizRepository.generateQuizFromNote(
+          note: note,
+          pdfSourceText: sourceMaterial.pdfSourceText,
+        );
+        _generationController.updateStage(
+          stage: GenerationJobStage.savingOutput,
+          title: 'Saving practice quiz',
+          message: 'The generated questions are being saved to Studio.',
+        );
+        final createdQuiz = await _quizRepository.createGeneratedQuizFromNote(
+          noteId: note.id,
+          quiz: generated,
+        );
+        final arrival = NoteEditorGeneratedArrival.quiz(createdQuiz);
+        _generationController.complete(
+          title: 'Practice quiz ready',
+          message: '${createdQuiz.title} is saved in this note\'s Studio tab.',
+          onOpenOrigin: () => _openGeneratedArrival(note, arrival),
+        );
+        if (_isCurrentWorkspaceRoute) {
+          await _showGeneratedQuizSuccess(createdQuiz);
+        }
+      } on AppException catch (error) {
+        _generationController.fail(
           title: 'Quiz generation paused',
           message: error.message,
-          actionLabel: 'Retry',
-          onAction: () {
-            _dismissWorkspaceNotice();
-            unawaited(_generateQuiz());
-          },
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      const message = 'Failed to generate AI quiz.';
-      _showMessage(message);
-      _showWorkspaceNotice(
-        _WorkspaceNoticeState(
-          icon: Icons.quiz_outlined,
-          iconTint: Theme.of(context).colorScheme.error,
+          onRetry: retryQuiz,
+        );
+        if (mounted) {
+          _showMessage(error.message);
+          _showWorkspaceNotice(
+            _WorkspaceNoticeState(
+              icon: Icons.quiz_outlined,
+              iconTint: Theme.of(context).colorScheme.error,
+              title: 'Quiz generation paused',
+              message: error.message,
+              actionLabel: 'Retry',
+              onAction: () {
+                _dismissWorkspaceNotice();
+                retryQuiz();
+              },
+            ),
+          );
+        }
+      } catch (_) {
+        const message = 'Failed to generate AI quiz.';
+        _generationController.fail(
           title: 'Quiz generation paused',
           message: message,
-          actionLabel: 'Retry',
-          onAction: () {
-            _dismissWorkspaceNotice();
-            unawaited(_generateQuiz());
-          },
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isGeneratingQuiz = false;
-        });
+          onRetry: retryQuiz,
+        );
+        if (mounted) {
+          _showMessage(message);
+          _showWorkspaceNotice(
+            _WorkspaceNoticeState(
+              icon: Icons.quiz_outlined,
+              iconTint: Theme.of(context).colorScheme.error,
+              title: 'Quiz generation paused',
+              message: message,
+              actionLabel: 'Retry',
+              onAction: () {
+                _dismissWorkspaceNotice();
+                retryQuiz();
+              },
+            ),
+          );
+        }
       }
-    }
+    }());
   }
 
   Future<SlideDeckModel?> _generateSlides({
@@ -1599,10 +1796,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     bool showSuccessSheet = true,
     bool openAfterSuccess = true,
   }) async {
-    if (_isGeneratingSlides) {
-      _showMessage('Slide generation already in progress.');
-      return null;
-    }
+    if (!_canStartGeneration()) return null;
 
     final title = _titleController.text.trim();
     if (title.isEmpty) {
@@ -1621,114 +1815,160 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final note = _currentNote;
     if (note == null) return null;
 
-    setState(() {
-      _isGeneratingSlides = true;
-    });
+    final activeImport = _activeImportedPdf;
+    return _startSlidesGenerationJob(
+      note: note,
+      activeImport: activeImport,
+      selectedStyle: selectedStyle,
+      showPreparationOverlay: showPreparationOverlay,
+      showSuccessSheet: showSuccessSheet,
+      openAfterSuccess: openAfterSuccess,
+    );
+  }
 
-    try {
-      final sourceMaterial = showPreparationOverlay
-          ? await _runWithBusyOverlay<NoteSlideSourceMaterial>(
-              title: 'Preparing Slide Source',
-              initialMessage:
-                  'Checking the saved note and PDF source before slide generation.',
-              action: (updateMessage) {
-                return _slideSourceResolver.resolve(
-                  note: note,
-                  activeImport: _activeImportedPdf,
-                  onProgress: updateMessage,
-                );
-              },
-            )
-          : await _slideSourceResolver.resolve(
-              note: note,
-              activeImport: _activeImportedPdf,
-            );
+  Future<SlideDeckModel?> _startSlidesGenerationJob({
+    required NoteModel note,
+    required NotePdfImportResult? activeImport,
+    required String selectedStyle,
+    required bool showPreparationOverlay,
+    required bool showSuccessSheet,
+    required bool openAfterSuccess,
+  }) {
+    final completer = Completer<SlideDeckModel?>();
 
-      if (!sourceMaterial.hasUsableSource) {
-        throw const AppException(
-          'Add a PDF source or write note content before generating slides.',
+    void retrySlides() {
+      unawaited(
+        _startSlidesGenerationJob(
+          note: note,
+          activeImport: activeImport,
+          selectedStyle: selectedStyle,
+          showPreparationOverlay: showPreparationOverlay,
+          showSuccessSheet: showSuccessSheet,
+          openAfterSuccess: openAfterSuccess,
+        ),
+      );
+    }
+
+    _generationController.startJob(
+      type: GenerationJobType.slides,
+      stage: GenerationJobStage.preparingSource,
+      title: 'Preparing slide source',
+      message:
+          'Paladia is checking the saved note and PDF source for slide generation.',
+      originNoteId: note.id,
+      onRetry: retrySlides,
+    );
+    unawaited(() async {
+      try {
+        final sourceMaterial = await _slideSourceResolver.resolve(
+          note: note,
+          activeImport: activeImport,
+          onProgress: showPreparationOverlay
+              ? (message) {
+                  _generationController.updateStage(
+                    stage: GenerationJobStage.preparingSource,
+                    title: 'Preparing slide source',
+                    message: message,
+                  );
+                }
+              : null,
         );
-      }
 
-      final generated = await _aiSlidesRepository.generateSlidesFromNote(
-        note: note,
-        pdfSourceText: sourceMaterial.pdfSourceText,
-        style: selectedStyle,
-        includeEvidence: true,
-      );
-      final createdDeck = await _slideDeckRepository
-          .createGeneratedSlideDeckFromNote(noteId: note.id, deck: generated);
-      if (!mounted) return null;
-      _dismissWorkspaceNotice();
-      _reloadNoteOutputs();
-      setState(() {
-        _currentTab = _NoteWorkspaceTab.studio;
-      });
-      if (!showSuccessSheet) {
-        _showMessage('Slides regenerated. Open the latest deck from Studio.');
-        return createdDeck;
-      }
-      final openDeck = await showNexusSuccessSheet(
-        context: context,
-        title: 'Slides generated',
-        message:
-            '${createdDeck.title} is saved to this workspace. Open it now to review the revision deck and source evidence.',
-        accent: accentMagenta,
-        iconAsset: NexusIcons.star,
-        primaryLabel: 'Open slides',
-        secondaryLabel: 'Stay in Studio',
-      );
-      if (!mounted) return null;
-      if (openAfterSuccess && openDeck != false) {
-        await _openSlideDeck(createdDeck);
-      }
-      return createdDeck;
-    } on _BusyOverlayCancelled {
-      if (!mounted) return null;
-      _showMessage('Slide source preparation was cancelled.');
-      return null;
-    } on AppException catch (error) {
-      if (!mounted) return null;
-      _showMessage(error.message);
-      _showWorkspaceNotice(
-        _WorkspaceNoticeState(
-          icon: Icons.slideshow_outlined,
-          iconTint: Theme.of(context).colorScheme.error,
+        if (!sourceMaterial.hasUsableSource) {
+          throw const AppException(
+            'Add a PDF source or write note content before generating slides.',
+          );
+        }
+
+        _generationController.updateStage(
+          stage: GenerationJobStage.generating,
+          title: 'Generating revision slides',
+          message: 'Paladia is creating a study deck from the selected source.',
+        );
+        final generated = await _aiSlidesRepository.generateSlidesFromNote(
+          note: note,
+          pdfSourceText: sourceMaterial.pdfSourceText,
+          style: selectedStyle,
+          includeEvidence: true,
+        );
+        _generationController.updateStage(
+          stage: GenerationJobStage.savingOutput,
+          title: 'Saving revision deck',
+          message: 'The generated slides are being saved to Studio.',
+        );
+        final createdDeck = await _slideDeckRepository
+            .createGeneratedSlideDeckFromNote(noteId: note.id, deck: generated);
+        final arrival = NoteEditorGeneratedArrival.slides(createdDeck);
+        _generationController.complete(
+          title: 'Revision slides ready',
+          message: '${createdDeck.title} is saved in this note\'s Studio tab.',
+          onOpenOrigin: () => _openGeneratedArrival(note, arrival),
+        );
+        if (_isCurrentWorkspaceRoute) {
+          if (showSuccessSheet) {
+            await _showGeneratedSlidesSuccess(createdDeck);
+          } else {
+            _reloadNoteOutputs();
+            _showMessage('Slides regenerated. Open the latest deck from Studio.');
+          }
+        }
+        if (!completer.isCompleted) {
+          completer.complete(createdDeck);
+        }
+      } on AppException catch (error) {
+        _generationController.fail(
           title: 'Slide generation paused',
           message: error.message,
-          actionLabel: 'Retry',
-          onAction: () {
-            _dismissWorkspaceNotice();
-            unawaited(_generateSlides());
-          },
-        ),
-      );
-      return null;
-    } catch (error) {
-      if (!mounted) return null;
-      final message = _unexpectedSlideFailureMessage(error);
-      _showMessage(message);
-      _showWorkspaceNotice(
-        _WorkspaceNoticeState(
-          icon: Icons.slideshow_outlined,
-          iconTint: Theme.of(context).colorScheme.error,
+          onRetry: retrySlides,
+        );
+        if (mounted) {
+          _showMessage(error.message);
+          _showWorkspaceNotice(
+            _WorkspaceNoticeState(
+              icon: Icons.slideshow_outlined,
+              iconTint: Theme.of(context).colorScheme.error,
+              title: 'Slide generation paused',
+              message: error.message,
+              actionLabel: 'Retry',
+              onAction: () {
+                _dismissWorkspaceNotice();
+                retrySlides();
+              },
+            ),
+          );
+        }
+        if (!completer.isCompleted) {
+          completer.complete(null);
+        }
+      } catch (error) {
+        final message = _unexpectedSlideFailureMessage(error);
+        _generationController.fail(
           title: 'Slide generation paused',
           message: message,
-          actionLabel: 'Retry',
-          onAction: () {
-            _dismissWorkspaceNotice();
-            unawaited(_generateSlides());
-          },
-        ),
-      );
-      return null;
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isGeneratingSlides = false;
-        });
+          onRetry: retrySlides,
+        );
+        if (mounted) {
+          _showMessage(message);
+          _showWorkspaceNotice(
+            _WorkspaceNoticeState(
+              icon: Icons.slideshow_outlined,
+              iconTint: Theme.of(context).colorScheme.error,
+              title: 'Slide generation paused',
+              message: message,
+              actionLabel: 'Retry',
+              onAction: () {
+                _dismissWorkspaceNotice();
+                retrySlides();
+              },
+            ),
+          );
+        }
+        if (!completer.isCompleted) {
+          completer.complete(null);
+        }
       }
-    }
+    }());
+    return completer.future;
   }
 
   Future<String?> _promptSlideDeckStyle() {
@@ -2031,7 +2271,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
 
     if (!_hasUnsavedChanges) {
+      final notifyGenerationInBackground = _hasActiveGenerationJob;
       Navigator.pop(context);
+      if (notifyGenerationInBackground) {
+        _showGenerationBackgroundMessage();
+      }
       return;
     }
 
@@ -2040,6 +2284,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
 
     _isExitPromptOpen = true;
+    final generationRunning = _hasActiveGenerationJob;
     final action = await showDialog<_EditorExitAction>(
       context: context,
       builder: (dialogContext) {
@@ -2048,7 +2293,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           accentColor: softGold,
           title: 'Leave this note?',
           content: Text(
-            'You have unsaved changes in this workspace. Save before leaving, or discard the draft changes.',
+            generationRunning
+                ? 'Generation is still running. You can leave this screen, but unsaved edits cannot be saved until generation finishes.'
+                : 'You have unsaved changes in this workspace. Save before leaving, or discard the draft changes.',
             style: TextStyle(
               color: textGrey.withValues(alpha: 0.88),
               fontSize: 14,
@@ -2062,17 +2309,18 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   Navigator.pop(dialogContext, _EditorExitAction.cancel),
             ),
             NoteDialogButtonSpec(
-              label: 'Discard',
+              label: generationRunning ? 'Leave without saving' : 'Discard',
               isDestructive: true,
               onPressed: () =>
                   Navigator.pop(dialogContext, _EditorExitAction.discard),
             ),
-            NoteDialogButtonSpec(
-              label: 'Save',
-              isPrimary: true,
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _EditorExitAction.save),
-            ),
+            if (!generationRunning)
+              NoteDialogButtonSpec(
+                label: 'Save',
+                isPrimary: true,
+                onPressed: () =>
+                    Navigator.pop(dialogContext, _EditorExitAction.save),
+              ),
           ],
         );
       },
@@ -2084,7 +2332,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     }
 
     if (action == _EditorExitAction.discard) {
+      final notifyGenerationInBackground = _hasActiveGenerationJob;
       Navigator.pop(context);
+      if (notifyGenerationInBackground) {
+        _showGenerationBackgroundMessage();
+      }
       return;
     }
 
@@ -2593,7 +2845,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     if (details.isEmpty) {
       return 'Failed to generate AI slides.';
     }
-    return 'Slides were generated, but Nexus could not save or reopen the deck. Details: $details';
+    return 'Slides were generated, but Paladia could not save or reopen the deck. Details: $details';
   }
 
   String _compactErrorDetails(Object error) {
@@ -3078,6 +3330,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     savedMaps.isNotEmpty ||
                     savedQuizzes.isNotEmpty ||
                     savedDecks.isNotEmpty;
+                final generationRunning = _generationController.hasActiveJob;
+                final generationStatusLabel = generationRunning
+                    ? 'Generation running'
+                    : 'Ready to Generate';
 
                 return SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -3141,13 +3397,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             ? 'Save note first'
                             : _isContentEmpty
                             ? 'Add note content first'
-                            : 'Ready to Generate',
+                            : generationStatusLabel,
                         primaryActionLabel: latestMap == null
                             ? 'Build map'
                             : 'Regenerate',
                         onPrimaryAction:
                             !_hasSavedWorkspace ||
-                                _isGeneratingMap ||
+                                generationRunning ||
                                 _isContentEmpty
                             ? null
                             : _generateNodeMap,
@@ -3157,7 +3413,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         onSecondaryAction: latestMap == null
                             ? null
                             : () => _openGeneratedMap(latestMap),
-                        isBusy: _isGeneratingMap,
+                        isBusy: false,
                       ),
                       const SizedBox(height: 14),
                       _StudioActionCard(
@@ -3170,13 +3426,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             ? 'Save note first'
                             : (!_hasImportedPdfSource && _isContentEmpty)
                             ? 'Add PDF or note text first'
-                            : 'Ready to Generate',
+                            : generationStatusLabel,
                         primaryActionLabel: latestQuiz == null
                             ? 'Generate Quiz'
                             : 'Regenerate',
                         onPrimaryAction:
                             !_hasSavedWorkspace ||
-                                _isGeneratingQuiz ||
+                                generationRunning ||
                                 (!_hasImportedPdfSource && _isContentEmpty)
                             ? null
                             : _generateQuiz,
@@ -3186,7 +3442,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         onSecondaryAction: latestQuiz == null
                             ? null
                             : () => _openQuiz(latestQuiz),
-                        isBusy: _isGeneratingQuiz,
+                        isBusy: false,
                       ),
                       const SizedBox(height: 14),
                       _StudioActionCard(
@@ -3199,13 +3455,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             ? 'Save note first'
                             : (!_hasImportedPdfSource && _isContentEmpty)
                             ? 'Add PDF or note text first'
-                            : 'Ready to Generate',
+                            : generationStatusLabel,
                         primaryActionLabel: latestDeck == null
                             ? 'Create deck'
                             : 'Regenerate',
                         onPrimaryAction:
                             !_hasSavedWorkspace ||
-                                _isGeneratingSlides ||
+                                generationRunning ||
                                 (!_hasImportedPdfSource && _isContentEmpty)
                             ? null
                             : _generateSlides,
@@ -3215,7 +3471,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         onSecondaryAction: latestDeck == null
                             ? null
                             : () => _openSlideDeck(latestDeck),
-                        isBusy: _isGeneratingSlides,
+                        isBusy: false,
                       ),
                       const SizedBox(height: 22),
                       _buildSectionLabel('Saved Outputs'),
@@ -3239,13 +3495,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           ),
                           child: const Column(
                             children: [
-                              SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: primaryPurple,
-                                ),
+                              NexusMorphLoader(
+                                size: NexusLoaderSize.md,
+                                color: primaryPurple,
                               ),
                               SizedBox(height: 14),
                               Text(
@@ -3281,7 +3533,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             alignment: Alignment.centerLeft,
                             child: TextButton(
                               onPressed:
-                                  _isGeneratingQuiz ||
+                                  generationRunning ||
                                       (!_hasImportedPdfSource &&
                                           _isContentEmpty)
                                   ? null
@@ -3372,7 +3624,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final tagSuggestions = _tagSuggestionNames;
 
     return PopScope(
-      canPop: !_hasUnsavedChanges,
+      canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         await _attemptCloseEditor();
@@ -3437,6 +3689,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         TextButton(
                           onPressed: _isSaving || !_hasUnsavedChanges
                               ? null
+                              : _hasActiveGenerationJob
+                              ? () => _showMessage(
+                                  'Wait for generation to finish before saving edits.',
+                                )
                               : () => _saveNote(),
                           style: TextButton.styleFrom(
                             backgroundColor: _hasUnsavedChanges
@@ -3444,7 +3700,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                 : Colors.white.withValues(alpha: 0.04),
                             foregroundColor: _hasUnsavedChanges
                                 ? primaryPurple
-                                : textGrey.withValues(alpha: 0.72),
+                              : textGrey.withValues(alpha: 0.72),
                             disabledBackgroundColor: Colors.white.withValues(
                               alpha: 0.04,
                             ),
@@ -3460,13 +3716,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             ),
                           ),
                           child: _isSaving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: primaryPurple,
-                                  ),
+                              ? const NexusMorphLoader(
+                                  size: NexusLoaderSize.sm,
+                                  color: primaryPurple,
                                 )
                               : Text(
                                   _hasUnsavedChanges ? 'Save' : 'Saved',
@@ -4597,13 +4849,9 @@ class _SourceFilePanel extends StatelessWidget {
                   ),
                 ),
                 icon: primaryIsLoading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: _NoteEditorScreenState.darkCanvas,
-                        ),
+                    ? const NexusBoxLoader(
+                        size: NexusLoaderSize.sm,
+                        color: _NoteEditorScreenState.darkCanvas,
                       )
                     : Icon(primaryIcon, size: 18),
                 label: Text(
@@ -4923,13 +5171,9 @@ class _SpeechCapturePanel extends StatelessWidget {
                     ),
                   ),
                   icon: isBusy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
+                      ? const NexusMorphLoader(
+                          size: NexusLoaderSize.sm,
+                          color: Colors.white,
                         )
                       : Icon(primaryIcon, size: 18),
                   label: Text(
@@ -5593,13 +5837,9 @@ class _StudioActionCard extends StatelessWidget {
                         ),
                       ),
                       child: isBusy
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: primaryForeground,
-                              ),
+                          ? NexusMorphLoader(
+                              size: NexusLoaderSize.sm,
+                              color: primaryForeground,
                             )
                           : Text(
                               primaryActionLabel!,
@@ -5868,13 +6108,9 @@ class _BusyOverlayCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(
-              width: 26,
-              height: 26,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: _NoteEditorScreenState.primaryPurple,
-              ),
+            const NexusMorphLoader(
+              size: NexusLoaderSize.md,
+              color: _NoteEditorScreenState.primaryPurple,
             ),
             const SizedBox(height: 16),
             Text(

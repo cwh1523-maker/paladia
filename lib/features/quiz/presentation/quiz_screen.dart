@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/quiz/data/quiz_model.dart';
 import 'package:nexus/features/quiz/data/quiz_repository.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 
 enum _QuizStage { start, answering, finished }
 
@@ -143,6 +144,7 @@ class _QuizScreenState extends State<QuizScreen> {
         icon: Icons.hourglass_empty_outlined,
         title: 'Loading quiz',
         message: 'Preparing questions and source-backed explanations.',
+        isLoading: true,
       );
     }
 
@@ -1030,6 +1032,7 @@ class _CenteredState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.isLoading = false,
     this.actionLabel,
     this.onAction,
   });
@@ -1037,6 +1040,7 @@ class _CenteredState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String message;
+  final bool isLoading;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -1049,7 +1053,13 @@ class _CenteredState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: _QuizScreenState._accent, size: 36),
+            if (isLoading)
+              const NexusMorphLoader(
+                size: NexusLoaderSize.lg,
+                color: _QuizScreenState._accent,
+              )
+            else
+              Icon(icon, color: _QuizScreenState._accent, size: 36),
             const SizedBox(height: 14),
             Text(
               title,

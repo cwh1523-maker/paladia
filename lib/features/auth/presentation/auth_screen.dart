@@ -4,6 +4,7 @@ import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/forgot_password_screen.dart';
 import 'package:nexus/features/auth/presentation/legal_document_screen.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -523,46 +524,14 @@ class _AuthScreenState extends State<AuthScreen> {
               OutlinedButton(
                 onPressed: () => _openLegalDocument(
                   title: 'Terms & Conditions',
-                  sections: const [
-                    LegalSection(
-                      heading: 'Account Use',
-                      body:
-                          'Nexus is provided for personal academic and study use. You are responsible for the notes and source material you upload or type into the app.',
-                    ),
-                    LegalSection(
-                      heading: 'AI Output',
-                      body:
-                          'Generated maps and explanations are assistive study outputs. They should support your learning, not replace your own review and judgement for coursework or factual accuracy.',
-                    ),
-                    LegalSection(
-                      heading: 'Acceptable Content',
-                      body:
-                          'Do not use Nexus to store unlawful material, violate another person\'s privacy, or submit content you do not have the right to use for your study workflow.',
-                    ),
-                  ],
+                  sections: paladiaTermsSections,
                 ),
                 child: const Text('Terms & Conditions'),
               ),
               OutlinedButton(
                 onPressed: () => _openLegalDocument(
                   title: 'Privacy Policy',
-                  sections: const [
-                    LegalSection(
-                      heading: 'Profile and Auth Data',
-                      body:
-                          'Nexus stores your authentication session and profile information through Supabase so your account, notes, and maps remain tied to your user identity.',
-                    ),
-                    LegalSection(
-                      heading: 'Notes and Maps',
-                      body:
-                          'Your notes, generated maps, and related graph data are stored as user-owned records. Nexus uses this data to render your workspace and reopen it later.',
-                    ),
-                    LegalSection(
-                      heading: 'AI Processing',
-                      body:
-                          'When you request map generation, the active note content is sent to the Nexus AI backend for validation and processing. Private AI credentials are kept off the Flutter client.',
-                    ),
-                  ],
+                  sections: paladiaPrivacySections,
                 ),
                 child: const Text('Privacy Policy'),
               ),
@@ -648,7 +617,7 @@ class _BrandHeader extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         Text(
-          'NEXUS',
+          'PALADIA',
           style: theme.textTheme.headlineMedium?.copyWith(
             color: tokens.textPrimary,
             letterSpacing: 4,
@@ -681,11 +650,9 @@ class _ButtonContent extends StatelessWidget {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
       child: isLoading
-          ? const SizedBox(
+          ? const NexusMorphLoader(
               key: ValueKey('loading'),
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2.4),
+              size: NexusLoaderSize.sm,
             )
           : Text(key: const ValueKey('label'), label),
     );

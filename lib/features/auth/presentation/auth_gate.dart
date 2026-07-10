@@ -4,6 +4,7 @@ import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/auth_screen.dart';
 import 'package:nexus/features/maps/presentation/main_map_screen.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthGate extends StatelessWidget {
@@ -92,7 +93,7 @@ class _AuthBootstrapScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'NEXUS',
+                      'PALADIA',
                       style: theme.textTheme.headlineMedium?.copyWith(
                         color: tokens.textPrimary,
                         letterSpacing: 4,
@@ -108,10 +109,9 @@ class _AuthBootstrapScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 22),
-                    const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    NexusMorphLoader(
+                      size: NexusLoaderSize.lg,
+                      color: tokens.brandAccent,
                     ),
                   ],
                 ),

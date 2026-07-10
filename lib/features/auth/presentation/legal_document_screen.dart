@@ -60,7 +60,7 @@ class LegalDocumentScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Review the key points for your Nexus account before continuing back to sign in or sign up.',
+                        'Review the key points for your Paladia account before continuing back to sign in or sign up.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: tokens.textSecondary,
                         ),
@@ -111,3 +111,59 @@ class LegalSection {
   final String heading;
   final String body;
 }
+
+const paladiaTermsSections = [
+  LegalSection(
+    heading: 'Account Use',
+    body:
+        'Paladia is provided for personal academic and study use. You are responsible for the notes, PDF sources, and study material you upload or type into the app.',
+  ),
+  LegalSection(
+    heading: 'AI Output',
+    body:
+        'AI-generated maps, quizzes, and slides are study aids. Review generated content before relying on it for assignments, presentations, or exams.',
+  ),
+  LegalSection(
+    heading: 'Acceptable Content',
+    body:
+        'Do not use Paladia to store unlawful material, violate another person\'s privacy, or submit content you do not have the right to use for your study workflow.',
+  ),
+  LegalSection(
+    heading: 'Student Responsibility',
+    body:
+        'Paladia can help organize revision material, but you remain responsible for checking source accuracy, citation expectations, and course requirements.',
+  ),
+];
+
+const paladiaPrivacySections = [
+  LegalSection(
+    heading: 'Profile and Auth Data',
+    body:
+        'Paladia stores your sign-in session and profile information so your workspace stays connected to your account.',
+  ),
+  LegalSection(
+    heading: 'Study Workspace Data',
+    body:
+        'Your notes, tags, maps, quizzes, slides, and saved PDF source records are stored as account-owned study data so they can be reopened later.',
+  ),
+  LegalSection(
+    heading: 'PDF Sources and Studio Outputs',
+    body:
+        'Saved PDF sources may be reused by Studio to generate quizzes and slides. Generated outputs stay linked to the note they were created from.',
+  ),
+  LegalSection(
+    heading: 'AI Processing',
+    body:
+        'When you request generation, the relevant note or source text is sent to the Paladia AI backend for processing. Private provider credentials are kept out of the Flutter app.',
+  ),
+  LegalSection(
+    heading: 'Local Preferences',
+    body:
+        'Some interface preferences, such as graph layout and dismissed hints, stay on the device. They help the app remember local UI choices and are not core study records.',
+  ),
+  LegalSection(
+    heading: 'Technical Detail',
+    body:
+        'Paladia currently uses Supabase for authentication and stored app data. Local-only UI preferences remain on the device unless a future sync feature is added.',
+  ),
+];

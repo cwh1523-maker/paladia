@@ -24,7 +24,7 @@ class ProfileModel {
     if (emailValue != null && emailValue.isNotEmpty) {
       return emailValue;
     }
-    return 'Nexus User';
+    return 'Paladia User';
   }
 
   String get initials {

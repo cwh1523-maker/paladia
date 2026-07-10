@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:pinput/pinput.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -237,7 +238,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           icon: Icons.mail_lock_outlined,
           title: 'Send a recovery code',
           subtitle:
-              'Enter the email tied to your Nexus account. We will send a 6-digit verification code.',
+              'Enter the email tied to your Paladia account. We will send a 6-digit verification code.',
         ),
         const SizedBox(height: 24),
         TextFormField(
@@ -533,11 +534,9 @@ class _ResetButtonContent extends StatelessWidget {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
       child: isLoading
-          ? const SizedBox(
+          ? const NexusMorphLoader(
               key: ValueKey('loading'),
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2.4),
+              size: NexusLoaderSize.sm,
             )
           : Text(key: const ValueKey('label'), label),
     );

@@ -21,7 +21,7 @@ class NotePdfExportService {
 
     final document = pw.Document(
       title: displayTitle,
-      author: 'Nexus',
+      author: 'Paladia',
       subject: 'Study note export',
     );
 
@@ -47,7 +47,7 @@ class NotePdfExportService {
               borderRadius: pw.BorderRadius.circular(10),
             ),
             child: pw.Text(
-              'Exported from Nexus note workspace',
+              'Exported from Paladia note workspace',
               style: pw.TextStyle(
                 font: fonts.base,
                 fontSize: 10,

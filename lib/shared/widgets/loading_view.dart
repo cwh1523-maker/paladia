@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 
 class LoadingView extends StatelessWidget {
   const LoadingView({
@@ -32,13 +33,9 @@ class LoadingView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.6,
-                color: resolvedIndicatorColor,
-              ),
+            NexusMorphLoader(
+              size: NexusLoaderSize.lg,
+              color: resolvedIndicatorColor,
             ),
             if (message != null) ...[
               const SizedBox(height: 14),

@@ -7,6 +7,7 @@ import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/slides/data/slide_deck_model.dart';
 import 'package:nexus/features/slides/data/slide_deck_pptx_export_service.dart';
 import 'package:nexus/features/slides/data/slide_deck_repository.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SlideDeckScreen extends StatefulWidget {
@@ -428,7 +429,7 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
               _BlockingProgressOverlay(
                 title: 'Regenerating deck',
                 message:
-                    'This can take a short moment while Nexus rebuilds the latest slides from your source material.',
+                    'This can take a short moment while Paladia rebuilds the latest slides from your source material.',
                 actionLabel: 'Leave viewer',
                 onAction: _leaveDuringRegeneration,
               ),
@@ -436,7 +437,7 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
               const _BlockingProgressOverlay(
                 title: 'Exporting PPTX',
                 message:
-                    'Nexus is building an editable PowerPoint file from this revision deck.',
+                    'Paladia is building an editable PowerPoint file from this revision deck.',
               ),
           ],
         ),
@@ -455,6 +456,7 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
         icon: Icons.slideshow_outlined,
         title: 'Loading slides',
         message: 'Preparing the saved revision deck.',
+        isLoading: true,
       );
     }
 
@@ -1335,13 +1337,9 @@ class _BlockingProgressOverlay extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.8,
-                    color: _SlideDeckScreenState._accent,
-                  ),
+                const NexusMorphLoader(
+                  size: NexusLoaderSize.md,
+                  color: _SlideDeckScreenState._accent,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -1746,6 +1744,7 @@ class _CenteredState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.isLoading = false,
     this.actionLabel,
     this.onAction,
   });
@@ -1753,6 +1752,7 @@ class _CenteredState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String message;
+  final bool isLoading;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -1765,7 +1765,13 @@ class _CenteredState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: _SlideDeckScreenState._accent, size: 36),
+            if (isLoading)
+              const NexusMorphLoader(
+                size: NexusLoaderSize.lg,
+                color: _SlideDeckScreenState._accent,
+              )
+            else
+              Icon(icon, color: _SlideDeckScreenState._accent, size: 36),
             const SizedBox(height: 14),
             Text(
               title,

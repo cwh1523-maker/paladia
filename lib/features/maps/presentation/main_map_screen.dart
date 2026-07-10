@@ -26,6 +26,7 @@ import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
+import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MainMapScreen extends StatefulWidget {
@@ -421,7 +422,7 @@ class _MainMapScreenState extends State<MainMapScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'NEXUS',
+                'PALADIA',
                 style: TextStyle(
                   color: tokens.textPrimary,
                   fontSize: 20,
@@ -697,7 +698,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     final fallbackEmail = Supabase.instance.client.auth.currentUser?.email
         ?.trim();
     final displayName =
-        profile?.effectiveDisplayName ?? fallbackEmail ?? 'Nexus User';
+        profile?.effectiveDisplayName ?? fallbackEmail ?? 'Paladia User';
 
     return Semantics(
       button: true,
@@ -726,13 +727,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                   child: hasRemoteImage
                       ? null
                       : isLoading
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: tokens.brandAccent,
-                          ),
+                      ? NexusMorphLoader(
+                          size: NexusLoaderSize.sm,
+                          color: tokens.brandAccent,
                         )
                       : Text(
                           profile?.initials ?? _fallbackInitial(displayName),
