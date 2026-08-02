@@ -2,7 +2,7 @@
 
 Last updated: 2026-06-18
 
-Purpose: give a short, supervisor-ready explanation of how Nexus answers: "Why does this node or connection exist?"
+Purpose: give a short, supervisor-ready explanation of how Paladia answers: "Why does this node or connection exist?"
 
 ## Demo Positioning
 
@@ -51,7 +51,7 @@ The app stores short evidence snippets produced during map generation, then show
 
 Short version:
 
-> Nexus does not just draw an AI-generated map. It checks for useful generated evidence, stores the source evidence behind nodes and connections, then lets the user inspect that evidence from the map.
+> Paladia does not just draw an AI-generated map. It checks for useful generated evidence, stores the source evidence behind nodes and connections, then lets the user inspect that evidence from the map.
 
 Architecture version:
 

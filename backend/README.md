@@ -1,4 +1,4 @@
-# Nexus AI Backend (Step 7 MVP)
+# Paladia AI Backend
 
 ## Run
 
@@ -92,7 +92,7 @@ Expected behavior is the same as any other provider:
 
 Stop rules:
 
-- If the request fails because of API key, quota, model access, or rate limits, record that as provider availability, not a Nexus architecture failure.
+- If the request fails because of API key, quota, model access, or rate limits, record that as provider availability, not a Paladia architecture failure.
 - If Gemini returns a different response envelope that the current OpenAI-compatible parser cannot normalize, stop and plan a small backend compatibility slice with tests.
 - If Gemini succeeds but the map/evidence quality is weak, do not change provider plumbing in the same slice; plan a separate prompt/output-quality slice.
 - If deterministic fallback breaks, stop immediately and fix fallback before continuing provider work.

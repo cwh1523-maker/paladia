@@ -1,10 +1,10 @@
-# Nexus Architecture Plan
+# Paladia Architecture Plan
 
 Last updated: 2026-07-03
 
 ## Purpose
 
-Define the stable architecture baseline for Nexus and keep future work scoped to FYP-ready delivery.
+Define the stable architecture baseline for Paladia and keep future work scoped to FYP-ready delivery.
 
 Core loop:
 1. User signs in.
@@ -104,7 +104,7 @@ Core loop:
   - applied transcript text follows the existing save and unsaved-exit protection paths
   - local transcript formatting improves spacing, capitalization, ending punctuation, and spoken punctuation cues
   - no backend STT provider, billing/card-required service, or Supabase schema change is involved
-  - demo wording: Nexus supports short live speech capture into notes using device speech recognition. Audio file transcription and longer lecture transcription are planned future work.
+- demo wording: Paladia supports short live speech capture into notes using device speech recognition. Audio file transcription and longer lecture transcription are planned future work.
 
 ## Data Flow (Current)
 

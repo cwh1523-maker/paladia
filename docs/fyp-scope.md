@@ -1,4 +1,4 @@
-# Nexus FYP Scope
+# Paladia FYP Scope
 
 Last updated: 2026-06-13
 
@@ -10,7 +10,7 @@ This document locks the FYP scope before the Flutter app is reorganized. It comb
 
 Inputs used:
 
-- Original proposal PDF: `C:\Users\User\Downloads\Nexus  FYP Proposal.pdf`
+- Original proposal PDF: retained locally and not included in this repository.
 - Updated 8-module plan pasted into Codex on 2026-05-26
 - Current Flutter/Supabase project state
 
@@ -18,7 +18,7 @@ The original proposal focused on a visual sensemaking app that converts dense te
 
 ## Core FYP Goal
 
-Nexus should help a student turn dense study material into a structured note and visual node map that is easier to understand, question, and review.
+Paladia should help a student turn dense study material into a structured note and visual node map that is easier to understand, question, and review.
 
 The strongest FYP version is not the version with the most modules. It is the version where the main loop works clearly:
 
