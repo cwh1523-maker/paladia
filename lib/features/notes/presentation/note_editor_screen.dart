@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/app/nexus_navigation.dart';
 import 'package:nexus/core/errors/app_exception.dart';
@@ -42,6 +44,7 @@ import 'package:nexus/features/tags/data/tags_repository.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:nexus/shared/widgets/nexus_success_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 enum _NoteWorkspaceTab { sources, notes, studio }
 
@@ -166,15 +169,12 @@ class NoteEditorScreen extends StatefulWidget {
 
 class _NoteEditorScreenState extends State<NoteEditorScreen> {
   static const String _pdfCategoryPrefix = 'PDF: ';
-  static const Color darkCanvas = NexusColors.darkCanvas;
-  static const Color darkPanel = NexusColors.darkSurfaceRaised;
-  static const Color darkPanelRaised = NexusColors.darkSurfaceStrong;
+  static const String _dismissedStudyHintNoteIdsKey =
+      'paladia.dismissed_refined_study_hint_note_ids';
   static const Color primaryPurple = NexusColors.noteLavender;
-  static const Color textGrey = NexusColors.darkTextSecondary;
   static const Color softGold = NexusColors.sourceAmber;
   static const Color accentMagenta = NexusColors.studioMagenta;
   static const Color noteLavender = NexusColors.noteLavender;
-  static const Color speechCyan = Color(0xFF30D6E8);
   static const Color danger = NexusColors.danger;
 
   final _notesRepository = const NotesRepository();
@@ -225,6 +225,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   bool _isImportingPdf = false;
   bool _isExitPromptOpen = false;
   bool _isReadMode = false;
+  bool _isFreshNoteSession = false;
+  bool _isRefinedStudyHintDismissed = false;
+  final Set<String> _dismissedStudyHintNoteIds = <String>{};
   bool _isApplyingSystemTitle = false;
   bool _isApplyingTagEdit = false;
   TextEditingValue _lastContentEditingValue = TextEditingValue.empty;
@@ -272,6 +275,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   bool get _hasImportedPdfSource => _activePdfSourceLabel != null;
+
+  bool get _shouldShowRefinedStudyHint =>
+      !_isRefinedStudyHintDismissed &&
+      (_isFreshNoteSession || _hasImportedPdfSource);
 
   bool get _hasLoadedImportedPdf => _activeImportedPdf != null;
 
@@ -376,6 +383,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   void initState() {
     super.initState();
     _currentNote = widget.note;
+    _isFreshNoteSession = widget.note == null;
     _isReadMode = widget.note != null;
     if (widget.openStudioOnStart || widget.generatedArrival != null) {
       _currentTab = _NoteWorkspaceTab.studio;
@@ -408,6 +416,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _contentFocusNode.addListener(_handleContentFocusChanged);
     _generationController.addListener(_handleGenerationJobChanged);
     unawaited(_loadAvailableTags());
+    unawaited(_loadDismissedStudyHintNoteIds());
 
     final generatedArrival = widget.generatedArrival;
     final arrivalMessage = widget.arrivalMessage;
@@ -492,6 +501,53 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final autoTitle = _autoImportedPdfTitle;
     if (autoTitle != null && _titleController.text.trim() != autoTitle) {
       _autoImportedPdfTitle = null;
+    }
+  }
+
+  void _dismissRefinedStudyHint() {
+    final noteId = _currentNote?.id;
+    setState(() {
+      _isRefinedStudyHintDismissed = true;
+      if (noteId != null) {
+        _dismissedStudyHintNoteIds.add(noteId);
+      }
+    });
+    if (noteId != null) {
+      unawaited(_persistDismissedStudyHintNoteIds());
+    }
+  }
+
+  Future<void> _loadDismissedStudyHintNoteIds() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final dismissedIds = preferences.getStringList(
+            _dismissedStudyHintNoteIdsKey,
+          ) ??
+          const <String>[];
+      if (!mounted) return;
+
+      final currentNoteId = _currentNote?.id;
+      setState(() {
+        _dismissedStudyHintNoteIds.addAll(dismissedIds);
+        if (currentNoteId != null &&
+            _dismissedStudyHintNoteIds.contains(currentNoteId)) {
+          _isRefinedStudyHintDismissed = true;
+        }
+      });
+    } catch (_) {
+      // Guidance remains visible if local preferences are unavailable.
+    }
+  }
+
+  Future<void> _persistDismissedStudyHintNoteIds() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setStringList(
+        _dismissedStudyHintNoteIdsKey,
+        _dismissedStudyHintNoteIds.toList(growable: false),
+      );
+    } catch (_) {
+      // Keep the local dismissal for the current editor session.
     }
   }
 
@@ -1529,7 +1585,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         _noteSlideDecksFuture = _slideDeckRepository.fetchDecksForNote(
           savedNote.id,
         );
+        if (_isRefinedStudyHintDismissed) {
+          _dismissedStudyHintNoteIds.add(savedNote.id);
+        }
       });
+
+      if (_isRefinedStudyHintDismissed) {
+        unawaited(_persistDismissedStudyHintNoteIds());
+      }
 
       if (uploadedPdfSource != null && importedPdfForCache != null) {
         final importedSourceFile = File(importedPdfForCache.localFilePath);
@@ -2009,6 +2072,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (sheetContext) {
+        final tokens = sheetContext.nexusTokens;
         Future<void> runAction(Future<void> Function() action) async {
           Navigator.pop(sheetContext);
           await action();
@@ -2018,9 +2082,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
           child: Container(
             decoration: BoxDecoration(
-              color: darkPanelRaised,
+              color: tokens.surfaceStrong,
               borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Colors.white10),
+              border: Border.all(color: tokens.border),
             ),
             child: SafeArea(
               top: false,
@@ -2038,7 +2102,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           width: 40,
                           height: 4,
                           decoration: BoxDecoration(
-                            color: Colors.white24,
+                            color: tokens.borderStrong,
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
@@ -2048,8 +2112,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         _displayTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                         ),
@@ -2140,6 +2204,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final nextTitle = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
+        final tokens = dialogContext.nexusTokens;
         return NoteActionDialog(
           icon: Icons.edit_outlined,
           accentColor: primaryPurple,
@@ -2148,10 +2213,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Title',
                 style: TextStyle(
-                  color: textGrey,
+                  color: tokens.textSecondary,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -2160,19 +2225,19 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               TextField(
                 controller: controller,
                 autofocus: true,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
                 decoration: InputDecoration(
                   hintText: 'Notebook title',
                   hintStyle: TextStyle(
-                    color: textGrey.withValues(alpha: 0.45),
+                    color: tokens.textMuted,
                     fontWeight: FontWeight.w500,
                   ),
                   filled: true,
-                  fillColor: darkCanvas,
+                  fillColor: tokens.surfaceTint,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 15,
@@ -2186,7 +2251,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.08),
+                      color: tokens.border,
                     ),
                   ),
                   focusedBorder: OutlineInputBorder(
@@ -2288,6 +2353,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final action = await showDialog<_EditorExitAction>(
       context: context,
       builder: (dialogContext) {
+        final tokens = dialogContext.nexusTokens;
         return NoteActionDialog(
           icon: Icons.exit_to_app_rounded,
           accentColor: softGold,
@@ -2297,7 +2363,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 ? 'Generation is still running. You can leave this screen, but unsaved edits cannot be saved until generation finishes.'
                 : 'You have unsaved changes in this workspace. Save before leaving, or discard the draft changes.',
             style: TextStyle(
-              color: textGrey.withValues(alpha: 0.88),
+              color: tokens.textSecondary,
               fontSize: 14,
               height: 1.45,
             ),
@@ -2439,6 +2505,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final tokens = dialogContext.nexusTokens;
         return NoteActionDialog(
           icon: Icons.delete_outline_rounded,
           accentColor: danger,
@@ -2448,7 +2515,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 ? 'This removes the note from My Notes and deletes generated maps created from it.'
                 : 'This closes the draft and removes its unsaved text.',
             style: TextStyle(
-              color: textGrey.withValues(alpha: 0.88),
+              color: tokens.textSecondary,
               fontSize: 14,
               height: 1.45,
             ),
@@ -2588,13 +2655,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final tokens = context.nexusTokens;
             return Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
               child: Container(
                 decoration: BoxDecoration(
-                  color: darkPanelRaised,
+                  color: tokens.surfaceStrong,
                   borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: Colors.white10),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: SafeArea(
                   top: false,
@@ -2609,16 +2677,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             width: 40,
                             height: 4,
                             decoration: BoxDecoration(
-                              color: Colors.white24,
+                              color: tokens.borderStrong,
                               borderRadius: BorderRadius.circular(999),
                             ),
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const Text(
+                        Text(
                           'Translate',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: tokens.textPrimary,
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                           ),
@@ -2627,7 +2695,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         Text(
                           'Current language: ${detection.label}${detection.isSupported ? '' : ' (unsupported)'}',
                           style: TextStyle(
-                            color: textGrey.withValues(alpha: 0.82),
+                            color: tokens.textSecondary,
                             fontSize: 13,
                           ),
                         ),
@@ -2636,14 +2704,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           width: double.infinity,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.18),
+                            color: tokens.surfaceTint,
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: Colors.white10),
+                            border: Border.all(color: tokens.border),
                           ),
                           child: Text(
                             'Creates a new copy. Your current note stays unchanged.',
                             style: TextStyle(
-                              color: textGrey.withValues(alpha: 0.9),
+                              color: tokens.textSecondary,
                               fontSize: 13,
                               height: 1.45,
                             ),
@@ -2653,7 +2721,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         Text(
                           'Chinese and English variants are best-effort.',
                           style: TextStyle(
-                            color: textGrey.withValues(alpha: 0.72),
+                            color: tokens.textMuted,
                             fontSize: 12,
                             height: 1.4,
                           ),
@@ -2681,14 +2749,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   decoration: BoxDecoration(
                                     color: localSelection == option
                                         ? primaryPurple.withValues(alpha: 0.12)
-                                        : Colors.black.withValues(alpha: 0.14),
+                                        : tokens.surfaceTint,
                                     borderRadius: BorderRadius.circular(18),
                                     border: Border.all(
                                       color: localSelection == option
                                           ? primaryPurple.withValues(
                                               alpha: 0.32,
                                             )
-                                          : Colors.white10,
+                                          : tokens.border,
                                     ),
                                   ),
                                   child: Row(
@@ -2696,8 +2764,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                       Expanded(
                                         child: Text(
                                           option.label,
-                                          style: const TextStyle(
-                                            color: Colors.white,
+                                          style: TextStyle(
+                                            color: tokens.textPrimary,
                                             fontSize: 14,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -2709,7 +2777,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                             : Icons.circle_outlined,
                                         color: localSelection == option
                                             ? primaryPurple
-                                            : textGrey,
+                                            : tokens.textMuted,
                                         size: 20,
                                       ),
                                     ],
@@ -2731,7 +2799,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                 : null,
                             style: FilledButton.styleFrom(
                               backgroundColor: primaryPurple,
-                              foregroundColor: darkCanvas,
+                              foregroundColor: tokens.textInverse,
                               minimumSize: const Size.fromHeight(50),
                             ),
                             child: const Text(
@@ -2875,11 +2943,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Widget _buildReadableNoteContent() {
+    final tokens = context.nexusTokens;
     if (_isContentEmpty) {
       return Text(
         'This note is empty.',
         style: TextStyle(
-          color: textGrey.withValues(alpha: 0.72),
+          color: tokens.textSecondary,
           fontSize: 16,
           height: 1.7,
         ),
@@ -2904,8 +2973,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
               padding: const EdgeInsets.only(bottom: 20),
               child: SelectableText.rich(
                 TextSpan(children: _buildReadableNoteSpans(paragraph.trim())),
-                style: const TextStyle(
-                  color: textGrey,
+                style: TextStyle(
+                  color: tokens.textSecondary,
                   fontSize: 16.5,
                   height: 1.8,
                 ),
@@ -2917,28 +2986,30 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   List<TextSpan> _buildReadableNoteSpans(String text) {
+    final tokens = context.nexusTokens;
     final segments = NoteReadTagSegments.parse(text);
 
     return segments
         .map(
           (segment) => TextSpan(
             text: segment.text,
-            style: segment.isTag ? const TextStyle(color: noteLavender) : null,
+            style: segment.isTag ? TextStyle(color: tokens.notes) : null,
           ),
         )
         .toList(growable: false);
   }
 
   Widget _buildSourcesTab() {
+    final tokens = context.nexusTokens;
     final pendingBackgroundImport = _pendingBackgroundImportedPdf;
     final hasPendingBackgroundImport = pendingBackgroundImport != null;
     final hasNoteText = _wordCount > 0;
     final hasSpeechCaptureDraft = _speechCaptureState.hasTranscript;
     final sourceAccent = _hasImportedPdfSource || hasPendingBackgroundImport
-        ? softGold
+        ? tokens.source
         : (hasSpeechCaptureDraft || _speechCaptureState.isListening
-              ? speechCyan
-              : noteLavender);
+              ? tokens.brandAccent
+              : tokens.notes);
     final sourceReady =
         hasPendingBackgroundImport ||
         _hasImportedPdfSource ||
@@ -3042,7 +3113,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 : _hasImportedPdfSource
                 ? Icons.picture_as_pdf_outlined
                 : Icons.upload_file_outlined,
-            iconTint: softGold,
+            iconTint: tokens.source,
             title: attachedTitle,
             subtitle: attachedSubtitle,
             primaryLabel: primarySourceActionLabel,
@@ -3088,7 +3159,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             const SizedBox(height: 12),
             _SourceNotice(
               icon: Icons.info_outline_rounded,
-              accent: softGold,
+              accent: tokens.source,
               message:
                   'Save this workspace once to make the PDF reopenable later.',
             ),
@@ -3097,7 +3168,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             const SizedBox(height: 12),
             _SourceNotice(
               icon: Icons.phone_android_rounded,
-              accent: textGrey,
+              accent: tokens.textSecondary,
               message: 'PDF import is currently available on Android and iOS.',
             ),
           ],
@@ -3107,6 +3178,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Widget _buildNotesTab() {
+    final tokens = context.nexusTokens;
     return Padding(
       key: const ValueKey<String>('notes'),
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -3117,12 +3189,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
               decoration: BoxDecoration(
-                color: darkPanel,
+                color: tokens.surface,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white10),
+                border: Border.all(color: tokens.border),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.14),
+                    color: Colors.black.withValues(
+                      alpha: Theme.of(context).brightness == Brightness.dark
+                          ? 0.14
+                          : 0.08,
+                    ),
                     blurRadius: 10,
                     offset: const Offset(0, 6),
                   ),
@@ -3140,50 +3216,98 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  if (_hasImportedPdfSource) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                      decoration: BoxDecoration(
-                        color: softGold.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: softGold.withValues(alpha: 0.16),
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.picture_as_pdf_outlined,
-                            color: softGold,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              _isContentEmpty
-                                  ? 'This note is still empty. Read the source in Sources, then move in only the pages or excerpts you want to refine here.'
-                                  : 'This note is the refined study layer. Keep the full PDF in Sources, and use Notes for the parts you actually want to sharpen.',
-                              style: TextStyle(
-                                color: textGrey.withValues(alpha: 0.9),
-                                fontSize: 11.5,
-                                height: 1.35,
+                  AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => SizeTransition(
+                      axisAlignment: -1,
+                      sizeFactor: animation,
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                    child: _shouldShowRefinedStudyHint
+                        ? Padding(
+                            key: const ValueKey<String>('refined-study-hint'),
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.fromLTRB(10, 7, 4, 7),
+                              decoration: BoxDecoration(
+                                color: tokens.sourceSoft,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: tokens.source.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    _hasImportedPdfSource
+                                        ? Icons.picture_as_pdf_outlined
+                                        : Icons.lightbulb_outline_rounded,
+                                    color: tokens.source,
+                                    size: 15,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      _hasImportedPdfSource
+                                          ? (_isContentEmpty
+                                                ? 'This note is still empty. Read the source in Sources, then move in only the pages or excerpts you want to refine here.'
+                                                : 'This note is the refined study layer. Keep the full PDF in Sources, and use Notes for the parts you actually want to sharpen.')
+                                          : 'Keep this note focused on the ideas you want to revisit. Add a source in Sources when you need the full document.',
+                                      style: TextStyle(
+                                        color: tokens.textSecondary,
+                                        fontSize: 11.5,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ),
+                                  Semantics(
+                                    button: true,
+                                    label: 'Dismiss note guidance',
+                                    child: IconButton(
+                                      tooltip: 'Dismiss guidance',
+                                      onPressed: _dismissRefinedStudyHint,
+                                      visualDensity: VisualDensity.compact,
+                                      style: IconButton.styleFrom(
+                                        backgroundColor: tokens.source.withValues(
+                                          alpha: 0.1,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                      ),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
+                                      padding: const EdgeInsets.all(8),
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        color: tokens.source,
+                                        size: 17,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
+                          )
+                        : const SizedBox(
+                            key: ValueKey<String>('refined-study-hint-hidden'),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                  ],
+                  ),
                   if (_isReadMode) ...[
                     Text(
                       _displayTitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white,
+                        color: tokens.textPrimary,
                         fontSize: _hasImportedPdfSource ? 19 : 22,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
@@ -3193,7 +3317,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     Container(
                       width: double.infinity,
                       height: 1,
-                      color: Colors.white10,
+                      color: tokens.border,
                     ),
                     const SizedBox(height: 8),
                     Expanded(
@@ -3208,16 +3332,16 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   ] else ...[
                     TextField(
                       controller: _titleController,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.4,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: 'Untitled notebook',
                         hintStyle: TextStyle(
-                          color: Colors.white38,
+                          color: tokens.textMuted,
                           fontSize: 22,
                           fontWeight: FontWeight.w700,
                         ),
@@ -3238,7 +3362,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             ? 'Start writing here, or pull in selected source pages from Sources.'
                             : 'Start writing here.',
                         style: TextStyle(
-                          color: textGrey.withValues(alpha: 0.74),
+                          color: tokens.textSecondary,
                           fontSize: 12.5,
                           height: 1.35,
                         ),
@@ -3253,15 +3377,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         expands: true,
                         textAlignVertical: TextAlignVertical.top,
                         keyboardType: TextInputType.multiline,
-                        style: const TextStyle(
-                          color: textGrey,
+                        style: TextStyle(
+                          color: tokens.textSecondary,
                           fontSize: 15.5,
                           height: 1.62,
                         ),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           hintText: 'Write your note...',
                           hintStyle: TextStyle(
-                            color: Colors.white24,
+                            color: tokens.textMuted,
                             fontSize: 15.5,
                           ),
                           border: InputBorder.none,
@@ -3288,7 +3412,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       : 'Updated ${_formatDate(_currentNote!.updatedAt)}. Studio uses the latest saved note.')
                 : 'Save once to unlock Studio.',
             style: TextStyle(
-              color: textGrey.withValues(alpha: 0.7),
+              color: tokens.textSecondary,
               fontSize: 11.5,
               height: 1.35,
             ),
@@ -3299,6 +3423,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Widget _buildStudioTab() {
+    final tokens = context.nexusTokens;
     return FutureBuilder<List<MapModel>>(
       key: const ValueKey<String>('studio'),
       future: _noteMapsFuture,
@@ -3344,7 +3469,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         _buildSectionLabel('Active Source'),
                         _InfoCard(
                           icon: Icons.picture_as_pdf_outlined,
-                          iconTint: softGold,
+                          iconTint: tokens.source,
                           title: _activePdfSourceLabel!,
                           subtitle:
                               'Quiz and Slides can use the stored PDF text directly. Node Map still uses the refined note text.',
@@ -3371,7 +3496,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       if (_hasImportedPdfSource && _isContentEmpty) ...[
                         _InfoCard(
                           icon: Icons.edit_note_rounded,
-                          iconTint: softGold,
+                          iconTint: tokens.source,
                           title: 'Node Map waits for refined note content',
                           subtitle:
                               'Quiz and Slides can use the saved PDF source. Move selected pages or excerpts into Notes when you want maps to follow your refined focus.',
@@ -3389,7 +3514,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       _buildSectionLabel('Generate'),
                       _StudioActionCard(
                         icon: Icons.account_tree_rounded,
-                        iconTint: accentMagenta,
+                        iconTint: tokens.studio,
                         title: 'Evidence Map',
                         subtitle:
                             'Map relationships from refined note text, then inspect node and connection evidence.',
@@ -3418,7 +3543,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       const SizedBox(height: 14),
                       _StudioActionCard(
                         icon: Icons.quiz_outlined,
-                        iconTint: noteLavender,
+                        iconTint: tokens.notes,
                         title: 'Practice Quiz',
                         subtitle:
                             'Create answerable revision checks with explanations after each reveal.',
@@ -3447,7 +3572,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       const SizedBox(height: 14),
                       _StudioActionCard(
                         icon: Icons.slideshow_outlined,
-                        iconTint: softGold,
+                        iconTint: tokens.source,
                         title: 'Revision Slides',
                         subtitle:
                             'Turn the PDF-first source into a 4-8 slide study deck with style and evidence options.',
@@ -3478,7 +3603,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       if (!_hasSavedWorkspace)
                         _InfoCard(
                           icon: Icons.lock_outline_rounded,
-                          iconTint: Colors.white,
+                          iconTint: tokens.textPrimary,
                           title: 'Studio unlocks after first save',
                           subtitle:
                               'Save the note once so outputs can stay linked to a stable workspace record.',
@@ -3489,20 +3614,23 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           width: double.infinity,
                           padding: const EdgeInsets.all(24),
                           decoration: BoxDecoration(
-                            color: darkPanel,
+                            color: tokens.surface,
                             borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: Colors.white10),
+                            border: Border.all(color: tokens.border),
                           ),
-                          child: const Column(
+                          child: Column(
                             children: [
-                              NexusMorphLoader(
+                              const NexusMorphLoader(
                                 size: NexusLoaderSize.md,
                                 color: primaryPurple,
                               ),
-                              SizedBox(height: 14),
+                              const SizedBox(height: 14),
                               Text(
                                 'Loading saved outputs...',
-                                style: TextStyle(color: textGrey, fontSize: 13),
+                                style: TextStyle(
+                                  color: tokens.textSecondary,
+                                  fontSize: 13,
+                                ),
                               ),
                             ],
                           ),
@@ -3510,7 +3638,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       else if (hasOutputError)
                         _InfoCard(
                           icon: Icons.error_outline_rounded,
-                          iconTint: Colors.redAccent,
+                          iconTint: tokens.danger,
                           title: 'Failed to load outputs',
                           subtitle:
                               'The note is still intact. Refresh this screen or save again after connectivity stabilizes.',
@@ -3525,7 +3653,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                       else if (!hasSavedOutputs)
                         _InfoCard(
                           icon: Icons.layers_clear_outlined,
-                          iconTint: primaryPurple,
+                          iconTint: tokens.notes,
                           title: 'No outputs saved yet',
                           subtitle:
                               'Generate an evidence-backed node map, source quiz, or revision deck so outputs stay grounded on this note.',
@@ -3554,7 +3682,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                       '${_formatDate(map.updatedAt)} - Evidence-ready',
                                   tag: map.isPinned ? 'Pinned map' : 'Node map',
                                   icon: Icons.account_tree_rounded,
-                                  accent: accentMagenta,
+                                  accent: tokens.studio,
                                   onTap: () => _openGeneratedMap(map),
                                 ),
                               ),
@@ -3568,7 +3696,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                       '${_formatDate(quiz.updatedAt)} - Source quiz ready',
                                   tag: 'Quiz',
                                   icon: Icons.quiz_outlined,
-                                  accent: noteLavender,
+                                  accent: tokens.notes,
                                   onTap: () => _openQuiz(quiz),
                                 ),
                               ),
@@ -3582,7 +3710,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                       '${_formatDate(deck.updatedAt)} - Revision deck ready',
                                   tag: _slideStyleLabel(deck.style),
                                   icon: Icons.slideshow_outlined,
-                                  accent: softGold,
+                                  accent: tokens.source,
                                   onTap: () => _openSlideDeck(deck),
                                 ),
                               ),
@@ -3601,12 +3729,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   }
 
   Widget _buildSectionLabel(String text) {
+    final tokens = context.nexusTokens;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Text(
         text,
         style: TextStyle(
-          color: textGrey.withValues(alpha: 0.82),
+          color: tokens.textSecondary,
           fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.3,
@@ -3617,20 +3746,27 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    final overlayStyle = AppTheme.systemOverlayStyleFor(
+      context.nexusTokens,
+      Theme.of(context).brightness,
+    );
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final compactWritingChrome =
         keyboardOpen && _currentTab == _NoteWorkspaceTab.notes && !_isReadMode;
     final showTagSuggestions = keyboardOpen && _shouldShowTagSuggestions;
     final tagSuggestions = _tagSuggestionNames;
 
-    return PopScope(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         await _attemptCloseEditor();
       },
       child: Scaffold(
-        backgroundColor: darkCanvas,
+        backgroundColor: tokens.canvas,
         body: SafeArea(
           bottom: false,
           child: Stack(
@@ -3655,8 +3791,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                 _displayTitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: tokens.textPrimary,
                                   fontSize: 18,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -3671,7 +3807,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: textGrey.withValues(alpha: 0.82),
+                                    color: tokens.textSecondary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -3696,17 +3832,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                               : () => _saveNote(),
                           style: TextButton.styleFrom(
                             backgroundColor: _hasUnsavedChanges
-                                ? primaryPurple.withValues(alpha: 0.14)
-                                : Colors.white.withValues(alpha: 0.04),
+                                ? tokens.notesSoft
+                                : tokens.surfaceTint,
                             foregroundColor: _hasUnsavedChanges
-                                ? primaryPurple
-                              : textGrey.withValues(alpha: 0.72),
-                            disabledBackgroundColor: Colors.white.withValues(
-                              alpha: 0.04,
-                            ),
-                            disabledForegroundColor: textGrey.withValues(
-                              alpha: 0.72,
-                            ),
+                                ? tokens.notes
+                              : tokens.textSecondary,
+                            disabledBackgroundColor: tokens.surfaceTint,
+                            disabledForegroundColor: tokens.textSecondary,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
                               vertical: 12,
@@ -3787,9 +3919,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
             child: Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: darkPanelRaised,
+                color: tokens.surfaceStrong,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white10),
+                border: Border.all(color: tokens.border),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.2),
@@ -3804,7 +3936,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     child: _TabButton(
                       icon: Icons.folder_open_outlined,
                       label: 'Sources',
-                      accent: softGold,
+                      accent: tokens.source,
                       isSelected: _currentTab == _NoteWorkspaceTab.sources,
                       onTap: () => _switchTab(_NoteWorkspaceTab.sources),
                     ),
@@ -3813,7 +3945,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     child: _TabButton(
                       icon: Icons.edit_note_rounded,
                       label: 'Notes',
-                      accent: noteLavender,
+                      accent: tokens.notes,
                       isSelected: _currentTab == _NoteWorkspaceTab.notes,
                       onTap: () => _switchTab(_NoteWorkspaceTab.notes),
                     ),
@@ -3822,7 +3954,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                     child: _TabButton(
                       icon: Icons.auto_awesome_outlined,
                       label: 'Studio',
-                      accent: accentMagenta,
+                      accent: tokens.studio,
                       isSelected: _currentTab == _NoteWorkspaceTab.studio,
                       onTap: () => _switchTab(_NoteWorkspaceTab.studio),
                     ),
@@ -3833,7 +3965,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -3848,6 +3980,7 @@ class _TagSuggestionStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final maxTrayWidth = math.min(screenWidth - 48, 440.0);
     final suggestionWidgets = suggestions.isEmpty
@@ -3866,7 +3999,7 @@ class _TagSuggestionStrip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
         decoration: BoxDecoration(
-          color: _NoteEditorScreenState.darkPanelRaised.withValues(alpha: 0.96),
+          color: tokens.surfaceStrong,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: _NoteEditorScreenState.noteLavender.withValues(alpha: 0.22),
@@ -3936,6 +4069,7 @@ class _TagSuggestionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 220),
       child: Semantics(
@@ -3948,7 +4082,7 @@ class _TagSuggestionPill extends StatelessWidget {
             height: 34,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
+              color: tokens.surfaceTint,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: _NoteEditorScreenState.noteLavender.withValues(
@@ -3981,14 +4115,15 @@ class _TagSuggestionEmptyPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.14),
+          color: tokens.border,
         ),
       ),
       child: Center(
@@ -3996,7 +4131,7 @@ class _TagSuggestionEmptyPill extends StatelessWidget {
         child: Text(
           'No match found',
           style: TextStyle(
-            color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.88),
+            color: tokens.textSecondary,
             fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
@@ -4014,11 +4149,12 @@ class _HeaderIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return IconButton(
       onPressed: onPressed,
       style: IconButton.styleFrom(
-        backgroundColor: Colors.white.withValues(alpha: 0.05),
-        foregroundColor: Colors.white,
+        backgroundColor: tokens.surfaceTint,
+        foregroundColor: tokens.textPrimary,
         minimumSize: const Size(44, 44),
       ),
       icon: Icon(icon),
@@ -4039,12 +4175,13 @@ class _ModeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -4079,6 +4216,7 @@ class _ModeToggleChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -4091,7 +4229,7 @@ class _ModeToggleChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? _NoteEditorScreenState.primaryPurple
+                    ? tokens.notes
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
               ),
@@ -4099,8 +4237,8 @@ class _ModeToggleChip extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: isSelected
-                      ? _NoteEditorScreenState.darkCanvas
-                      : _NoteEditorScreenState.textGrey,
+                      ? tokens.textInverse
+                      : tokens.textSecondary,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -4130,13 +4268,14 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: _NoteEditorScreenState.darkPanel,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.14),
@@ -4167,8 +4306,8 @@ class _InfoCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
@@ -4177,9 +4316,7 @@ class _InfoCard extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.82,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 13,
                         height: 1.45,
                       ),
@@ -4204,14 +4341,15 @@ class _WorkspaceNoticeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Material(
       color: Colors.transparent,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         decoration: BoxDecoration(
-          color: _NoteEditorScreenState.darkPanelRaised,
+          color: tokens.surfaceStrong,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Colors.white10),
+          border: Border.all(color: tokens.border),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.24),
@@ -4245,8 +4383,8 @@ class _WorkspaceNoticeCard extends StatelessWidget {
                     children: [
                       Text(
                         notice.title,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
@@ -4255,9 +4393,7 @@ class _WorkspaceNoticeCard extends StatelessWidget {
                       Text(
                         notice.message,
                         style: TextStyle(
-                          color: _NoteEditorScreenState.textGrey.withValues(
-                            alpha: 0.88,
-                          ),
+                          color: tokens.textSecondary,
                           fontSize: 12.5,
                           height: 1.45,
                         ),
@@ -4269,8 +4405,8 @@ class _WorkspaceNoticeCard extends StatelessWidget {
                 IconButton(
                   onPressed: onDismiss,
                   style: IconButton.styleFrom(
-                    foregroundColor: _NoteEditorScreenState.textGrey,
-                    backgroundColor: Colors.white.withValues(alpha: 0.04),
+                    foregroundColor: tokens.textSecondary,
+                    backgroundColor: tokens.surfaceTint,
                     minimumSize: const Size(36, 36),
                   ),
                   icon: const Icon(Icons.close_rounded, size: 18),
@@ -4284,8 +4420,8 @@ class _WorkspaceNoticeCard extends StatelessWidget {
                 child: TextButton(
                   onPressed: notice.onAction,
                   style: TextButton.styleFrom(
-                    backgroundColor: _NoteEditorScreenState.primaryPurple,
-                    foregroundColor: _NoteEditorScreenState.darkCanvas,
+                    backgroundColor: tokens.notes,
+                    foregroundColor: tokens.textInverse,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 12,
@@ -4321,6 +4457,7 @@ class _ImportedPdfActionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return SafeArea(
       top: false,
       child: Padding(
@@ -4329,9 +4466,9 @@ class _ImportedPdfActionSheet extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
           decoration: BoxDecoration(
-            color: _NoteEditorScreenState.darkPanelRaised,
+            color: tokens.surfaceStrong,
             borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: Colors.white12),
+            border: Border.all(color: tokens.border),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.34),
@@ -4350,7 +4487,7 @@ class _ImportedPdfActionSheet extends StatelessWidget {
                   height: 5,
                   margin: const EdgeInsets.only(bottom: 18),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.24),
+                    color: tokens.borderStrong,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
@@ -4383,10 +4520,10 @@ class _ImportedPdfActionSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Import ready',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: tokens.textPrimary,
                             fontSize: 20,
                             fontWeight: FontWeight.w800,
                             height: 1.12,
@@ -4396,9 +4533,7 @@ class _ImportedPdfActionSheet extends StatelessWidget {
                         Text(
                           'Choose how this PDF enters the notebook.',
                           style: TextStyle(
-                            color: _NoteEditorScreenState.textGrey.withValues(
-                              alpha: 0.84,
-                            ),
+                            color: tokens.textSecondary,
                             fontSize: 13,
                             height: 1.35,
                           ),
@@ -4413,11 +4548,9 @@ class _ImportedPdfActionSheet extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: _NoteEditorScreenState.darkCanvas.withValues(
-                    alpha: 0.72,
-                  ),
+                  color: tokens.surfaceTint,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white10),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -4426,8 +4559,8 @@ class _ImportedPdfActionSheet extends StatelessWidget {
                       imported.fileName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         height: 1.25,
@@ -4505,6 +4638,7 @@ class _ImportedPdfChoiceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -4541,8 +4675,8 @@ class _ImportedPdfChoiceTile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             title,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: tokens.textPrimary,
                               fontSize: 14.5,
                               fontWeight: FontWeight.w800,
                             ),
@@ -4559,9 +4693,7 @@ class _ImportedPdfChoiceTile extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.86,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 12.5,
                         height: 1.35,
                       ),
@@ -4642,13 +4774,14 @@ class _SourceStatusPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       decoration: BoxDecoration(
         color: Color.alphaBlend(
           iconTint.withValues(alpha: 0.035),
-          _NoteEditorScreenState.darkPanel,
+          tokens.surface,
         ),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: iconTint.withValues(alpha: 0.2)),
@@ -4688,8 +4821,8 @@ class _SourceStatusPanel extends StatelessWidget {
                             title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: tokens.textPrimary,
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
                               height: 1.16,
@@ -4704,9 +4837,7 @@ class _SourceStatusPanel extends StatelessWidget {
                     Text(
                       description,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.88,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 13,
                         height: 1.45,
                       ),
@@ -4755,9 +4886,10 @@ class _SourceFilePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final secondaryAccent = secondaryLabel == 'Review Notes'
-        ? _NoteEditorScreenState.noteLavender
-        : _NoteEditorScreenState.textGrey;
+        ? tokens.notes
+        : tokens.textSecondary;
 
     return Container(
       width: double.infinity,
@@ -4765,7 +4897,7 @@ class _SourceFilePanel extends StatelessWidget {
       decoration: BoxDecoration(
         color: Color.alphaBlend(
           iconTint.withValues(alpha: 0.045),
-          _NoteEditorScreenState.darkPanelRaised,
+          tokens.surfaceStrong,
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: iconTint.withValues(alpha: 0.18)),
@@ -4794,9 +4926,7 @@ class _SourceFilePanel extends StatelessWidget {
                     Text(
                       'Source file',
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.72,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -4806,8 +4936,8 @@ class _SourceFilePanel extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         height: 1.2,
@@ -4817,9 +4947,7 @@ class _SourceFilePanel extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.84,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 12.5,
                         height: 1.4,
                       ),
@@ -4838,7 +4966,7 @@ class _SourceFilePanel extends StatelessWidget {
                 onPressed: onPrimary,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: iconTint,
-                  foregroundColor: _NoteEditorScreenState.darkCanvas,
+                  foregroundColor: tokens.textInverse,
                   minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -4849,9 +4977,9 @@ class _SourceFilePanel extends StatelessWidget {
                   ),
                 ),
                 icon: primaryIsLoading
-                    ? const NexusBoxLoader(
+                    ? NexusBoxLoader(
                         size: NexusLoaderSize.sm,
-                        color: _NoteEditorScreenState.darkCanvas,
+                        color: tokens.textInverse,
                       )
                     : Icon(primaryIcon, size: 18),
                 label: Text(
@@ -4885,10 +5013,10 @@ class _SourceFilePanel extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onTertiary,
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: _NoteEditorScreenState.softGold,
+                    foregroundColor: tokens.source,
                     minimumSize: const Size(0, 48),
                     side: BorderSide(
-                      color: _NoteEditorScreenState.softGold.withValues(
+                      color: tokens.source.withValues(
                         alpha: 0.24,
                       ),
                     ),
@@ -4938,6 +5066,7 @@ class _SpeechCapturePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final isListening = state.status == SpeechCaptureStatus.listening;
     final isPreparing = state.status == SpeechCaptureStatus.initializing;
     final isStopping = state.status == SpeechCaptureStatus.stopping;
@@ -4947,8 +5076,8 @@ class _SpeechCapturePanel extends StatelessWidget {
         state.status == SpeechCaptureStatus.unavailable;
     final isBusy = isPreparing || isStopping;
     final accent = hasError
-        ? _NoteEditorScreenState.danger
-        : _NoteEditorScreenState.speechCyan;
+        ? tokens.danger
+        : tokens.brandAccent;
     final statusLabel = isListening
         ? 'Listening'
         : isPreparing
@@ -4988,7 +5117,7 @@ class _SpeechCapturePanel extends StatelessWidget {
         decoration: BoxDecoration(
           color: Color.alphaBlend(
             accent.withValues(alpha: isListening ? 0.075 : 0.045),
-            _NoteEditorScreenState.darkPanelRaised,
+            tokens.surfaceStrong,
           ),
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: accent.withValues(alpha: 0.2)),
@@ -5033,8 +5162,8 @@ class _SpeechCapturePanel extends StatelessWidget {
                               'Live speech capture',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: tokens.textPrimary,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -5048,9 +5177,7 @@ class _SpeechCapturePanel extends StatelessWidget {
                       Text(
                         helperText,
                         style: TextStyle(
-                          color: _NoteEditorScreenState.textGrey.withValues(
-                            alpha: 0.84,
-                          ),
+                          color: tokens.textSecondary,
                           fontSize: 12.5,
                           height: 1.38,
                         ),
@@ -5065,9 +5192,9 @@ class _SpeechCapturePanel extends StatelessWidget {
               height: 74,
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.18),
+                color: tokens.surfaceTint,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white10),
+                border: Border.all(color: tokens.border),
               ),
               child: Row(
                 children: [
@@ -5076,15 +5203,15 @@ class _SpeechCapturePanel extends StatelessWidget {
                     height: 38,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.05),
+                      color: tokens.surface,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
                       elapsedLabel,
                       style: TextStyle(
                         color: isListening
-                            ? Colors.white
-                            : _NoteEditorScreenState.textGrey,
+                            ? tokens.textPrimary
+                            : tokens.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
@@ -5108,9 +5235,9 @@ class _SpeechCapturePanel extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.14),
+                  color: tokens.surfaceTint,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: Colors.white10),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -5128,8 +5255,8 @@ class _SpeechCapturePanel extends StatelessWidget {
                       transcript,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 13.5,
                         height: 1.45,
                       ),
@@ -5156,11 +5283,9 @@ class _SpeechCapturePanel extends StatelessWidget {
                   onPressed: primaryAction,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: accent,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: Colors.white.withValues(
-                      alpha: 0.08,
-                    ),
-                    disabledForegroundColor: _NoteEditorScreenState.textGrey,
+                    foregroundColor: tokens.textInverse,
+                    disabledBackgroundColor: tokens.surfaceTint,
+                    disabledForegroundColor: tokens.textSecondary,
                     minimumSize: const Size(0, 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -5171,9 +5296,9 @@ class _SpeechCapturePanel extends StatelessWidget {
                     ),
                   ),
                   icon: isBusy
-                      ? const NexusMorphLoader(
+                      ? NexusMorphLoader(
                           size: NexusLoaderSize.sm,
-                          color: Colors.white,
+                          color: tokens.textInverse,
                         )
                       : Icon(primaryIcon, size: 18),
                   label: Text(
@@ -5252,6 +5377,7 @@ class _SpeechWaveformState extends State<_SpeechWaveform>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Semantics(
       label: widget.isListening
           ? 'Voice waveform reacting to microphone input.'
@@ -5265,6 +5391,8 @@ class _SpeechWaveformState extends State<_SpeechWaveform>
               isListening: widget.isListening,
               hasTranscript: widget.hasTranscript,
               accent: widget.accent,
+              baseline: tokens.textMuted,
+              baseBarColor: tokens.textPrimary,
               phase: _controller.value,
             ),
             child: const SizedBox.expand(),
@@ -5281,6 +5409,8 @@ class _SpeechWaveformPainter extends CustomPainter {
     required this.isListening,
     required this.hasTranscript,
     required this.accent,
+    required this.baseline,
+    required this.baseBarColor,
     required this.phase,
   });
 
@@ -5288,6 +5418,8 @@ class _SpeechWaveformPainter extends CustomPainter {
   final bool isListening;
   final bool hasTranscript;
   final Color accent;
+  final Color baseline;
+  final Color baseBarColor;
   final double phase;
 
   @override
@@ -5305,7 +5437,7 @@ class _SpeechWaveformPainter extends CustomPainter {
       ..strokeWidth = 2.8
       ..strokeCap = StrokeCap.round;
     final baselinePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
+      ..color = baseline.withValues(alpha: 0.42)
       ..strokeWidth = 1
       ..strokeCap = StrokeCap.round;
 
@@ -5335,7 +5467,7 @@ class _SpeechWaveformPainter extends CustomPainter {
           : 0.22;
 
       paint.color = Color.lerp(
-        Colors.white,
+        baseBarColor,
         accent,
         isListening ? 0.36 + envelope * 0.38 : 0.16,
       )!.withValues(alpha: opacity);
@@ -5353,6 +5485,8 @@ class _SpeechWaveformPainter extends CustomPainter {
         isListening != oldDelegate.isListening ||
         hasTranscript != oldDelegate.hasTranscript ||
         accent != oldDelegate.accent ||
+        baseline != oldDelegate.baseline ||
+        baseBarColor != oldDelegate.baseBarColor ||
         phase != oldDelegate.phase;
   }
 }
@@ -5372,15 +5506,16 @@ class _SourcePreviewPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final preview = body.trim();
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.14),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5398,8 +5533,8 @@ class _SourcePreviewPanel extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 title,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                 ),
@@ -5413,8 +5548,8 @@ class _SourcePreviewPanel extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: preview.isEmpty
-                  ? _NoteEditorScreenState.textGrey.withValues(alpha: 0.72)
-                  : Colors.white,
+                  ? tokens.textSecondary
+                  : tokens.textPrimary,
               fontSize: 14,
               height: 1.55,
             ),
@@ -5440,6 +5575,7 @@ class _SourceProgressRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final sourceDetail = sourceReady ? 'Ready' : 'Add source';
     final notesDetail = notesReady ? 'Has notes' : 'Refine next';
     final studioDetail = studioReady ? 'Ready' : 'Save first';
@@ -5448,9 +5584,9 @@ class _SourceProgressRail extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: _NoteEditorScreenState.darkPanel,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         children: [
@@ -5459,35 +5595,35 @@ class _SourceProgressRail extends StatelessWidget {
               label: 'Sources',
               detail: sourceDetail,
               icon: Icons.folder_open_outlined,
-              accent: _NoteEditorScreenState.softGold,
+              accent: tokens.source,
               isActive: activeStepIndex == 0,
               isComplete: sourceReady,
             ),
           ),
           _SourceRailDivider(
             isComplete: notesReady,
-            accent: _NoteEditorScreenState.noteLavender,
+            accent: tokens.notes,
           ),
           Expanded(
             child: _SourceRailStep(
               label: 'Notes',
               detail: notesDetail,
               icon: Icons.edit_note_rounded,
-              accent: _NoteEditorScreenState.noteLavender,
+              accent: tokens.notes,
               isActive: activeStepIndex == 1,
               isComplete: notesReady,
             ),
           ),
           _SourceRailDivider(
             isComplete: studioReady,
-            accent: _NoteEditorScreenState.accentMagenta,
+            accent: tokens.studio,
           ),
           Expanded(
             child: _SourceRailStep(
               label: 'Studio',
               detail: studioDetail,
               icon: Icons.auto_awesome_rounded,
-              accent: _NoteEditorScreenState.accentMagenta,
+              accent: tokens.studio,
               isActive: activeStepIndex == 2,
               isComplete: studioReady,
             ),
@@ -5517,9 +5653,10 @@ class _SourceRailStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final stateAccent = isActive || isComplete
         ? accent
-        : _NoteEditorScreenState.textGrey;
+        : tokens.textSecondary;
     final iconData = isComplete && !isActive ? Icons.check_rounded : icon;
 
     return Column(
@@ -5541,7 +5678,7 @@ class _SourceRailStep extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: isActive ? Colors.white : _NoteEditorScreenState.textGrey,
+            color: isActive ? tokens.textPrimary : tokens.textSecondary,
             fontSize: 12,
             fontWeight: FontWeight.w800,
           ),
@@ -5552,7 +5689,7 @@ class _SourceRailStep extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.68),
+            color: tokens.textSecondary,
             fontSize: 11,
             fontWeight: FontWeight.w600,
           ),
@@ -5570,11 +5707,12 @@ class _SourceRailDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       width: 18,
       height: 1,
       margin: const EdgeInsets.only(bottom: 28),
-      color: isComplete ? accent.withValues(alpha: 0.52) : Colors.white12,
+      color: isComplete ? accent.withValues(alpha: 0.52) : tokens.border,
     );
   }
 }
@@ -5592,6 +5730,7 @@ class _SourceNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -5609,7 +5748,7 @@ class _SourceNotice extends StatelessWidget {
             child: Text(
               message,
               style: TextStyle(
-                color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.88),
+                color: tokens.textSecondary,
                 fontSize: 12.5,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
@@ -5656,6 +5795,7 @@ class _SlideDeckStyleSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return SafeArea(
       top: false,
       child: Padding(
@@ -5664,9 +5804,9 @@ class _SlideDeckStyleSheet extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
           decoration: BoxDecoration(
-            color: _NoteEditorScreenState.darkPanelRaised,
+            color: tokens.surfaceStrong,
             borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: Colors.white10),
+            border: Border.all(color: tokens.border),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -5678,15 +5818,15 @@ class _SlideDeckStyleSheet extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 18),
                   decoration: BoxDecoration(
-                    color: Colors.white24,
+                    color: tokens.borderStrong,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
               ),
-              const Text(
+              Text(
                 'Choose slide style',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: tokens.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                 ),
@@ -5695,9 +5835,7 @@ class _SlideDeckStyleSheet extends StatelessWidget {
               Text(
                 'The deck content stays academic and source-grounded. Style only affects the preview/export direction.',
                 style: TextStyle(
-                  color: _NoteEditorScreenState.textGrey.withValues(
-                    alpha: 0.84,
-                  ),
+                  color: tokens.textSecondary,
                   fontSize: 13,
                   height: 1.45,
                 ),
@@ -5759,19 +5897,18 @@ class _StudioActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final hasActions =
         primaryActionLabel != null || secondaryActionLabel != null;
-    final primaryForeground = iconTint == _NoteEditorScreenState.accentMagenta
-        ? Colors.white
-        : _NoteEditorScreenState.darkCanvas;
+    final primaryForeground = tokens.textInverse;
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: _NoteEditorScreenState.darkPanel,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5796,8 +5933,8 @@ class _StudioActionCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
@@ -5806,9 +5943,7 @@ class _StudioActionCard extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.82,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 13,
                         height: 1.45,
                       ),
@@ -5856,8 +5991,8 @@ class _StudioActionCard extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: onSecondaryAction,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white12),
+                        foregroundColor: tokens.textPrimary,
+                        side: BorderSide(color: tokens.border),
                         minimumSize: const Size.fromHeight(48),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
@@ -5897,6 +6032,7 @@ class _OutputCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -5905,9 +6041,9 @@ class _OutputCard extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: _NoteEditorScreenState.darkPanel,
+            color: tokens.surface,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: Colors.white10),
+            border: Border.all(color: tokens.border),
           ),
           child: Row(
             children: [
@@ -5929,8 +6065,8 @@ class _OutputCard extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -5939,9 +6075,7 @@ class _OutputCard extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: _NoteEditorScreenState.textGrey.withValues(
-                          alpha: 0.78,
-                        ),
+                        color: tokens.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
@@ -5955,9 +6089,9 @@ class _OutputCard extends StatelessWidget {
                 children: [
                   NoteMetaChip(label: tag),
                   const SizedBox(height: 10),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: _NoteEditorScreenState.textGrey,
+              Icon(
+                Icons.chevron_right_rounded,
+                color: tokens.textSecondary,
                   ),
                 ],
               ),
@@ -5986,6 +6120,7 @@ class _SheetActionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final tint = iconColor ?? _NoteEditorScreenState.primaryPurple;
 
     return Opacity(
@@ -6018,8 +6153,8 @@ class _SheetActionTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
@@ -6029,9 +6164,7 @@ class _SheetActionTile extends StatelessWidget {
                         Text(
                           subtitle!,
                           style: TextStyle(
-                            color: _NoteEditorScreenState.textGrey.withValues(
-                              alpha: 0.82,
-                            ),
+                            color: tokens.textSecondary,
                             fontSize: 12.5,
                             height: 1.4,
                           ),
@@ -6041,9 +6174,9 @@ class _SheetActionTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Icon(
+                Icon(
                   Icons.chevron_right_rounded,
-                  color: _NoteEditorScreenState.textGrey,
+                  color: tokens.textMuted,
                 ),
               ],
             ),
@@ -6077,6 +6210,7 @@ class _BusyOverlayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final messageLines = state.message
         .split('\n')
         .map((line) => line.trim())
@@ -6094,9 +6228,9 @@ class _BusyOverlayCard extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
-          color: _NoteEditorScreenState.darkPanelRaised,
+          color: tokens.surfaceStrong,
           borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: Colors.white10),
+          border: Border.all(color: tokens.border),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.28),
@@ -6116,8 +6250,8 @@ class _BusyOverlayCard extends StatelessWidget {
             Text(
               state.title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
               ),
@@ -6130,7 +6264,7 @@ class _BusyOverlayCard extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: _NoteEditorScreenState.textGrey.withValues(alpha: 0.9),
+                  color: tokens.textSecondary,
                   fontSize: 13.5,
                   height: 1.45,
                 ),
@@ -6143,7 +6277,7 @@ class _BusyOverlayCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.92),
+                  color: tokens.textPrimary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
@@ -6157,9 +6291,7 @@ class _BusyOverlayCard extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: _NoteEditorScreenState.textGrey.withValues(
-                    alpha: 0.78,
-                  ),
+                  color: tokens.textMuted,
                   fontSize: 12.5,
                   height: 1.4,
                 ),
@@ -6171,7 +6303,7 @@ class _BusyOverlayCard extends StatelessWidget {
                 onPressed: state.onCancel,
                 style: TextButton.styleFrom(
                   foregroundColor: _NoteEditorScreenState.softGold,
-                  backgroundColor: Colors.white.withValues(alpha: 0.04),
+                  backgroundColor: tokens.surfaceTint,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 11,
@@ -6215,6 +6347,7 @@ class _TabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -6238,7 +6371,7 @@ class _TabButton extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                color: isSelected ? accent : _NoteEditorScreenState.textGrey,
+                color: isSelected ? accent : tokens.textSecondary,
                 size: 18,
               ),
               const SizedBox(height: 3),
@@ -6246,8 +6379,8 @@ class _TabButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: isSelected
-                      ? Colors.white
-                      : _NoteEditorScreenState.textGrey,
+                      ? tokens.textPrimary
+                      : tokens.textSecondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),

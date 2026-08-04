@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
@@ -27,9 +29,6 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
   static const double _fitPadding = 32;
   static const double _minReadableScale = 0.92;
   static const double _bottomPanelReserve = 92;
-  static const Color _darkCanvas = NexusColors.darkCanvas;
-  static const Color _primaryPurple = NexusColors.studioMagenta;
-  static const Color _textGrey = NexusColors.darkTextSecondary;
 
   final _mapsRepository = const MapsRepository();
   final TransformationController _transformController =
@@ -543,16 +542,19 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final title = widget.map.title.trim().isEmpty
         ? 'Generated Node Map'
         : widget.map.title.trim();
 
-    return Scaffold(
-      backgroundColor: _darkCanvas,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyleFor(tokens, Theme.of(context).brightness),
+      child: Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        backgroundColor: tokens.canvas,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
+        iconTheme: IconThemeData(color: tokens.textPrimary),
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -561,8 +563,8 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
               ),
@@ -570,8 +572,8 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
             const SizedBox(height: 2),
             Text(
               _relativeTime(widget.map.updatedAt),
-              style: const TextStyle(
-                color: _textGrey,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
@@ -625,9 +627,9 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.16),
+                    tokens.canvas.withValues(alpha: 0.16),
                     Colors.transparent,
-                    Colors.black.withValues(alpha: 0.16),
+                    tokens.canvas.withValues(alpha: 0.16),
                   ],
                   stops: const [0, 0.18, 1],
                 ),
@@ -670,6 +672,7 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 }
@@ -687,22 +690,27 @@ class _EvidencePreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final node = details.selectedNode;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.58),
+          color: tokens.surfaceStrong,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: _GeneratedMapScreenState._primaryPurple.withValues(
+            color: tokens.studio.withValues(
               alpha: 0.2,
             ),
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.3),
+              color: Colors.black.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? 0.3
+                    : 0.12,
+              ),
               blurRadius: 22,
               offset: const Offset(0, 10),
             ),
@@ -726,7 +734,7 @@ class _EvidencePreviewCard extends StatelessWidget {
                       height: 44,
                     ),
                     style: IconButton.styleFrom(
-                      foregroundColor: _GeneratedMapScreenState._textGrey,
+                      foregroundColor: tokens.textSecondary,
                     ),
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),
@@ -737,8 +745,8 @@ class _EvidencePreviewCard extends StatelessWidget {
                 _displayNodeLabel(node),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   height: 1.18,
@@ -749,8 +757,8 @@ class _EvidencePreviewCard extends StatelessWidget {
                 _previewTextForNode(node),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: _GeneratedMapScreenState._textGrey,
+                style: TextStyle(
+                  color: tokens.textSecondary,
                   fontSize: 13,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
@@ -829,12 +837,13 @@ class _EvidenceBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: _GeneratedMapScreenState._primaryPurple.withValues(alpha: 0.12),
+        color: tokens.studioSoft,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: _GeneratedMapScreenState._primaryPurple.withValues(
+          color: tokens.studio.withValues(
             alpha: 0.24,
           ),
         ),
@@ -844,16 +853,16 @@ class _EvidenceBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.info_outline_rounded,
               size: 13,
-              color: _GeneratedMapScreenState._primaryPurple,
+              color: tokens.studio,
             ),
             const SizedBox(width: 5),
             Text(
               label,
-              style: const TextStyle(
-                color: _GeneratedMapScreenState._primaryPurple,
+              style: TextStyle(
+                color: tokens.studio,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 height: 1,
@@ -874,19 +883,20 @@ class _PreviewMetaPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Flexible(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: _GeneratedMapScreenState._primaryPurple),
+          Icon(icon, size: 14, color: tokens.studio),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _GeneratedMapScreenState._textGrey,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),
@@ -905,16 +915,17 @@ class _ReviewEvidenceButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Semantics(
       button: true,
       label: 'Review full evidence',
       child: Material(
-        color: _GeneratedMapScreenState._primaryPurple,
+        color: tokens.studio,
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(999),
-          child: const Padding(
+          child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -922,7 +933,7 @@ class _ReviewEvidenceButton extends StatelessWidget {
                 Text(
                   'Evidence',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: tokens.textInverse,
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                   ),
@@ -931,7 +942,7 @@ class _ReviewEvidenceButton extends StatelessWidget {
                 Icon(
                   Icons.keyboard_arrow_up_rounded,
                   size: 16,
-                  color: Colors.white,
+                  color: tokens.textInverse,
                 ),
               ],
             ),
@@ -947,12 +958,9 @@ class _NodeEvidenceSheet extends StatelessWidget {
 
   final MapEvidenceDetails details;
 
-  static const Color _sheetSurface = NexusColors.darkSurfaceStrong;
-  static const Color _textMuted = NexusColors.darkTextSecondary;
-  static const Color _accent = NexusColors.studioMagenta;
-
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final node = details.selectedNode;
     final summary = node.body?.trim();
 
@@ -963,8 +971,8 @@ class _NodeEvidenceSheet extends StatelessWidget {
           maxHeight: MediaQuery.sizeOf(context).height * 0.82,
         ),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: _sheetSurface,
+          decoration: BoxDecoration(
+            color: tokens.surfaceStrong,
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SingleChildScrollView(
@@ -981,7 +989,7 @@ class _NodeEvidenceSheet extends StatelessWidget {
                           width: 44,
                           height: 4,
                           decoration: BoxDecoration(
-                            color: Colors.white24,
+                            color: tokens.borderStrong,
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
@@ -994,7 +1002,9 @@ class _NodeEvidenceSheet extends StatelessWidget {
                         width: 44,
                         height: 44,
                       ),
-                      style: IconButton.styleFrom(foregroundColor: _textMuted),
+                      style: IconButton.styleFrom(
+                        foregroundColor: tokens.textSecondary,
+                      ),
                       icon: const Icon(Icons.close_rounded, size: 19),
                     ),
                   ],
@@ -1014,8 +1024,8 @@ class _NodeEvidenceSheet extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   _displayNodeLabel(node),
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontSize: 23,
                     fontWeight: FontWeight.w800,
                     height: 1.18,
@@ -1064,23 +1074,24 @@ class _SheetMetricPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        border: Border.all(color: tokens.border),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 13, color: _NodeEvidenceSheet._textMuted),
+            Icon(icon, size: 13, color: tokens.textSecondary),
             const SizedBox(width: 5),
             Text(
               label,
-              style: const TextStyle(
-                color: _NodeEvidenceSheet._textMuted,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 height: 1,
@@ -1101,14 +1112,15 @@ class _EvidenceSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Row(
       children: [
-        Icon(icon, size: 16, color: _NodeEvidenceSheet._accent),
+        Icon(icon, size: 16, color: tokens.studio),
         const SizedBox(width: 8),
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: tokens.textPrimary,
             fontSize: 15,
             fontWeight: FontWeight.w800,
             height: 1.2,
@@ -1126,27 +1138,28 @@ class _EmptyEvidenceState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               Icons.info_outline_rounded,
-              color: _NodeEvidenceSheet._textMuted,
+              color: tokens.textSecondary,
               size: 18,
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(
-                  color: _NodeEvidenceSheet._textMuted,
+                style: TextStyle(
+                  color: tokens.textSecondary,
                   fontSize: 14,
                   height: 1.4,
                   fontWeight: FontWeight.w500,
@@ -1167,21 +1180,22 @@ class _NodeSummaryBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.035),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: tokens.border),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Concept summary',
               style: TextStyle(
-                color: _NodeEvidenceSheet._textMuted,
+                color: tokens.textSecondary,
                 fontSize: 11,
                 height: 1,
                 fontWeight: FontWeight.w800,
@@ -1192,8 +1206,8 @@ class _NodeSummaryBlock extends StatelessWidget {
               summary,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _NodeEvidenceSheet._textMuted,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 fontSize: 13,
                 height: 1.4,
                 fontWeight: FontWeight.w500,
@@ -1213,6 +1227,7 @@ class _ConnectionEvidenceItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final connectedLabel = _displayNodeLabel(connection.connectedNode);
 
     return Padding(
@@ -1224,7 +1239,7 @@ class _ConnectionEvidenceItem extends StatelessWidget {
             width: 3,
             height: 72,
             decoration: BoxDecoration(
-              color: _NodeEvidenceSheet._accent.withValues(alpha: 0.38),
+              color: tokens.studio.withValues(alpha: 0.38),
               borderRadius: BorderRadius.circular(999),
             ),
           ),
@@ -1235,8 +1250,8 @@ class _ConnectionEvidenceItem extends StatelessWidget {
               children: [
                 Text(
                   '${connection.directionLabel} $connectedLabel',
-                  style: const TextStyle(
-                    color: _NodeEvidenceSheet._textMuted,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
                     fontSize: 12,
                     height: 1.25,
                     fontWeight: FontWeight.w700,
@@ -1245,8 +1260,8 @@ class _ConnectionEvidenceItem extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   connection.displayLabel,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontSize: 15,
                     height: 1.25,
                     fontWeight: FontWeight.w800,
@@ -1274,19 +1289,20 @@ class _EvidenceBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final value = evidence?.trim();
     final hasEvidence = value != null && value.isNotEmpty;
 
     return DecoratedBox(
       decoration: BoxDecoration(
         color: hasEvidence
-            ? _NodeEvidenceSheet._accent.withValues(alpha: 0.09)
-            : Colors.white.withValues(alpha: 0.04),
+            ? tokens.studioSoft
+            : tokens.surfaceTint,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: hasEvidence
-              ? _NodeEvidenceSheet._accent.withValues(alpha: 0.28)
-              : Colors.white10,
+              ? tokens.studio.withValues(alpha: 0.28)
+              : tokens.border,
         ),
       ),
       child: Padding(
@@ -1299,8 +1315,8 @@ class _EvidenceBlock extends StatelessWidget {
                   ? Icons.format_quote_rounded
                   : Icons.info_outline_rounded,
               color: hasEvidence
-                  ? _NodeEvidenceSheet._accent
-                  : _NodeEvidenceSheet._textMuted,
+                  ? tokens.studio
+                  : tokens.textSecondary,
               size: 18,
             ),
             const SizedBox(width: 10),
@@ -1309,8 +1325,8 @@ class _EvidenceBlock extends StatelessWidget {
                 hasEvidence ? value : fallback,
                 style: TextStyle(
                   color: hasEvidence
-                      ? Colors.white
-                      : _NodeEvidenceSheet._textMuted,
+                      ? tokens.textPrimary
+                      : tokens.textSecondary,
                   fontSize: 14,
                   height: 1.5,
                   fontWeight: FontWeight.w500,
@@ -1341,6 +1357,7 @@ class _MapStatusDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final summary = status ?? 'Map metrics are loading.';
 
     return Semantics(
@@ -1349,12 +1366,16 @@ class _MapStatusDock extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 440),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.42),
+            color: tokens.surfaceStrong,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            border: Border.all(color: tokens.border),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.28),
+                color: Colors.black.withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? 0.28
+                      : 0.1,
+                ),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
@@ -1414,36 +1435,23 @@ class _StatusPill extends StatelessWidget {
   final bool compact;
   final bool emphasized;
 
-  static const _figureStyle = TextStyle(
-    color: _GeneratedMapScreenState._primaryPurple,
-    fontSize: 12,
-    fontWeight: FontWeight.w800,
-    fontFeatures: [FontFeature.tabularFigures()],
-  );
-
-  static const _labelStyle = TextStyle(
-    color: _GeneratedMapScreenState._textGrey,
-    fontSize: 11,
-    fontWeight: FontWeight.w700,
-    height: 1,
-  );
-
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final foreground = emphasized
-        ? _GeneratedMapScreenState._primaryPurple
-        : _GeneratedMapScreenState._textGrey;
+        ? tokens.studio
+        : tokens.textSecondary;
 
     return DecoratedBox(
       decoration: BoxDecoration(
         color: emphasized
-            ? _GeneratedMapScreenState._primaryPurple.withValues(alpha: 0.12)
-            : Colors.white.withValues(alpha: 0.06),
+            ? tokens.studioSoft
+            : tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
           color: emphasized
-              ? _GeneratedMapScreenState._primaryPurple.withValues(alpha: 0.32)
-              : Colors.white.withValues(alpha: 0.1),
+              ? tokens.studio.withValues(alpha: 0.32)
+              : tokens.border,
         ),
       ),
       child: Padding(
@@ -1453,14 +1461,25 @@ class _StatusPill extends StatelessWidget {
           children: [
             Icon(icon, size: 14, color: foreground),
             const SizedBox(width: 5),
-            Text(label, style: _labelStyle),
+            Text(
+              label,
+              style: TextStyle(
+                color: tokens.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                height: 1,
+              ),
+            ),
             const SizedBox(width: 4),
             Text(
               value,
-              style: _figureStyle.copyWith(
+              style: TextStyle(
                 color: emphasized
-                    ? Colors.white
-                    : _GeneratedMapScreenState._primaryPurple,
+                    ? tokens.textPrimary
+                    : tokens.studio,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],

@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/presentation/main_graph_hint_store.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
 import 'package:nexus/features/notes/presentation/note_editor_screen.dart';
 import 'package:nexus/features/tags/data/tag_model.dart';
+import 'package:nexus/features/tags/data/tag_color.dart';
 import 'package:nexus/features/tags/data/tag_parser.dart';
 import 'package:nexus/features/tags/data/tags_repository.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
@@ -21,11 +23,6 @@ class TagManagementScreen extends StatefulWidget {
 }
 
 class _TagManagementScreenState extends State<TagManagementScreen> {
-  static const darkCanvas = NexusColors.darkCanvas;
-  static const darkPanel = NexusColors.darkSurfaceRaised;
-  static const primaryPurple = NexusColors.noteLavender;
-  static const textGrey = NexusColors.darkTextSecondary;
-
   final _tagsRepository = const TagsRepository();
   final _notesRepository = const NotesRepository();
   final _mainGraphHintStore = const MainGraphHintStore();
@@ -34,6 +31,9 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
   late Future<_TagManagementData> _dataFuture;
   String _query = '';
   String? _selectedTagId;
+  String? _colourConfirmationTagId;
+  String? _colourConfirmationLabel;
+  Timer? _colourConfirmationTimer;
 
   @override
   void initState() {
@@ -44,6 +44,7 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
 
   @override
   void dispose() {
+    _colourConfirmationTimer?.cancel();
     _searchController.removeListener(_handleSearchChanged);
     _searchController.dispose();
     super.dispose();
@@ -137,6 +138,40 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
     }
   }
 
+  Future<void> _changeTagColor(TagModel tag) async {
+    final selection = await showModalBottomSheet<_TagColorSelection>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _TagColorPickerSheet(tag: tag),
+    );
+    if (selection == null) return;
+
+    try {
+      await _tagsRepository.updateTagColor(
+        tagId: tag.id,
+        colorKey: selection.colorKey,
+      );
+      if (!mounted) return;
+      setState(() {
+        _selectedTagId = tag.id;
+        _dataFuture = _loadData();
+        _colourConfirmationTagId = tag.id;
+        _colourConfirmationLabel = selection.label;
+      });
+      _colourConfirmationTimer?.cancel();
+      _colourConfirmationTimer = Timer(const Duration(seconds: 4), () {
+        if (!mounted) return;
+        setState(() {
+          _colourConfirmationTagId = null;
+          _colourConfirmationLabel = null;
+        });
+      });
+    } catch (_) {
+      if (!mounted) return;
+      _showSnackBar('Unable to update tag colour.');
+    }
+  }
+
   Future<String?> _showRenameTagDialog(TagModel tag) {
     return showDialog<String>(
       context: context,
@@ -158,12 +193,13 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
     await showDialog<void>(
       context: context,
       builder: (context) {
+        final tokens = context.nexusTokens;
         return AlertDialog(
-          backgroundColor: darkPanel,
+          backgroundColor: tokens.surfaceRaised,
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+            side: BorderSide(color: tokens.border),
           ),
           titlePadding: const EdgeInsets.fromLTRB(22, 20, 14, 0),
           contentPadding: const EdgeInsets.fromLTRB(22, 10, 22, 4),
@@ -175,23 +211,23 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
                 height: 34,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFF45B1E8).withValues(alpha: 0.12),
+                  color: tokens.brand.withValues(alpha: 0.12),
                   border: Border.all(
-                    color: const Color(0xFF45B1E8).withValues(alpha: 0.28),
+                    color: tokens.brand.withValues(alpha: 0.28),
                   ),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.info_outline_rounded,
-                  color: Color(0xFF9EDBFF),
+                  color: tokens.brand,
                   size: 18,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Graph hint',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: tokens.textPrimary,
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                   ),
@@ -199,10 +235,10 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
               ),
             ],
           ),
-          content: const Text(
+          content: Text(
             'One note added\nAdd tags like [[exam]] or create another note to see connections form.',
             style: TextStyle(
-              color: textGrey,
+              color: tokens.textSecondary,
               fontSize: 14,
               height: 1.45,
             ),
@@ -226,16 +262,30 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: darkCanvas,
+    final tokens = context.nexusTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final systemOverlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: tokens.canvas,
+      systemNavigationBarDividerColor: tokens.canvas,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemOverlayStyle,
+      child: Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text(
+        systemOverlayStyle: systemOverlayStyle,
+        iconTheme: IconThemeData(color: tokens.textPrimary),
+        title: Text(
           'Tags',
           style: TextStyle(
-            color: Colors.white,
+            color: tokens.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.w800,
           ),
@@ -285,7 +335,7 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
           },
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildShell({required Widget child}) {
@@ -299,45 +349,46 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
   }
 
   Widget _buildSearchField() {
+    final tokens = context.nexusTokens;
     return SizedBox(
       height: 56,
       child: TextField(
         controller: _searchController,
         textInputAction: TextInputAction.search,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: tokens.textPrimary,
           fontWeight: FontWeight.w600,
         ),
-        cursorColor: primaryPurple,
+        cursorColor: tokens.notes,
         decoration: InputDecoration(
           hintText: 'Search tags or notes',
-          hintStyle: TextStyle(color: textGrey.withValues(alpha: 0.58)),
-          prefixIcon: const Icon(Icons.search_rounded, color: textGrey),
+          hintStyle: TextStyle(color: tokens.textMuted),
+          prefixIcon: Icon(Icons.search_rounded, color: tokens.textSecondary),
           suffixIcon: _query.trim().isEmpty
               ? null
               : IconButton(
                   tooltip: 'Clear search',
                   onPressed: _searchController.clear,
-                  icon: const Icon(Icons.close_rounded, color: textGrey),
+                  icon: Icon(Icons.close_rounded, color: tokens.textSecondary),
                 ),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 8,
             vertical: 15,
           ),
           filled: true,
-          fillColor: Colors.white.withValues(alpha: 0.045),
+          fillColor: tokens.surfaceRaised,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(28),
-            borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
+            borderSide: BorderSide(color: tokens.border),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(28),
-            borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
+            borderSide: BorderSide(color: tokens.border),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(28),
             borderSide: BorderSide(
-              color: primaryPurple.withValues(alpha: 0.46),
+              color: tokens.notes,
             ),
           ),
         ),
@@ -360,6 +411,7 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
   }
 
   Widget _buildTagCloud(_TagManagementData data) {
+    final tokens = context.nexusTokens;
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -367,7 +419,7 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
           Text(
             'Browse tags',
             style: TextStyle(
-              color: textGrey.withValues(alpha: 0.7),
+              color: tokens.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -380,6 +432,10 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
               for (final tag in data.tags)
                 _TagPill(
                   label: tag.name,
+                  color: TagColors.resolve(
+                    tagId: tag.id,
+                    colorKey: tag.colorKey,
+                  ).color,
                   noteCount: data.noteCountForTag(tag.id),
                   onTap: () => setState(() => _selectedTagId = tag.id),
                 ),
@@ -444,7 +500,13 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
   }
 
   Widget _buildSelectedTagNotes(_TagManagementData data, TagModel tag) {
+    final tokens = context.nexusTokens;
     final notes = data.notesForTag(tag.id);
+    final tagColor = TagColors.resolve(
+      tagId: tag.id,
+      colorKey: tag.colorKey,
+    ).color;
+    final showColourConfirmation = _colourConfirmationTagId == tag.id;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -454,7 +516,7 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
             IconButton(
               tooltip: 'Back to tags',
               onPressed: () => setState(() => _selectedTagId = null),
-              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+              icon: Icon(Icons.arrow_back_rounded, color: tokens.textPrimary),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -462,25 +524,79 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
                 tag.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
                 ),
               ),
             ),
             IconButton(
+              tooltip: 'Change tag colour',
+              onPressed: () => _changeTagColor(tag),
+              icon: Icon(
+                Icons.palette_outlined,
+                color: tagColor,
+              ),
+            ),
+            IconButton(
               tooltip: 'Rename tag',
               onPressed: () => _renameTag(tag),
-              icon: const Icon(Icons.edit_outlined, color: primaryPurple),
+              icon: Icon(Icons.edit_outlined, color: tokens.notes),
             ),
             IconButton(
               tooltip: 'Delete tag',
               onPressed: () => _deleteTag(tag),
-              icon: const Icon(Icons.delete_outline_rounded, color: textGrey),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: tokens.textSecondary,
+              ),
             ),
             _buildCountChip('${notes.length} notes'),
           ],
+        ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: showColourConfirmation
+              ? Padding(
+                  key: ValueKey('tag-colour-confirmation-${tag.id}'),
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Semantics(
+                    liveRegion: true,
+                    label: 'Tag colour set to $_colourConfirmationLabel',
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tagColor.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: tagColor.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.check_circle_rounded, color: tagColor, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Colour set to $_colourConfirmationLabel',
+                              style: TextStyle(
+                                color: tokens.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
         ),
         const SizedBox(height: 12),
         Expanded(
@@ -509,9 +625,13 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
     required String? resultPrefix,
     required VoidCallback onTap,
   }) {
+    final tagColor = TagColors.resolve(
+      tagId: tag.id,
+      colorKey: tag.colorKey,
+    ).color;
     return _SurfaceRow(
       icon: Icons.sell_outlined,
-      iconColor: primaryPurple,
+      iconColor: tagColor,
       title: tag.name,
       subtitle: resultPrefix,
       trailing: _buildCountChip('$noteCount'),
@@ -529,23 +649,27 @@ class _TagManagementScreenState extends State<TagManagementScreen> {
       iconColor: const Color(0xFFA4C7E9),
       title: note.title.trim().isEmpty ? 'Untitled Note' : note.title,
       subtitle: resultPrefix ?? tagName,
-      trailing: const Icon(Icons.chevron_right_rounded, color: textGrey),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: context.nexusTokens.textSecondary,
+      ),
       onTap: () => _openEditor(note),
     );
   }
 
   Widget _buildCountChip(String label) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: tokens.border),
       ),
       child: Text(
         label,
         style: TextStyle(
-          color: textGrey.withValues(alpha: 0.82),
+          color: tokens.textSecondary,
           fontSize: 12,
           fontWeight: FontWeight.w800,
         ),
@@ -616,12 +740,13 @@ class _TagMutationDialogState extends State<_TagMutationDialog> {
     final title = _isDelete ? 'Delete tag' : 'Rename tag';
     final confirmLabel = _isDelete ? 'Delete' : 'Rename';
     final fieldLabel = _isDelete ? 'Exact tag name' : 'Tag name';
+    final tokens = context.nexusTokens;
 
     return AlertDialog(
-      backgroundColor: _TagManagementScreenState.darkPanel,
+      backgroundColor: tokens.surfaceRaised,
       title: Text(
         title,
-        style: const TextStyle(color: Colors.white),
+        style: TextStyle(color: tokens.textPrimary),
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -631,16 +756,14 @@ class _TagMutationDialogState extends State<_TagMutationDialog> {
             Text(
               'Type the exact tag name to delete it.',
               style: TextStyle(
-                color: _TagManagementScreenState.textGrey.withValues(
-                  alpha: 0.82,
-                ),
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(height: 12),
             Text(
               widget.tagName,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -651,28 +774,24 @@ class _TagMutationDialogState extends State<_TagMutationDialog> {
             autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
-            style: const TextStyle(color: Colors.white),
-            cursorColor: _TagManagementScreenState.primaryPurple,
+            style: TextStyle(color: tokens.textPrimary),
+            cursorColor: tokens.notes,
             decoration: InputDecoration(
               labelText: fieldLabel,
-              labelStyle: const TextStyle(
-                color: _TagManagementScreenState.textGrey,
-              ),
+              labelStyle: TextStyle(color: tokens.textSecondary),
               errorText: _errorText,
               filled: true,
-              fillColor: Colors.white.withValues(alpha: 0.045),
+              fillColor: tokens.surfaceTint,
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.1),
+                  color: tokens.border,
                 ),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(
-                  color: _TagManagementScreenState.primaryPurple.withValues(
-                    alpha: 0.62,
-                  ),
+                  color: tokens.notes,
                 ),
               ),
               errorBorder: OutlineInputBorder(
@@ -720,24 +839,21 @@ class _SurfaceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        splashColor: _TagManagementScreenState.primaryPurple.withValues(
-          alpha: 0.1,
-        ),
-        highlightColor: _TagManagementScreenState.primaryPurple.withValues(
-          alpha: 0.05,
-        ),
+        splashColor: tokens.notes.withValues(alpha: 0.1),
+        highlightColor: tokens.notes.withValues(alpha: 0.05),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
-            color: _TagManagementScreenState.darkPanel.withValues(alpha: 0.84),
+            color: tokens.surfaceRaised,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+            border: Border.all(color: tokens.border),
           ),
           child: Row(
             children: [
@@ -751,8 +867,8 @@ class _SurfaceRow extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: tokens.textPrimary,
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -764,9 +880,7 @@ class _SurfaceRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: _TagManagementScreenState.textGrey.withValues(
-                            alpha: 0.68,
-                          ),
+                          color: tokens.textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -788,41 +902,36 @@ class _SurfaceRow extends StatelessWidget {
 class _TagPill extends StatelessWidget {
   const _TagPill({
     required this.label,
+    required this.color,
     required this.noteCount,
     required this.onTap,
   });
 
   final String label;
+  final Color color;
   final int noteCount;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final maxWidth = MediaQuery.sizeOf(context).width - 48;
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
-        splashColor: _TagManagementScreenState.primaryPurple.withValues(
-          alpha: 0.1,
-        ),
-        highlightColor: _TagManagementScreenState.primaryPurple.withValues(
-          alpha: 0.06,
-        ),
+        splashColor: color.withValues(alpha: 0.1),
+        highlightColor: color.withValues(alpha: 0.06),
         onTap: onTap,
         child: Container(
           constraints: BoxConstraints(maxWidth: maxWidth),
           padding: const EdgeInsets.fromLTRB(13, 9, 10, 9),
           decoration: BoxDecoration(
-            color: _TagManagementScreenState.primaryPurple.withValues(
-              alpha: 0.15,
-            ),
+            color: color.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: _TagManagementScreenState.primaryPurple.withValues(
-                alpha: 0.34,
-              ),
+              color: color.withValues(alpha: 0.34),
             ),
           ),
           child: Row(
@@ -830,9 +939,7 @@ class _TagPill extends StatelessWidget {
             children: [
               Icon(
                 Icons.sell_outlined,
-                color: _TagManagementScreenState.primaryPurple.withValues(
-                  alpha: 0.92,
-                ),
+                color: color.withValues(alpha: 0.92),
                 size: 17,
               ),
               const SizedBox(width: 8),
@@ -841,8 +948,8 @@ class _TagPill extends StatelessWidget {
                   '#$label',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                   ),
@@ -852,22 +959,190 @@ class _TagPill extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.16),
+                  color: tokens.surfaceStrong,
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Text(
                   '$noteCount',
                   style: TextStyle(
-                    color: _TagManagementScreenState.textGrey.withValues(
-                      alpha: 0.9,
-                    ),
+                    color: tokens.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TagColorSelection {
+  const _TagColorSelection({required this.colorKey, required this.label});
+
+  final String? colorKey;
+  final String label;
+}
+
+class _TagColorPickerSheet extends StatelessWidget {
+  const _TagColorPickerSheet({required this.tag});
+
+  final TagModel tag;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    final current = TagColors.resolve(
+      tagId: tag.id,
+      colorKey: tag.colorKey,
+    );
+    final automatic = tag.colorKey == null;
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+        decoration: BoxDecoration(
+          color: tokens.surfaceRaised,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: tokens.borderStrong,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Tag colour',
+              style: TextStyle(
+                color: tokens.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '#${tag.name}',
+              style: TextStyle(
+                color: tokens.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                _TagColorChoice(
+                  label: 'Automatic',
+                  color: current.color,
+                  selected: automatic,
+                  automatic: true,
+                  onTap: () => Navigator.pop(
+                    context,
+                    const _TagColorSelection(
+                      colorKey: null,
+                      label: 'Automatic',
+                    ),
+                  ),
+                ),
+                for (final option in TagColors.options)
+                  _TagColorChoice(
+                    label: option.label,
+                    color: option.color,
+                    selected: tag.colorKey == option.key,
+                    onTap: () => Navigator.pop(
+                      context,
+                      _TagColorSelection(
+                        colorKey: option.key,
+                        label: option.label,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Automatic keeps a stable colour for this tag. You can change it any time.',
+              style: TextStyle(
+                color: tokens.textSecondary,
+                fontSize: 12.5,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TagColorChoice extends StatelessWidget {
+  const _TagColorChoice({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+    this.automatic = false,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool automatic;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label tag colour${selected ? ', selected' : ''}',
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: automatic
+                    ? tokens.surfaceTint
+                    : color.withValues(alpha: 0.88),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected ? tokens.textPrimary : color.withValues(alpha: 0.72),
+                  width: selected ? 2.5 : 1.2,
+                ),
+              ),
+              child: Icon(
+                selected
+                    ? Icons.check_rounded
+                    : automatic
+                    ? Icons.auto_awesome_rounded
+                    : Icons.circle,
+                color: selected ? tokens.textPrimary : color.withValues(alpha: 0.72),
+                size: selected ? 28 : automatic ? 20 : 10,
+              ),
+            ),
           ),
         ),
       ),

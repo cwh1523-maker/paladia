@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/quiz/data/quiz_model.dart';
 import 'package:nexus/features/quiz/data/quiz_repository.dart';
@@ -21,15 +23,6 @@ class QuizScreen extends StatefulWidget {
 }
 
 class _QuizScreenState extends State<QuizScreen> {
-  static const Color _darkCanvas = NexusColors.darkCanvas;
-  static const Color _darkPanel = NexusColors.darkSurfaceRaised;
-  static const Color _darkPanelRaised = NexusColors.darkSurfaceStrong;
-  static const Color _textPrimary = NexusColors.darkTextPrimary;
-  static const Color _textSecondary = NexusColors.darkTextSecondary;
-  static const Color _accent = NexusColors.studioMagenta;
-  static const Color _success = NexusColors.success;
-  static const Color _warning = NexusColors.warning;
-  static const Color _danger = NexusColors.danger;
 
   late Future<List<QuizQuestionWithOptions>> _questionsFuture;
   _QuizStage _stage = _QuizStage.start;
@@ -110,8 +103,11 @@ class _QuizScreenState extends State<QuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _darkCanvas,
+    final tokens = context.nexusTokens;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyleFor(tokens, Theme.of(context).brightness),
+      child: Scaffold(
+      backgroundColor: tokens.canvas,
       body: SafeArea(
         child: FutureBuilder<List<QuizQuestionWithOptions>>(
           future: _questionsFuture,
@@ -131,6 +127,7 @@ class _QuizScreenState extends State<QuizScreen> {
             );
           },
         ),
+      ),
       ),
     );
   }
@@ -180,13 +177,14 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildStartView(List<QuizQuestionWithOptions> questions) {
+    final tokens = context.nexusTokens;
     return ListView(
       key: const ValueKey<String>('quiz-start'),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: [
         _InfoPanel(
           icon: Icons.quiz_outlined,
-          accent: _accent,
+          accent: tokens.notes,
           title: widget.quiz.title,
           subtitle: '${questions.length} questions from $_sourceLabel',
         ),
@@ -194,7 +192,7 @@ class _QuizScreenState extends State<QuizScreen> {
           const SizedBox(height: 12),
           _InfoPanel(
             icon: Icons.info_outline,
-            accent: _warning,
+            accent: tokens.warning,
             title: 'Limited source warning',
             subtitle: _trimmed(widget.quiz.sourceWarning)!,
           ),
@@ -213,8 +211,8 @@ class _QuizScreenState extends State<QuizScreen> {
           label: const Text('Start Quiz'),
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
-            backgroundColor: _accent,
-            foregroundColor: Colors.white,
+            backgroundColor: tokens.notes,
+            foregroundColor: tokens.textInverse,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -225,8 +223,8 @@ class _QuizScreenState extends State<QuizScreen> {
           onPressed: () => Navigator.maybePop(context),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(50),
-            foregroundColor: _textPrimary,
-            side: const BorderSide(color: Colors.white12),
+            foregroundColor: tokens.textPrimary,
+            side: BorderSide(color: tokens.border),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -238,6 +236,7 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildQuestionView(List<QuizQuestionWithOptions> questions) {
+    final tokens = context.nexusTokens;
     final item = questions[_currentIndex];
     final selectedKey = _selectedAnswers[_currentQuestionKey];
     final isCorrect = selectedKey != null && item.isCorrectAnswer(selectedKey);
@@ -257,7 +256,7 @@ class _QuizScreenState extends State<QuizScreen> {
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: _panelDecoration(),
+          decoration: _panelDecoration(tokens),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -272,8 +271,8 @@ class _QuizScreenState extends State<QuizScreen> {
               const SizedBox(height: 16),
               Text(
                 question.prompt,
-                style: const TextStyle(
-                  color: _textPrimary,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 22,
                   height: 1.22,
                   fontWeight: FontWeight.w800,
@@ -326,10 +325,10 @@ class _QuizScreenState extends State<QuizScreen> {
           ),
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
-            backgroundColor: _accent,
-            disabledBackgroundColor: Colors.white10,
-            disabledForegroundColor: _textSecondary,
-            foregroundColor: Colors.white,
+            backgroundColor: tokens.notes,
+            disabledBackgroundColor: tokens.surfaceTint,
+            disabledForegroundColor: tokens.textSecondary,
+            foregroundColor: tokens.textInverse,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -340,6 +339,7 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _buildResultView(List<QuizQuestionWithOptions> questions) {
+    final tokens = context.nexusTokens;
     final score = _score(questions);
     return ListView(
       key: const ValueKey<String>('quiz-result'),
@@ -347,21 +347,21 @@ class _QuizScreenState extends State<QuizScreen> {
       children: [
         _InfoPanel(
           icon: Icons.workspace_premium_outlined,
-          accent: score == questions.length ? _success : _accent,
+          accent: score == questions.length ? tokens.success : tokens.notes,
           title: 'Quiz complete',
           subtitle: 'Score: $score / ${questions.length}',
         ),
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: _panelDecoration(),
+          decoration: _panelDecoration(tokens),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Question review',
                 style: TextStyle(
-                  color: _textPrimary,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w800,
                   fontSize: 16,
                 ),
@@ -394,8 +394,8 @@ class _QuizScreenState extends State<QuizScreen> {
           label: const Text('Retry'),
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
-            backgroundColor: _accent,
-            foregroundColor: Colors.white,
+            backgroundColor: tokens.notes,
+            foregroundColor: tokens.textInverse,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -406,8 +406,8 @@ class _QuizScreenState extends State<QuizScreen> {
           onPressed: () => Navigator.maybePop(context),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(50),
-            foregroundColor: _textPrimary,
-            side: const BorderSide(color: Colors.white12),
+            foregroundColor: tokens.textPrimary,
+            side: BorderSide(color: tokens.border),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
@@ -477,14 +477,15 @@ class _QuizScreenState extends State<QuizScreen> {
     return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
-  static BoxDecoration _panelDecoration({
-    Color color = _darkPanel,
-    Color borderColor = Colors.white12,
+  static BoxDecoration _panelDecoration(
+    AppThemeTokens tokens, {
+    Color? color,
+    Color? borderColor,
   }) {
     return BoxDecoration(
-      color: color,
+      color: color ?? tokens.surface,
       borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: borderColor),
+      border: Border.all(color: borderColor ?? tokens.border),
     );
   }
 }
@@ -496,6 +497,7 @@ class _QuizTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
       child: Row(
@@ -504,7 +506,7 @@ class _QuizTopBar extends StatelessWidget {
             tooltip: 'Back',
             onPressed: () => Navigator.maybePop(context),
             icon: const Icon(Icons.arrow_back_rounded),
-            color: _QuizScreenState._textPrimary,
+            color: tokens.textPrimary,
           ),
           const SizedBox(width: 4),
           Expanded(
@@ -512,8 +514,8 @@ class _QuizTopBar extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _QuizScreenState._textPrimary,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w800,
                 fontSize: 18,
               ),
@@ -540,10 +542,12 @@ class _InfoPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: _QuizScreenState._panelDecoration(
-        color: _QuizScreenState._darkPanelRaised,
+        tokens,
+        color: tokens.surfaceStrong,
         borderColor: accent.withValues(alpha: 0.28),
       ),
       child: Row(
@@ -565,8 +569,8 @@ class _InfoPanel extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: _QuizScreenState._textPrimary,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w800,
                     fontSize: 19,
                     height: 1.2,
@@ -575,8 +579,8 @@ class _InfoPanel extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   subtitle,
-                  style: const TextStyle(
-                    color: _QuizScreenState._textSecondary,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
                     fontSize: 14,
                     height: 1.42,
                   ),
@@ -598,28 +602,30 @@ class _SourcePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: _QuizScreenState._panelDecoration(
-        color: _QuizScreenState._darkPanel,
-        borderColor: Colors.white10,
+        tokens,
+        color: tokens.surface,
+        borderColor: tokens.border,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.article_outlined,
                 size: 17,
-                color: _QuizScreenState._accent,
+                color: tokens.notes,
               ),
               const SizedBox(width: 8),
               Text(
                 title,
-                style: const TextStyle(
-                  color: _QuizScreenState._textPrimary,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -628,8 +634,8 @@ class _SourcePreview extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             body,
-            style: const TextStyle(
-              color: _QuizScreenState._textSecondary,
+            style: TextStyle(
+              color: tokens.textSecondary,
               height: 1.45,
             ),
           ),
@@ -652,6 +658,7 @@ class _ProgressHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -659,16 +666,16 @@ class _ProgressHeader extends StatelessWidget {
           children: [
             Text(
               'Question $current of $total',
-              style: const TextStyle(
-                color: _QuizScreenState._textPrimary,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w800,
               ),
             ),
             const Spacer(),
             Text(
               '${(progress * 100).round()}%',
-              style: const TextStyle(
-                color: _QuizScreenState._textSecondary,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -680,10 +687,8 @@ class _ProgressHeader extends StatelessWidget {
           child: LinearProgressIndicator(
             value: progress,
             minHeight: 8,
-            backgroundColor: Colors.white10,
-            valueColor: const AlwaysStoppedAnimation<Color>(
-              _QuizScreenState._accent,
-            ),
+            backgroundColor: tokens.surfaceTint,
+            valueColor: AlwaysStoppedAnimation<Color>(tokens.notes),
           ),
         ),
       ],
@@ -698,19 +703,20 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: _QuizScreenState._accent.withValues(alpha: 0.14),
+        color: tokens.notesSoft,
         borderRadius: BorderRadius.circular(99),
         border: Border.all(
-          color: _QuizScreenState._accent.withValues(alpha: 0.26),
+          color: tokens.notes.withValues(alpha: 0.26),
         ),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: _QuizScreenState._textPrimary,
+        style: TextStyle(
+          color: tokens.textPrimary,
           fontSize: 12,
           fontWeight: FontWeight.w800,
         ),
@@ -734,18 +740,19 @@ class _AnswerOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final isCorrect = revealed && option.isCorrect;
     final isWrong = revealed && selected && !option.isCorrect;
     final borderColor = isCorrect
-        ? _QuizScreenState._success
+        ? tokens.success
         : (isWrong
-              ? _QuizScreenState._danger
-              : (selected ? _QuizScreenState._accent : Colors.white12));
+              ? tokens.danger
+              : (selected ? tokens.notes : tokens.border));
     final indicatorColor = isCorrect
-        ? _QuizScreenState._success
+        ? tokens.success
         : (isWrong
-              ? _QuizScreenState._danger
-              : (selected ? _QuizScreenState._accent : Colors.white24));
+              ? tokens.danger
+              : (selected ? tokens.notes : tokens.borderStrong));
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -753,9 +760,10 @@ class _AnswerOption extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(15),
         decoration: _QuizScreenState._panelDecoration(
+          tokens,
           color: selected
-              ? _QuizScreenState._darkPanelRaised
-              : _QuizScreenState._darkPanel,
+              ? tokens.surfaceStrong
+              : tokens.surface,
           borderColor: borderColor.withValues(alpha: 0.72),
         ),
         child: Row(
@@ -781,8 +789,8 @@ class _AnswerOption extends StatelessWidget {
             Expanded(
               child: Text(
                 option.text,
-                style: const TextStyle(
-                  color: _QuizScreenState._textPrimary,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 15,
                   height: 1.35,
                   fontWeight: FontWeight.w700,
@@ -790,14 +798,14 @@ class _AnswerOption extends StatelessWidget {
               ),
             ),
             if (isCorrect)
-              const Icon(
+              Icon(
                 Icons.check_circle_outline,
-                color: _QuizScreenState._success,
+                color: tokens.success,
               )
             else if (isWrong)
-              const Icon(
+              Icon(
                 Icons.cancel_outlined,
-                color: _QuizScreenState._danger,
+                color: tokens.danger,
               ),
           ],
         ),
@@ -821,13 +829,15 @@ class _ExplanationPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final accent = isCorrect
-        ? _QuizScreenState._success
-        : _QuizScreenState._danger;
+        ? tokens.success
+        : tokens.danger;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: _QuizScreenState._panelDecoration(
-        color: _QuizScreenState._darkPanelRaised,
+        tokens,
+        color: tokens.surfaceStrong,
         borderColor: accent.withValues(alpha: 0.34),
       ),
       child: Column(
@@ -857,8 +867,8 @@ class _ExplanationPanel extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               'Correct answer: $correctAnswer',
-              style: const TextStyle(
-                color: _QuizScreenState._textPrimary,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -866,8 +876,8 @@ class _ExplanationPanel extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             explanation,
-            style: const TextStyle(
-              color: _QuizScreenState._textSecondary,
+            style: TextStyle(
+              color: tokens.textSecondary,
               height: 1.45,
             ),
           ),
@@ -877,17 +887,17 @@ class _ExplanationPanel extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(13),
               decoration: BoxDecoration(
-                color: _QuizScreenState._darkCanvas.withValues(alpha: 0.38),
+                color: tokens.surfaceTint,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.white10),
+                border: Border.all(color: tokens.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Source evidence',
                     style: TextStyle(
-                      color: _QuizScreenState._textPrimary,
+                      color: tokens.textPrimary,
                       fontWeight: FontWeight.w800,
                       fontSize: 13,
                     ),
@@ -895,8 +905,8 @@ class _ExplanationPanel extends StatelessWidget {
                   const SizedBox(height: 7),
                   Text(
                     sourceSnippet!,
-                    style: const TextStyle(
-                      color: _QuizScreenState._textSecondary,
+                    style: TextStyle(
+                      color: tokens.textSecondary,
                       height: 1.42,
                     ),
                   ),
@@ -931,14 +941,16 @@ class _ResultRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final accent = isCorrect
-        ? _QuizScreenState._success
-        : _QuizScreenState._danger;
+        ? tokens.success
+        : tokens.danger;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: _QuizScreenState._panelDecoration(
-        color: _QuizScreenState._darkPanelRaised,
+        tokens,
+        color: tokens.surfaceStrong,
         borderColor: accent.withValues(alpha: 0.28),
       ),
       child: Column(
@@ -964,8 +976,8 @@ class _ResultRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   prompt,
-                  style: const TextStyle(
-                    color: _QuizScreenState._textPrimary,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     height: 1.35,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1002,20 +1014,21 @@ class _ResultDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: RichText(
         text: TextSpan(
-          style: const TextStyle(
-            color: _QuizScreenState._textSecondary,
+          style: TextStyle(
+            color: tokens.textSecondary,
             height: 1.38,
             fontSize: 13,
           ),
           children: [
             TextSpan(
               text: '$label: ',
-              style: const TextStyle(
-                color: _QuizScreenState._textPrimary,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -1046,6 +1059,7 @@ class _CenteredState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Center(
       key: ValueKey<String>(title),
       child: Padding(
@@ -1054,18 +1068,18 @@ class _CenteredState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (isLoading)
-              const NexusMorphLoader(
+              NexusMorphLoader(
                 size: NexusLoaderSize.lg,
-                color: _QuizScreenState._accent,
+                color: tokens.notes,
               )
             else
-              Icon(icon, color: _QuizScreenState._accent, size: 36),
+              Icon(icon, color: tokens.notes, size: 36),
             const SizedBox(height: 14),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _QuizScreenState._textPrimary,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w900,
                 fontSize: 20,
               ),
@@ -1074,8 +1088,8 @@ class _CenteredState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _QuizScreenState._textSecondary,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 height: 1.4,
               ),
             ),
@@ -1084,8 +1098,8 @@ class _CenteredState extends StatelessWidget {
               OutlinedButton(
                 onPressed: onAction,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: _QuizScreenState._textPrimary,
-                  side: const BorderSide(color: Colors.white12),
+                  foregroundColor: tokens.textPrimary,
+                  side: BorderSide(color: tokens.border),
                 ),
                 child: Text(actionLabel!),
               ),

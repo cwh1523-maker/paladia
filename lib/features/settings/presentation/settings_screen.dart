@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/app/theme_controller.dart';
 import 'package:nexus/features/auth/presentation/legal_document_screen.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/features/profile/data/profile_repository.dart';
 import 'package:nexus/features/profile/presentation/profile_screen.dart';
 import 'package:nexus/features/settings/data/workspace_status_repository.dart';
+import 'package:nexus/features/settings/presentation/theme_preference_panel.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -39,7 +42,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _profileFuture = _profileRepository.loadCurrentProfile();
     });
     if (updated == true) {
-      const tokens = AppThemeTokens.dark;
+      final tokens = context.nexusTokens;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: tokens.success,
@@ -116,7 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmSignOut() async {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     final accountEmail =
         Supabase.instance.client.auth.currentUser?.email?.trim() ?? '';
     final shouldSignOut = await showModalBottomSheet<bool>(
@@ -255,15 +258,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
+    final themeController = ThemeControllerScope.of(context);
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final overlayStyle = AppTheme.systemOverlayStyleFor(
+      tokens,
+      Theme.of(context).brightness,
+    );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: overlayStyle,
       child: Scaffold(
         backgroundColor: tokens.canvas,
         body: SafeArea(
-          child: FutureBuilder<ProfileModel?>(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                child: _SettingsAppBar(
+                  tokens: tokens,
+                  onBack: () => Navigator.of(context).pop(),
+                ),
+              ),
+              Expanded(
+                child: FutureBuilder<ProfileModel?>(
             future: _profileFuture,
             builder: (context, snapshot) {
               final profile = snapshot.data;
@@ -276,14 +294,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 slivers: [
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                       child: _SettingsHeader(
                         tokens: tokens,
                         profile: profile,
                         email: email,
                         isLoading:
                             snapshot.connectionState == ConnectionState.waiting,
-                        onBack: () => Navigator.of(context).pop(),
                         onEditProfile: _openProfile,
                       ),
                     ),
@@ -426,8 +443,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               iconAsset: NexusIcons.palette,
                               iconColor: tokens.source,
                               title: 'Appearance',
-                              subtitle: 'Dark mode active',
-                              trailingLabel: 'Active',
+                              subtitle:
+                                  '${themeController.preference.label} display mode',
+                              trailingLabel: themeController.preference.label,
                               onTap: () => Navigator.of(context).push(
                                 _buildSettingsRoute(
                                   const _AppearanceDetailScreen(),
@@ -497,6 +515,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               );
             },
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -560,7 +581,7 @@ class _WorkspaceStatusDetailScreenState
 
   @override
   Widget build(BuildContext context) {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     return _SettingsDetailScreen(
       title: 'Workspace status',
       subtitle: 'Manual connection check for the services Paladia uses.',
@@ -637,9 +658,9 @@ class _WorkspaceStatusDetailScreenState
                   icon: _statusToneIcon(status.backend.tone),
                 ),
                 const SizedBox(height: 16),
-                const _InfoPanel(
+                _InfoPanel(
                   iconAsset: NexusIcons.info,
-                  iconColor: NexusColors.darkTextMuted,
+                  iconColor: tokens.textMuted,
                   title: 'Manual status check',
                   body:
                       'This screen only checks status when opened or refreshed. It does not run constant background monitoring.',
@@ -697,7 +718,8 @@ class _SourceStorageDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _SettingsDetailScreen(
+    final tokens = context.nexusTokens;
+    return _SettingsDetailScreen(
       title: 'Source & PDF storage',
       subtitle: 'Why saved sources matter for Studio outputs.',
       iconAsset: NexusIcons.fileDocument,
@@ -721,7 +743,7 @@ class _SourceStorageDetailScreen extends StatelessWidget {
         SizedBox(height: 12),
         _InfoPanel(
           iconAsset: NexusIcons.info,
-          iconColor: NexusColors.darkTextMuted,
+          iconColor: tokens.textMuted,
           title: 'Why reuse sources?',
           body:
               'Reusing saved sources avoids asking you to upload the same file each time you revisit study material.',
@@ -736,11 +758,12 @@ class _LocalPreferencesDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _SettingsDetailScreen(
+    final tokens = context.nexusTokens;
+    return _SettingsDetailScreen(
       title: 'Local preferences',
       subtitle: 'Device-only interface state.',
       iconAsset: NexusIcons.mobileButton,
-      iconColor: NexusColors.darkTextMuted,
+      iconColor: tokens.textMuted,
       children: [
         _InfoPanel(
           iconAsset: NexusIcons.data,
@@ -760,7 +783,7 @@ class _LocalPreferencesDetailScreen extends StatelessWidget {
         SizedBox(height: 12),
         _InfoPanel(
           iconAsset: NexusIcons.bellNotification,
-          iconColor: NexusColors.darkTextMuted,
+          iconColor: tokens.textMuted,
           title: 'Floating status position',
           body:
               'The generation status bubble is movable while visible. If position saving is added later, it should stay local-only.',
@@ -814,7 +837,7 @@ class _NotificationsDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     return _SettingsDetailScreen(
       title: 'Notifications',
       subtitle: 'In-app status is available. Native notifications are not enabled yet.',
@@ -831,9 +854,9 @@ class _NotificationsDetailScreen extends StatelessWidget {
               'Paladia currently shows generation progress and completion inside the app through the floating status and review sheets.',
         ),
         const SizedBox(height: 12),
-        const _InfoPanel(
+        _InfoPanel(
           iconAsset: NexusIcons.info,
-          iconColor: NexusColors.darkTextMuted,
+          iconColor: tokens.textMuted,
           title: 'Future use',
           body:
               'Native notifications may become useful later for background generation, import completion, or study reminders.',
@@ -848,27 +871,23 @@ class _AppearanceDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _SettingsDetailScreen(
+    final tokens = context.nexusTokens;
+    final themeController = ThemeControllerScope.of(context);
+    return _SettingsDetailScreen(
       title: 'Appearance',
-      subtitle: 'Dark mode is the active display mode.',
+      subtitle: 'Choose how Paladia appears on this device.',
       iconAsset: NexusIcons.palette,
-      iconColor: NexusColors.sourceAmber,
+      iconColor: tokens.source,
       children: [
         _InfoPanel(
           iconAsset: NexusIcons.palette,
-          iconColor: NexusColors.sourceAmber,
-          title: 'Dark mode',
+          iconColor: tokens.source,
+          title: 'Saved display preference',
           body:
-              'Paladia currently uses a dark interface across the main workspace, Studio outputs, auth, and Settings.',
+              'Your selection is saved on this device. System default follows your phone settings.',
         ),
-        SizedBox(height: 12),
-        _InfoPanel(
-          iconAsset: NexusIcons.info,
-          iconColor: NexusColors.darkTextMuted,
-          title: 'Light mode',
-          body:
-              'A theme toggle is not shown yet because light mode still needs to be designed and tested across the full app.',
-        ),
+        const SizedBox(height: 12),
+        ThemePreferencePanel(controller: themeController),
       ],
     );
   }
@@ -923,7 +942,7 @@ class _AboutSupportDetailScreen extends StatelessWidget {
         const SizedBox(height: 12),
         _InfoPanel(
           iconAsset: NexusIcons.data,
-          iconColor: NexusColors.darkTextMuted,
+          iconColor: context.nexusTokens.textMuted,
           title: 'GitHub',
           body: 'github.com/cwh1523-maker',
           actionLabel: 'Open GitHub',
@@ -955,10 +974,14 @@ class _SettingsDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final overlayStyle = AppTheme.systemOverlayStyleFor(
+      tokens,
+      Theme.of(context).brightness,
+    );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: overlayStyle,
       child: Scaffold(
         backgroundColor: tokens.canvas,
         body: SafeArea(
@@ -1095,7 +1118,7 @@ class _InfoPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
@@ -1234,7 +1257,6 @@ class _SettingsHeader extends StatelessWidget {
     required this.profile,
     required this.email,
     required this.isLoading,
-    required this.onBack,
     required this.onEditProfile,
   });
 
@@ -1242,7 +1264,6 @@ class _SettingsHeader extends StatelessWidget {
   final ProfileModel? profile;
   final String email;
   final bool isLoading;
-  final VoidCallback onBack;
   final VoidCallback onEditProfile;
 
   @override
@@ -1255,31 +1276,6 @@ class _SettingsHeader extends StatelessWidget {
 
     return Column(
       children: [
-        Row(
-          children: [
-            Material(
-              color: tokens.surfaceRaised,
-              shape: const CircleBorder(),
-              child: IconButton(
-                tooltip: 'Back',
-                onPressed: onBack,
-                icon: Icon(Icons.arrow_back_rounded, color: tokens.textPrimary),
-              ),
-            ),
-            const Spacer(),
-            Text(
-              'Settings',
-              style: TextStyle(
-                color: tokens.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const Spacer(),
-            const SizedBox(width: 48),
-          ],
-        ),
-        const SizedBox(height: 26),
         Stack(
           clipBehavior: Clip.none,
           children: [
@@ -1350,6 +1346,47 @@ class _SettingsHeader extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SettingsAppBar extends StatelessWidget {
+  const _SettingsAppBar({required this.tokens, required this.onBack});
+
+  final AppThemeTokens tokens;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 48,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Center(
+            child: Text(
+              'Settings',
+              style: TextStyle(
+                color: tokens.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Material(
+              color: tokens.surfaceRaised,
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: 'Back',
+                onPressed: onBack,
+                icon: Icon(Icons.arrow_back_rounded, color: tokens.textPrimary),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

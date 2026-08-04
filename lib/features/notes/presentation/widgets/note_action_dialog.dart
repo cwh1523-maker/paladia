@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 
-const Color _darkCanvas = NexusColors.darkCanvas;
-const Color _darkPanelRaised = NexusColors.darkSurfaceStrong;
-const Color _primaryPurple = NexusColors.noteLavender;
-const Color _danger = NexusColors.danger;
-
 class NoteActionDialog extends StatelessWidget {
   const NoteActionDialog({
     super.key,
@@ -24,13 +19,14 @@ class NoteActionDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: Container(
         padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
         decoration: BoxDecoration(
-          color: _darkPanelRaised,
+          color: tokens.surfaceStrong,
           borderRadius: BorderRadius.circular(30),
           border: Border.all(color: accentColor.withValues(alpha: 0.18)),
           boxShadow: [
@@ -50,7 +46,7 @@ class NoteActionDialog extends StatelessWidget {
                 width: 42,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.white24,
+                  color: tokens.borderStrong,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
@@ -74,8 +70,8 @@ class NoteActionDialog extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                     ),
@@ -88,9 +84,9 @@ class NoteActionDialog extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: _darkCanvas.withValues(alpha: 0.78),
+                color: tokens.surfaceTint,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                border: Border.all(color: tokens.border),
               ),
               child: content,
             ),
@@ -131,12 +127,13 @@ class _DialogActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final backgroundColor = spec.isDestructive
-        ? _danger
-        : (spec.isPrimary ? _primaryPurple : Colors.transparent);
+        ? tokens.danger
+        : (spec.isPrimary ? tokens.notes : Colors.transparent);
     final foregroundColor = spec.isDestructive
-        ? Colors.white
-        : (spec.isPrimary ? _darkCanvas : _primaryPurple);
+        ? tokens.textInverse
+        : (spec.isPrimary ? tokens.canvas : tokens.notes);
 
     return TextButton(
       onPressed: spec.onPressed,

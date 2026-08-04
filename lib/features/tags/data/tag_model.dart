@@ -6,6 +6,7 @@ class TagModel {
     required this.normalizedName,
     required this.createdAt,
     required this.updatedAt,
+    this.colorKey,
   });
 
   final String id;
@@ -14,6 +15,7 @@ class TagModel {
   final String normalizedName;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final String? colorKey;
 
   factory TagModel.fromMap(Map<String, dynamic> map) {
     return TagModel(
@@ -23,6 +25,7 @@ class TagModel {
       normalizedName: (map['normalized_name'] as String?) ?? '',
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
+      colorKey: map['color_key'] as String?,
     );
   }
 }

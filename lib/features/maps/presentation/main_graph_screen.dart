@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
+import 'package:nexus/features/tags/data/tag_color.dart';
 import 'package:nexus/features/tags/data/tag_model.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
@@ -22,6 +24,7 @@ class MainGraphNodeIds {
 class MainGraphNodeData {
   MainGraphNodeData.note(NoteModel sourceNote)
     : tag = null,
+      tagColorKey = null,
       note = sourceNote,
       kind = MainGraphNodeKind.note,
       id = MainGraphNodeIds.note(sourceNote.id),
@@ -29,6 +32,7 @@ class MainGraphNodeData {
 
   MainGraphNodeData.tag(TagModel sourceTag)
     : note = null,
+      tagColorKey = sourceTag.colorKey,
       tag = sourceTag,
       kind = MainGraphNodeKind.tag,
       id = MainGraphNodeIds.tag(sourceTag.id),
@@ -39,6 +43,7 @@ class MainGraphNodeData {
   final MainGraphNodeKind kind;
   final NoteModel? note;
   final TagModel? tag;
+  final String? tagColorKey;
 }
 
 class MainGraphEdge {
@@ -223,22 +228,23 @@ class MainGraphScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return StreamBuilder<List<NoteModel>>(
       stream: notesStream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const LoadingView(
+          return LoadingView(
             message: 'Loading notes graph...',
-            textStyle: TextStyle(color: Colors.white70),
-            indicatorColor: Colors.white70,
+            textStyle: TextStyle(color: tokens.textSecondary),
+            indicatorColor: tokens.brand,
           );
         }
 
         if (snapshot.hasError) {
-          return const Center(
+          return Center(
             child: ErrorView(
               message: 'Failed to load notes graph.',
-              messageStyle: TextStyle(color: Colors.white70),
+              messageStyle: TextStyle(color: tokens.textSecondary),
             ),
           );
         }
@@ -293,17 +299,27 @@ class MainGraphScreen extends StatelessWidget {
             );
             final hasActiveTagFilter = activeTagIds.isNotEmpty;
             final shouldShowOneNoteHint = showOneNoteHint && notes.length == 1;
+            final tagColorsByNodeId = <String, Color>{
+              for (final node in graphNodes)
+                if (node.kind == MainGraphNodeKind.tag)
+                  node.id: TagColors.resolve(
+                    tagId: node.id,
+                    colorKey: node.tagColorKey,
+                  ).color,
+            };
 
             return Stack(
               children: [
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _MainGraphEdgesPainter(
+                      tokens: context.nexusTokens,
                       edges: edges,
                       positions: positions,
                       selectedNodeId: selectedNodeId,
                       activeTagNodeIds: activeTagNodeIds,
                       hasActiveTagFilter: hasActiveTagFilter,
+                      tagColorsByNodeId: tagColorsByNodeId,
                     ),
                   ),
                 ),
@@ -330,6 +346,12 @@ class MainGraphScreen extends StatelessWidget {
                                 : 'Untitled Note'
                           : node.title,
                       kind: node.kind,
+                      tagColor: node.kind == MainGraphNodeKind.tag
+                          ? TagColors.resolve(
+                              tagId: node.id,
+                              colorKey: node.tagColorKey,
+                            ).color
+                          : null,
                       radius: nodeRadius,
                       isSelected: isSelected,
                       isSemanticNeighbor: isSemanticNeighbor,
@@ -375,6 +397,7 @@ class _MainGraphEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final viewport = MediaQuery.sizeOf(context);
     final width = (viewport.width - 48).clamp(260.0, 380.0).toDouble();
     final left = math.max(24.0, (viewport.width - width) / 2);
@@ -388,10 +411,10 @@ class _MainGraphEmptyState extends StatelessWidget {
           width: width,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: const Color(0xFF070B12).withValues(alpha: 0.68),
+              color: tokens.canvas.withValues(alpha: 0.8),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.08),
+                color: tokens.border.withValues(alpha: 0.7),
               ),
               boxShadow: [
                 BoxShadow(
@@ -412,22 +435,22 @@ class _MainGraphEmptyState extends StatelessWidget {
                     height: 38,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: const Color(0xFF45B1E8).withValues(alpha: 0.12),
+                      color: tokens.source.withValues(alpha: 0.12),
                       border: Border.all(
-                        color: const Color(0xFF45B1E8).withValues(alpha: 0.3),
+                        color: tokens.source.withValues(alpha: 0.3),
                       ),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.account_tree_outlined,
-                      color: Color(0xFF9EDBFF),
+                      color: tokens.source,
                       size: 20,
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text(
+                  Text(
                     'No notes yet',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: tokens.textPrimary,
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                     ),
@@ -436,7 +459,7 @@ class _MainGraphEmptyState extends StatelessWidget {
                   Text(
                     'Create a note and it will appear in this graph space.',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.58),
+                      color: tokens.textSecondary.withValues(alpha: 0.76),
                       fontSize: 13,
                       height: 1.45,
                     ),
@@ -445,8 +468,8 @@ class _MainGraphEmptyState extends StatelessWidget {
                   FilledButton.icon(
                     onPressed: onCreateNote,
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF45B1E8),
-                      foregroundColor: const Color(0xFF041018),
+                      backgroundColor: tokens.source,
+                      foregroundColor: tokens.textInverse,
                       minimumSize: const Size(0, 42),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       shape: RoundedRectangleBorder(
@@ -476,6 +499,7 @@ class _MainGraphHintBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final viewport = MediaQuery.sizeOf(context);
     final width = (viewport.width - 48).clamp(260.0, 320.0).toDouble();
 
@@ -483,10 +507,10 @@ class _MainGraphHintBubble extends StatelessWidget {
       width: width,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFF111722).withValues(alpha: 0.94),
+          color: tokens.surfaceRaised.withValues(alpha: 0.96),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: const Color(0xFF45B1E8).withValues(alpha: 0.18),
+            color: tokens.source.withValues(alpha: 0.26),
           ),
           boxShadow: [
             BoxShadow(
@@ -506,10 +530,10 @@ class _MainGraphHintBubble extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'One note added',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: tokens.textPrimary,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -518,7 +542,7 @@ class _MainGraphHintBubble extends StatelessWidget {
                     Text(
                       'Add tags like [[exam]] or create another note to see connections form.',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.7),
+                        color: tokens.textSecondary.withValues(alpha: 0.82),
                         fontSize: 12.5,
                         height: 1.35,
                       ),
@@ -535,7 +559,7 @@ class _MainGraphHintBubble extends StatelessWidget {
                   padding: EdgeInsets.zero,
                   icon: Icon(
                     Icons.close_rounded,
-                    color: Colors.white.withValues(alpha: 0.7),
+                    color: tokens.textSecondary.withValues(alpha: 0.82),
                     size: 18,
                   ),
                 ),
@@ -552,6 +576,7 @@ class _MainGraphNode extends StatelessWidget {
   const _MainGraphNode({
     required this.title,
     required this.kind,
+    required this.tagColor,
     required this.radius,
     required this.isSelected,
     required this.isSemanticNeighbor,
@@ -565,6 +590,7 @@ class _MainGraphNode extends StatelessWidget {
 
   final String title;
   final MainGraphNodeKind kind;
+  final Color? tagColor;
   final double radius;
   final bool isSelected;
   final bool isSemanticNeighbor;
@@ -577,16 +603,26 @@ class _MainGraphNode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final isTag = kind == MainGraphNodeKind.tag;
-    final nodeOpacity = isDimmedByTagFilter ? 0.16 : 1.0;
-    final textOpacity = isDimmedByTagFilter ? 0.18 : labelOpacity;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final nodeOpacity = isDimmedByTagFilter ? 0.2 : 1.0;
+    final textOpacity = isDimmedByTagFilter ? 0.24 : labelOpacity;
     final active = isSelected || isSemanticNeighbor;
-    const notePrimary = Color(0xFF45B1E8);
-    const noteSecondary = Color(0xFF468FEA);
-    const noteSurface = Color(0xFF102235);
-    const tagPrimary = Color(0xFFE23D6F);
-    const tagSecondary = Color(0xFFB21F4A);
-    const tagSurface = Color(0xFF2A0D1A);
+    final notePrimary = isLight ? tokens.brand : tokens.textSecondary;
+    final noteSecondary = isLight
+        ? tokens.brand.withValues(alpha: 0.78)
+        : tokens.borderStrong;
+    final noteSurface = isLight ? tokens.surfaceStrong : tokens.surface;
+    final tagPrimary = isLight
+        ? Color.lerp(tagColor ?? tokens.source, tokens.textPrimary, 0.26)!
+        : tagColor ?? tokens.source;
+    final tagSecondary = Color.lerp(tagPrimary, Colors.white, 0.2)!;
+    final tagText = Color.lerp(tagPrimary, tokens.textPrimary, 0.28)!;
+    final tagSurface = Color.alphaBlend(
+      tagPrimary.withValues(alpha: 0.48),
+      tokens.surfaceRaised,
+    );
     final accent = isTag ? tagPrimary : notePrimary;
     final secondaryAccent = isTag ? tagSecondary : noteSecondary;
     final nodeSurface = isTag ? tagSurface : noteSurface;
@@ -596,6 +632,8 @@ class _MainGraphNode extends StatelessWidget {
         ? 0.74
         : isTag
         ? 0.7
+        : isLight
+        ? 0.82
         : 0.58;
 
     return Semantics(
@@ -619,13 +657,15 @@ class _MainGraphNode extends StatelessWidget {
                   height: radius * 2,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: nodeSurface.withValues(alpha: active ? 0.96 : 0.84),
+                    color: nodeSurface.withValues(
+                      alpha: isTag || isLight ? 0.98 : active ? 0.96 : 0.84,
+                    ),
                     border: Border.all(
-                      color: isSelected
-                          ? Colors.white.withValues(alpha: 0.94)
-                          : accent.withValues(alpha: borderAlpha),
+                      color: accent.withValues(
+                        alpha: isSelected ? 1 : borderAlpha,
+                      ),
                       width: isSelected
-                          ? 2
+                          ? 2.4
                           : isTag
                           ? 1.9
                           : active
@@ -636,18 +676,20 @@ class _MainGraphNode extends StatelessWidget {
                       BoxShadow(
                         color: accent.withValues(
                           alpha: isSelected
-                              ? 0.38
+                              ? 0.52
                               : isSemanticNeighbor
                               ? 0.24
                               : isTag
                               ? 0.14
                               : 0.1,
                         ),
-                        blurRadius: active || isTag ? 18 : 12,
-                        spreadRadius: isSelected ? 2 : 0,
+                        blurRadius: active || isTag ? 20 : 12,
+                        spreadRadius: isSelected ? 2.5 : 0,
                       ),
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.34),
+                        color: isLight
+                            ? tokens.brand.withValues(alpha: 0.16)
+                            : Colors.black.withValues(alpha: 0.34),
                         blurRadius: isSelected ? 14 : 9,
                         offset: const Offset(0, 4),
                       ),
@@ -676,14 +718,25 @@ class _MainGraphNode extends StatelessWidget {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF05080D,
-                          ).withValues(alpha: isSelected ? 0.58 : 0.38),
+                          color: isTag
+                              ? Color.alphaBlend(
+                                  tagPrimary.withValues(
+                                    alpha: isSelected ? 0.24 : 0.16,
+                                  ),
+                                  tokens.canvas,
+                                )
+                              : isLight
+                              ? tokens.surfaceRaised.withValues(alpha: 0.94)
+                              : tokens.canvas.withValues(
+                                  alpha: isSelected ? 0.68 : 0.5,
+                                ),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: active || isTag
-                                ? accent.withValues(alpha: active ? 0.36 : 0.2)
-                                : Colors.white.withValues(alpha: 0.08),
+                                ? accent.withValues(alpha: active ? 0.72 : 0.48)
+                                : tokens.borderStrong.withValues(
+                                    alpha: isLight ? 0.82 : 0.7,
+                                  ),
                           ),
                         ),
                         child: Text(
@@ -691,13 +744,13 @@ class _MainGraphNode extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: active
-                                ? Colors.white
-                                : isTag
-                                ? const Color(0xFFFFD4DF)
-                                : const Color(
-                                    0xFFDDF6FF,
-                                  ).withValues(alpha: 0.9),
+                            color: isTag
+                                ? tagText
+                                : active
+                                ? tokens.textPrimary
+                                : isLight
+                                ? tokens.textPrimary.withValues(alpha: 0.9)
+                                : tokens.textSecondary,
                             fontSize: isTag || isSelected ? 12 : 11.5,
                             fontWeight: active || isTag
                                 ? FontWeight.w700
@@ -719,41 +772,30 @@ class _MainGraphNode extends StatelessWidget {
 
 class _MainGraphEdgesPainter extends CustomPainter {
   const _MainGraphEdgesPainter({
+    required this.tokens,
     required this.edges,
     required this.positions,
     required this.selectedNodeId,
     required this.activeTagNodeIds,
     required this.hasActiveTagFilter,
+    required this.tagColorsByNodeId,
   });
 
+  final AppThemeTokens tokens;
   final List<MainGraphEdge> edges;
   final Map<String, Offset> positions;
   final String? selectedNodeId;
   final Set<String> activeTagNodeIds;
   final bool hasActiveTagFilter;
+  final Map<String, Color> tagColorsByNodeId;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (edges.isEmpty) return;
 
-    final semanticPaint = Paint()
-      ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.3)
-      ..strokeWidth = 1.75
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
     final activeFilterPaint = Paint()
-      ..color = const Color(0xFF45B1E8).withValues(alpha: 0.68)
+      ..color = tokens.source.withValues(alpha: 0.68)
       ..strokeWidth = 2.7
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final dimmedSemanticPaint = Paint()
-      ..color = const Color(0xFFC8BCF6).withValues(alpha: 0.035)
-      ..strokeWidth = 0.9
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final selectedSemanticPaint = Paint()
-      ..color = const Color(0xFFDDF6FF).withValues(alpha: 0.78)
-      ..strokeWidth = 3
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     final sortedEdges = [...edges]
@@ -763,6 +805,13 @@ class _MainGraphEdgesPainter extends CustomPainter {
       final from = positions[edge.sourceNodeId];
       final to = positions[edge.targetNodeId];
       if (from == null || to == null) continue;
+      final tagColor =
+          tagColorsByNodeId[edge.sourceNodeId] ??
+          tagColorsByNodeId[edge.targetNodeId] ??
+          tokens.textSecondary;
+      final edgeColor = tokens.canvas.computeLuminance() > 0.5
+          ? Color.lerp(tagColor, tokens.textPrimary, 0.3)!
+          : tagColor;
       final isSelectedEdge =
           selectedNodeId != null && edge.contains(selectedNodeId!);
       final isDimmedByTagFilter =
@@ -773,17 +822,24 @@ class _MainGraphEdgesPainter extends CustomPainter {
           hasActiveTagFilter &&
           activeTagNodeIds.contains(edge.sourceNodeId) &&
           activeTagNodeIds.contains(edge.targetNodeId);
-      canvas.drawLine(
-        from,
-        to,
-        isDimmedByTagFilter
-            ? dimmedSemanticPaint
+      final paint = Paint()
+        ..color = isDimmedByTagFilter
+            ? edgeColor.withValues(alpha: 0.16)
             : isSelectedEdge
-            ? selectedSemanticPaint
+            ? edgeColor.withValues(alpha: 0.96)
             : isActiveFilterEdge
-            ? activeFilterPaint
-            : semanticPaint,
-      );
+            ? activeFilterPaint.color
+            : edgeColor.withValues(alpha: 0.7)
+        ..strokeWidth = isDimmedByTagFilter
+            ? 1.0
+            : isSelectedEdge
+            ? 3.2
+            : isActiveFilterEdge
+            ? activeFilterPaint.strokeWidth
+            : 2.15
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(from, to, paint);
     }
   }
 
@@ -793,6 +849,8 @@ class _MainGraphEdgesPainter extends CustomPainter {
         oldDelegate.positions != positions ||
         oldDelegate.selectedNodeId != selectedNodeId ||
         oldDelegate.activeTagNodeIds != activeTagNodeIds ||
-        oldDelegate.hasActiveTagFilter != hasActiveTagFilter;
+        oldDelegate.hasActiveTagFilter != hasActiveTagFilter ||
+        oldDelegate.tagColorsByNodeId != tagColorsByNodeId ||
+        oldDelegate.tokens != tokens;
   }
 }

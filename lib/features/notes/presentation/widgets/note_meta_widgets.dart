@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 
-const Color _noteTextGrey = NexusColors.darkTextSecondary;
-
 class NoteMetaChip extends StatelessWidget {
   const NoteMetaChip({super.key, required this.label});
 
@@ -10,17 +8,18 @@ class NoteMetaChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: _noteTextGrey,
+        style: TextStyle(
+          color: tokens.textSecondary,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),

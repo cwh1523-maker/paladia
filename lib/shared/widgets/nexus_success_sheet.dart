@@ -47,7 +47,7 @@ class _NexusSuccessSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
     return SafeArea(
@@ -121,7 +121,7 @@ class _NexusSuccessSheet extends StatelessWidget {
               onPressed: () => Navigator.of(context).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: accent,
-                foregroundColor: Colors.white,
+                foregroundColor: tokens.textInverse,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(NexusRadius.md),

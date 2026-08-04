@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:nexus/app/nexus_app.dart';
+import 'package:nexus/app/theme_controller.dart';
 import 'package:nexus/core/config/supabase_config.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -13,5 +14,6 @@ Future<void> main() async {
     anonKey: SupabaseConfig.anonKey,
   );
 
-  runApp(const NexusApp());
+  final themeController = await ThemeController.load();
+  runApp(NexusApp(themeController: themeController));
 }

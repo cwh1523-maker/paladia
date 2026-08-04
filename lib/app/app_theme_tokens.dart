@@ -14,22 +14,25 @@ class NexusColors {
   static const Color noteLavender = Color(0xFF92A9E1);
   static const Color studioMagenta = Color(0xFF9C2661);
 
-  static const Color darkCanvas = Color(0xFF0A0E15);
-  static const Color darkSurface = Color(0xFF141A22);
-  static const Color darkSurfaceRaised = Color(0xFF1D2530);
-  static const Color darkSurfaceStrong = Color(0xFF26303D);
-  static const Color darkBorder = Color(0xFF334052);
-  static const Color darkTextPrimary = Color(0xFFF5F7FA);
-  static const Color darkTextSecondary = Color(0xFFBFC6D4);
-  static const Color darkTextMuted = Color(0xFF8C96A6);
+  // The dark workspace is grounded in the approved ink/navy/amber palette.
+  // Canvas stays near-black for depth; #14213D is reserved for raised, usable
+  // surfaces rather than being applied as a broad background wash.
+  static const Color darkCanvas = Color(0xFF090B10);
+  static const Color darkSurface = Color(0xFF101827);
+  static const Color darkSurfaceRaised = Color(0xFF14213D);
+  static const Color darkSurfaceStrong = Color(0xFF1B2A48);
+  static const Color darkBorder = Color(0xFF34415B);
+  static const Color darkTextPrimary = Color(0xFFFFFFFF);
+  static const Color darkTextSecondary = Color(0xFFE5E5E5);
+  static const Color darkTextMuted = Color(0xFFAEB7C5);
 
-  static const Color lightCanvas = Color(0xFFF6F0E8);
-  static const Color lightSurface = Color(0xFFFFFBF6);
-  static const Color lightSurfaceTint = Color(0xFFEAF3FB);
-  static const Color lightBorder = Color(0xFFD8D1C7);
-  static const Color lightTextPrimary = Color(0xFF181A1F);
-  static const Color lightTextSecondary = Color(0xFF4F5663);
-  static const Color lightTextMuted = Color(0xFF6B6F7A);
+  static const Color lightCanvas = Color(0xFFF0F4F8);
+  static const Color lightSurface = Color(0xFFF8FAFC);
+  static const Color lightSurfaceTint = Color(0xFFE6EFF8);
+  static const Color lightBorder = Color(0xFFC6D2DF);
+  static const Color lightTextPrimary = Color(0xFF17212B);
+  static const Color lightTextSecondary = Color(0xFF425466);
+  static const Color lightTextMuted = Color(0xFF64748B);
 
   static const Color success = Color(0xFF2E8B57);
   static const Color warning = Color(0xFFE0A11B);
@@ -136,9 +139,9 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     surface: NexusColors.lightSurface,
     surfaceTint: NexusColors.lightSurfaceTint,
     surfaceRaised: Color(0xFFFFFFFF),
-    surfaceStrong: Color(0xFFEAE4DC),
+    surfaceStrong: Color(0xFFE1EAF3),
     border: NexusColors.lightBorder,
-    borderStrong: Color(0xFFC8BFB2),
+    borderStrong: Color(0xFF9FAFBE),
     textPrimary: NexusColors.lightTextPrimary,
     textSecondary: NexusColors.lightTextSecondary,
     textMuted: NexusColors.lightTextMuted,
@@ -146,16 +149,16 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     brand: NexusColors.brandBlue,
     brandAccent: NexusColors.brandBlueMid,
     brandSoft: NexusColors.brandBlueSoft,
-    source: NexusColors.sourceAmber,
+    source: Color(0xFFB76500),
     sourceSoft: Color(0xFFFFE5B8),
-    notes: NexusColors.noteLavender,
-    notesSoft: Color(0xFFE3EAFB),
-    studio: NexusColors.studioMagenta,
-    studioSoft: Color(0xFFF3D7E5),
-    success: NexusColors.success,
-    warning: NexusColors.warning,
-    danger: NexusColors.danger,
-    disabled: Color(0xFFAAA5A0),
+    notes: Color(0xFF526C9D),
+    notesSoft: Color(0xFFE0E8F6),
+    studio: Color(0xFF8F1D55),
+    studioSoft: Color(0xFFF1D8E4),
+    success: Color(0xFF277A4B),
+    warning: Color(0xFFB7791F),
+    danger: Color(0xFFB94747),
+    disabled: Color(0xFF94A3B8),
     scrim: Color(0x99000000),
     brandGradient: LinearGradient(
       begin: Alignment.centerLeft,
@@ -180,20 +183,20 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   static const AppThemeTokens dark = AppThemeTokens(
     canvas: NexusColors.darkCanvas,
     surface: NexusColors.darkSurface,
-    surfaceTint: Color(0xFF111C27),
+    surfaceTint: Color(0xFF111C2F),
     surfaceRaised: NexusColors.darkSurfaceRaised,
     surfaceStrong: NexusColors.darkSurfaceStrong,
     border: NexusColors.darkBorder,
-    borderStrong: Color(0xFF46566B),
+    borderStrong: Color(0xFF52627D),
     textPrimary: NexusColors.darkTextPrimary,
     textSecondary: NexusColors.darkTextSecondary,
     textMuted: NexusColors.darkTextMuted,
     textInverse: NexusColors.lightTextPrimary,
     brand: NexusColors.brandBlue,
     brandAccent: NexusColors.brandBlueSoft,
-    brandSoft: Color(0xFF1B3954),
+    brandSoft: Color(0xFF1E304F),
     source: NexusColors.sourceAmber,
-    sourceSoft: Color(0xFF3A2A12),
+    sourceSoft: Color(0xFF3A2B10),
     notes: NexusColors.noteLavender,
     notesSoft: Color(0xFF222C47),
     studio: NexusColors.studioMagenta,
@@ -218,7 +221,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       colors: [
         NexusColors.darkCanvas,
         NexusColors.darkSurface,
-        Color(0xFF102132),
+        Color(0xFF162540),
       ],
     ),
   );

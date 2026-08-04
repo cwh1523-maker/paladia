@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/notes/data/note_pdf_import_service.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_action_dialog.dart';
 import 'package:nexus/features/notes/presentation/widgets/note_meta_widgets.dart';
-
-const Color _darkCanvas = NexusColors.darkCanvas;
-const Color _documentStage = NexusColors.darkSurface;
-const Color _documentSurface = NexusColors.darkSurfaceRaised;
-const Color _primaryPurple = NexusColors.noteLavender;
-const Color _textGrey = NexusColors.darkTextSecondary;
-const Color _softGold = NexusColors.sourceAmber;
 
 enum SourceReaderAction { append, replace }
 
@@ -81,13 +76,14 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
 
   Future<void> _openPageFinder() async {
     final controller = TextEditingController(text: '${_currentPage.number}');
+    final tokens = context.nexusTokens;
 
     final selectedPage = await showDialog<int>(
       context: context,
       builder: (dialogContext) {
         return NoteActionDialog(
           icon: Icons.find_in_page_outlined,
-          accentColor: _softGold,
+          accentColor: tokens.source,
           title: 'Jump to page',
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -96,7 +92,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
               Text(
                 'Enter a page number between 1 and ${widget.pages.length}. ${widget.readablePageCount} readable pages were extracted from this source.',
                 style: TextStyle(
-                  color: _textGrey.withValues(alpha: 0.88),
+                  color: tokens.textSecondary,
                   fontSize: 13,
                   height: 1.45,
                 ),
@@ -106,18 +102,18 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                 controller: controller,
                 autofocus: true,
                 keyboardType: TextInputType.number,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
                 decoration: InputDecoration(
                   hintText: 'Page number',
                   hintStyle: TextStyle(
-                    color: _textGrey.withValues(alpha: 0.45),
+                    color: tokens.textMuted,
                   ),
                   filled: true,
-                  fillColor: _darkCanvas,
+                  fillColor: tokens.surfaceTint,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 15,
@@ -125,18 +121,18 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide(
-                      color: _softGold.withValues(alpha: 0.18),
+                      color: tokens.source.withValues(alpha: 0.18),
                     ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.08),
+                      color: tokens.border,
                     ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
-                    borderSide: const BorderSide(color: _softGold),
+                    borderSide: BorderSide(color: tokens.source),
                   ),
                 ),
                 onSubmitted: (value) {
@@ -189,33 +185,40 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final readerStage = _documentStage;
-    final documentSurface = _documentSurface;
-    final documentBorder = _softGold.withValues(alpha: 0.12);
+    final tokens = context.nexusTokens;
+    final readerStage = tokens.surface;
+    final documentSurface = tokens.surfaceRaised;
+    final documentBorder = tokens.source.withValues(alpha: 0.16);
+    final overlayStyle = AppTheme.systemOverlayStyleFor(
+      tokens,
+      Theme.of(context).brightness,
+    );
     final text = _currentPage.text.trim();
     final hasReadableText = text.isNotEmpty;
     final displayText = text;
 
-    return PopScope(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         _close();
       },
       child: Scaffold(
-        backgroundColor: _darkCanvas,
+        backgroundColor: tokens.canvas,
         bottomNavigationBar: SafeArea(
           top: false,
           child: Container(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
             decoration: BoxDecoration(
-              color: _documentStage,
+              color: readerStage,
               border: Border(
-                top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                top: BorderSide(color: tokens.border),
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.26),
+                  color: Colors.black.withValues(alpha: 0.14),
                   blurRadius: 14,
                   offset: const Offset(0, -6),
                 ),
@@ -264,8 +267,8 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                         onPressed: () =>
                             _close(action: SourceReaderAction.append),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _primaryPurple,
-                          foregroundColor: _darkCanvas,
+                          backgroundColor: tokens.notes,
+                          foregroundColor: tokens.canvas,
                           minimumSize: const Size.fromHeight(42),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -288,10 +291,10 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                         onPressed: () =>
                             _close(action: SourceReaderAction.replace),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
+                          foregroundColor: tokens.textPrimary,
                           minimumSize: const Size.fromHeight(42),
                           side: BorderSide(
-                            color: _softGold.withValues(alpha: 0.26),
+                            color: tokens.source.withValues(alpha: 0.38),
                           ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -303,7 +306,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                         ),
                         icon: Icon(
                           Icons.swap_horiz_rounded,
-                          color: _softGold,
+                          color: tokens.source,
                           size: 17,
                         ),
                         label: const Text(
@@ -340,8 +343,8 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                             widget.sourceLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: tokens.textPrimary,
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
                             ),
@@ -352,7 +355,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: _textGrey.withValues(alpha: 0.82),
+                              color: tokens.textSecondary,
                               fontSize: 11.5,
                               fontWeight: FontWeight.w500,
                             ),
@@ -387,16 +390,16 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.04),
+                              color: tokens.surfaceTint,
                               borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: Colors.white10),
+                              border: Border.all(color: tokens.border),
                             ),
                             child: Text(
                               hasReadableText
                                   ? 'Extracted page view'
                                   : 'Unreadable page',
                               style: TextStyle(
-                                color: _textGrey.withValues(alpha: 0.84),
+                                color: tokens.textSecondary,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -412,10 +415,10 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                           decoration: BoxDecoration(
                             color: readerStage,
                             borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: Colors.white10),
+                            border: Border.all(color: tokens.border),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.18),
+                                color: Colors.black.withValues(alpha: 0.08),
                                 blurRadius: 14,
                                 offset: const Offset(0, 8),
                               ),
@@ -457,7 +460,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                             width: 10,
                                             height: 10,
                                             decoration: BoxDecoration(
-                                              color: _softGold,
+                                              color: tokens.source,
                                               borderRadius:
                                                   BorderRadius.circular(999),
                                             ),
@@ -465,8 +468,8 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                           const SizedBox(width: 10),
                                           Text(
                                             'Page ${_currentPage.number}',
-                                            style: const TextStyle(
-                                              color: _softGold,
+                                            style: TextStyle(
+                                              color: tokens.source,
                                               fontSize: 12,
                                               fontWeight: FontWeight.w700,
                                             ),
@@ -477,9 +480,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                                 ? 'Extracted text'
                                                 : 'No readable text',
                                             style: TextStyle(
-                                              color: Colors.white.withValues(
-                                                alpha: 0.42,
-                                              ),
+                                              color: tokens.textMuted,
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
                                             ),
@@ -488,9 +489,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                       ),
                                       const SizedBox(height: 10),
                                       Divider(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.08,
-                                        ),
+                                        color: tokens.border,
                                         height: 1,
                                       ),
                                       const SizedBox(height: 14),
@@ -508,10 +507,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                                   child: SelectableText(
                                                     displayText,
                                                     style: TextStyle(
-                                                      color: Colors.white
-                                                          .withValues(
-                                                            alpha: 0.96,
-                                                          ),
+                                                      color: tokens.textPrimary,
                                                       fontSize: 15.5,
                                                       height: 1.72,
                                                     ),
@@ -531,10 +527,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                                       Icon(
                                                         Icons
                                                             .text_snippet_outlined,
-                                                        color: Colors.white
-                                                            .withValues(
-                                                              alpha: 0.38,
-                                                            ),
+                                                        color: tokens.textMuted,
                                                         size: 28,
                                                       ),
                                                       const SizedBox(
@@ -545,10 +538,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                                         textAlign:
                                                             TextAlign.center,
                                                         style: TextStyle(
-                                                          color: _textGrey
-                                                              .withValues(
-                                                                alpha: 0.88,
-                                                              ),
+                                                          color: tokens.textSecondary,
                                                           fontSize: 13,
                                                           height: 1.45,
                                                         ),
@@ -559,10 +549,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
                                                         textAlign:
                                                             TextAlign.center,
                                                         style: TextStyle(
-                                                          color: Colors.white
-                                                              .withValues(
-                                                                alpha: 0.5,
-                                                              ),
+                                                          color: tokens.textMuted,
                                                           fontSize: 11.5,
                                                           height: 1.45,
                                                         ),
@@ -588,7 +575,7 @@ class _SourceReaderScreenState extends State<SourceReaderScreen> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -600,11 +587,12 @@ class _HeaderIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return IconButton(
       onPressed: onPressed,
       style: IconButton.styleFrom(
-        backgroundColor: Colors.white.withValues(alpha: 0.05),
-        foregroundColor: Colors.white,
+        backgroundColor: tokens.surfaceTint,
+        foregroundColor: tokens.textPrimary,
         minimumSize: const Size(44, 44),
       ),
       icon: Icon(icon),
@@ -620,17 +608,18 @@ class _ReaderPageBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _softGold.withValues(alpha: 0.16)),
+        border: Border.all(color: tokens.source.withValues(alpha: 0.3)),
       ),
       child: Text(
         'Page $currentPage/$totalPages',
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: tokens.textPrimary,
           fontSize: 11.5,
           fontWeight: FontWeight.w700,
         ),
@@ -654,22 +643,23 @@ class _ReaderDockButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final disabled = onPressed == null;
 
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
         foregroundColor: disabled
-            ? _textGrey.withValues(alpha: 0.42)
-            : Colors.white,
-        backgroundColor: Colors.white.withValues(alpha: 0.03),
-        disabledForegroundColor: _textGrey.withValues(alpha: 0.42),
-        disabledBackgroundColor: Colors.white.withValues(alpha: 0.03),
+            ? tokens.textMuted.withValues(alpha: 0.58)
+            : tokens.textPrimary,
+        backgroundColor: tokens.surfaceTint,
+        disabledForegroundColor: tokens.textMuted.withValues(alpha: 0.58),
+        disabledBackgroundColor: tokens.surfaceTint,
         minimumSize: const Size.fromHeight(42),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         side: BorderSide(
-          color: Colors.white.withValues(alpha: disabled ? 0.05 : 0.1),
+          color: disabled ? tokens.border : tokens.borderStrong,
         ),
       ),
       child: Row(
@@ -715,28 +705,29 @@ class _ReaderPageFinderButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        foregroundColor: Colors.white,
-        backgroundColor: _softGold.withValues(alpha: 0.08),
+        foregroundColor: tokens.textPrimary,
+        backgroundColor: tokens.sourceSoft,
         minimumSize: const Size.fromHeight(42),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        side: BorderSide(color: _softGold.withValues(alpha: 0.18)),
+        side: BorderSide(color: tokens.source.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.find_in_page_outlined, color: _softGold, size: 17),
+          Icon(Icons.find_in_page_outlined, color: tokens.source, size: 17),
           const SizedBox(width: 8),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: tokens.textPrimary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -744,7 +735,7 @@ class _ReaderPageFinderButton extends StatelessWidget {
               Text(
                 subtitle,
                 style: TextStyle(
-                  color: _textGrey.withValues(alpha: 0.78),
+                  color: tokens.textSecondary,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w600,
                 ),

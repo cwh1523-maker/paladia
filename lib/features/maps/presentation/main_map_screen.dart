@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
@@ -310,7 +311,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Widget _buildWorkspaceDrawer() {
-    final tokens = AppThemeTokens.dark;
+    final tokens = context.nexusTokens;
     final drawerWidth = math.min(
       380.0,
       math.max(324.0, MediaQuery.sizeOf(context).width * 0.86),
@@ -319,8 +320,12 @@ class _MainMapScreenState extends State<MainMapScreen>
     return Drawer(
       width: drawerWidth,
       semanticLabel: 'Workspace and account drawer',
-      backgroundColor: tokens.canvas,
+      backgroundColor: tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(28)),
+        side: BorderSide(color: tokens.border),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -945,9 +950,8 @@ class _MainMapScreenState extends State<MainMapScreen>
     Future<_GraphTagFilterSheetData> filterDataFuture, {
     required StateSetter refreshSheet,
   }) {
-    const primaryPurple = Color(0xFFC8BCF6);
-    const darkPanel = Color(0xFF1F1F22);
-    const textGrey = Color(0xFFC0BFBD);
+    final tokens = context.nexusTokens;
+    final accent = tokens.source;
     final bottomPadding = MediaQuery.paddingOf(context).bottom + 14;
 
     return SafeArea(
@@ -963,7 +967,7 @@ class _MainMapScreenState extends State<MainMapScreen>
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
               child: Container(
-                color: darkPanel.withValues(alpha: 0.94),
+                color: tokens.surfaceRaised.withValues(alpha: 0.96),
                 padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPadding),
                 child: FutureBuilder<_GraphTagFilterSheetData>(
                   future: filterDataFuture,
@@ -987,7 +991,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                   width: 42,
                                   height: 4,
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.18),
+                                    color: tokens.borderStrong.withValues(alpha: 0.6),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                 ),
@@ -999,30 +1003,30 @@ class _MainMapScreenState extends State<MainMapScreen>
                                     width: 38,
                                     height: 38,
                                     decoration: BoxDecoration(
-                                      color: primaryPurple.withValues(
+                                      color: accent.withValues(
                                         alpha: 0.12,
                                       ),
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(
-                                        color: primaryPurple.withValues(
+                                          color: accent.withValues(
                                           alpha: 0.18,
                                         ),
                                       ),
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.filter_alt_outlined,
-                                      color: primaryPurple,
+                                      color: accent,
                                       size: 20,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
                                       'Graph Filter',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: Colors.white,
+                                        color: tokens.textPrimary,
                                         fontSize: 18,
                                         fontWeight: FontWeight.w800,
                                       ),
@@ -1037,7 +1041,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: textGrey.withValues(alpha: 0.76),
+                                  color: tokens.textSecondary.withValues(
+                                    alpha: 0.82,
+                                  ),
                                   fontSize: 13,
                                   height: 1.25,
                                 ),
@@ -1047,16 +1053,18 @@ class _MainMapScreenState extends State<MainMapScreen>
                               const SizedBox(height: 18),
                               if (snapshot.connectionState ==
                                   ConnectionState.waiting)
-                                const LoadingView(
+                                LoadingView(
                                   message: 'Loading tags...',
-                                  textStyle: TextStyle(color: Colors.white70),
-                                  indicatorColor: Colors.white70,
+                                  textStyle: TextStyle(
+                                    color: tokens.textSecondary,
+                                  ),
+                                  indicatorColor: tokens.source,
                                 )
                               else if (snapshot.hasError)
                                 ErrorView(
                                   message: 'Failed to load tags.',
-                                  messageStyle: const TextStyle(
-                                    color: Colors.white70,
+                                  messageStyle: TextStyle(
+                                    color: tokens.textSecondary,
                                   ),
                                   onRetry: () {
                                     Navigator.pop(context);
@@ -1064,14 +1072,14 @@ class _MainMapScreenState extends State<MainMapScreen>
                                   },
                                 )
                               else if (tags.isEmpty)
-                                const EmptyState(
+                                EmptyState(
                                   message: 'No tags saved yet.',
                                   icon: Icons.sell_outlined,
                                   textStyle: TextStyle(
-                                    color: Colors.white54,
+                                    color: tokens.textSecondary,
                                     fontSize: 16,
                                   ),
-                                  iconColor: Colors.white30,
+                                  iconColor: tokens.textMuted,
                                 ),
                               if (hasStatusBody) const SizedBox(height: 18),
                             ],
@@ -1113,8 +1121,8 @@ class _MainMapScreenState extends State<MainMapScreen>
     required bool isSelected,
     required StateSetter refreshSheet,
   }) {
-    const primaryPurple = Color(0xFFC8BCF6);
-    const textGrey = Color(0xFFC0BFBD);
+    final tokens = context.nexusTokens;
+    final accent = tokens.source;
 
     return Semantics(
       button: true,
@@ -1125,8 +1133,8 @@ class _MainMapScreenState extends State<MainMapScreen>
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          splashColor: primaryPurple.withValues(alpha: 0.1),
-          highlightColor: primaryPurple.withValues(alpha: 0.06),
+          splashColor: accent.withValues(alpha: 0.1),
+          highlightColor: accent.withValues(alpha: 0.06),
           onTap: () {
             _toggleGraphTagFilter(tag);
             refreshSheet(() {});
@@ -1135,13 +1143,13 @@ class _MainMapScreenState extends State<MainMapScreen>
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: isSelected
-                  ? primaryPurple.withValues(alpha: 0.14)
-                  : Colors.white.withValues(alpha: 0.045),
+                  ? accent.withValues(alpha: 0.14)
+                  : tokens.surface.withValues(alpha: 0.62),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: isSelected
-                    ? primaryPurple.withValues(alpha: 0.34)
-                    : Colors.white.withValues(alpha: 0.08),
+                    ? accent.withValues(alpha: 0.34)
+                    : tokens.border.withValues(alpha: 0.72),
               ),
             ),
             child: Row(
@@ -1149,8 +1157,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                 Icon(
                   isSelected ? Icons.check_circle_rounded : Icons.sell_outlined,
                   color: isSelected
-                      ? primaryPurple
-                      : textGrey.withValues(alpha: 0.78),
+                      ? accent
+                      : tokens.textSecondary.withValues(alpha: 0.78),
                   size: 20,
                 ),
                 const SizedBox(width: 12),
@@ -1160,7 +1168,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isSelected ? Colors.white : Colors.white70,
+                      color: isSelected
+                          ? tokens.textPrimary
+                          : tokens.textSecondary,
                       fontSize: 15,
                       fontWeight: isSelected
                           ? FontWeight.w800
@@ -1173,8 +1183,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                   '$noteCount',
                   style: TextStyle(
                     color: isSelected
-                        ? primaryPurple
-                        : textGrey.withValues(alpha: 0.68),
+                        ? accent
+                        : tokens.textSecondary.withValues(alpha: 0.68),
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1188,14 +1198,15 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Widget _buildGraphFilterModeControl(StateSetter refreshSheet) {
-    const filterAccent = Color(0xFF45B1E8);
+    final tokens = context.nexusTokens;
+    final filterAccent = tokens.source;
 
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.24),
+        color: tokens.canvas.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: tokens.border.withValues(alpha: 0.68)),
       ),
       child: Row(
         children: [
@@ -1229,6 +1240,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     required Color accent,
     required StateSetter refreshSheet,
   }) {
+    final tokens = context.nexusTokens;
     final selected = _activeGraphTagFilterMode == mode;
 
     return Semantics(
@@ -1267,7 +1279,7 @@ class _MainMapScreenState extends State<MainMapScreen>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: selected ? Colors.white : Colors.white70,
+                color: selected ? tokens.textPrimary : tokens.textSecondary,
                 fontSize: 13,
                 fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
               ),
@@ -1279,7 +1291,8 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Widget _buildClearGraphFiltersButton(StateSetter refreshSheet) {
-    const primaryPurple = Color(0xFFC8BCF6);
+    final tokens = context.nexusTokens;
+    final accent = tokens.source;
     final enabled = _hasActiveGraphTagFilters;
 
     return Semantics(
@@ -1291,8 +1304,8 @@ class _MainMapScreenState extends State<MainMapScreen>
         borderRadius: BorderRadius.circular(999),
         child: InkWell(
           borderRadius: BorderRadius.circular(999),
-          splashColor: primaryPurple.withValues(alpha: 0.12),
-          highlightColor: primaryPurple.withValues(alpha: 0.06),
+          splashColor: accent.withValues(alpha: 0.12),
+          highlightColor: accent.withValues(alpha: 0.06),
           onTap: enabled
               ? () {
                   _clearGraphTagFilters();
@@ -1304,13 +1317,13 @@ class _MainMapScreenState extends State<MainMapScreen>
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: enabled
-                  ? primaryPurple.withValues(alpha: 0.12)
-                  : Colors.white.withValues(alpha: 0.04),
+                  ? accent.withValues(alpha: 0.12)
+                  : tokens.surface.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: enabled
-                    ? primaryPurple.withValues(alpha: 0.24)
-                    : Colors.white.withValues(alpha: 0.06),
+                    ? accent.withValues(alpha: 0.24)
+                    : tokens.border.withValues(alpha: 0.6),
               ),
             ),
             child: Row(
@@ -1319,8 +1332,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                 Icon(
                   Icons.close_rounded,
                   color: enabled
-                      ? primaryPurple
-                      : Colors.white.withValues(alpha: 0.28),
+                      ? accent
+                      : tokens.textMuted,
                   size: 16,
                 ),
                 const SizedBox(width: 5),
@@ -1328,8 +1341,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                   'Clear all',
                   style: TextStyle(
                     color: enabled
-                        ? primaryPurple
-                        : Colors.white.withValues(alpha: 0.28),
+                        ? accent
+                        : tokens.textMuted,
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1660,6 +1673,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   void _showWorkspaceMessage(String message, {bool isError = false}) {
+    final tokens = context.nexusTokens;
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -1668,9 +1682,7 @@ class _MainMapScreenState extends State<MainMapScreen>
         duration: Duration(milliseconds: isError ? 2200 : 1400),
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.fromLTRB(20, 0, 20, 110),
-        backgroundColor: isError
-            ? const Color(0xFF7A2D35)
-            : const Color(0xFF26262B),
+        backgroundColor: isError ? tokens.danger : tokens.surfaceStrong,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
@@ -1681,35 +1693,39 @@ class _MainMapScreenState extends State<MainMapScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final tokens = dialogContext.nexusTokens;
         return AlertDialog(
-          backgroundColor: const Color(0xFF1F1F22),
+          backgroundColor: tokens.surfaceStrong,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
-            side: const BorderSide(color: Colors.white10),
+            side: BorderSide(color: tokens.border),
           ),
           icon: Container(
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: Colors.redAccent.withValues(alpha: 0.14),
+              color: tokens.danger.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: Colors.redAccent.withValues(alpha: 0.24),
+                color: tokens.danger.withValues(alpha: 0.24),
               ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.delete_outline_rounded,
-              color: Colors.redAccent,
+              color: tokens.danger,
             ),
           ),
-          title: const Text(
+          title: Text(
             'Delete map?',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           content: Text(
             'This removes "$title" and its generated nodes and links. The source note stays unchanged.',
             style: TextStyle(
-              color: const Color(0xFFC0BFBD).withValues(alpha: 0.88),
+              color: tokens.textSecondary,
               fontSize: 14,
               height: 1.45,
             ),
@@ -1721,9 +1737,9 @@ class _MainMapScreenState extends State<MainMapScreen>
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text(
-                'Delete',
-                style: TextStyle(color: Colors.redAccent),
+            child: Text(
+              'Delete',
+              style: TextStyle(color: tokens.danger),
               ),
             ),
           ],
@@ -1753,9 +1769,10 @@ class _MainMapScreenState extends State<MainMapScreen>
     required Color primaryPurple,
     required Color textGrey,
   }) {
+    final tokens = context.nexusTokens;
     return PopupMenuButton<String>(
       tooltip: 'Map actions',
-      color: const Color(0xFF242326),
+      color: tokens.surfaceStrong,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       padding: EdgeInsets.zero,
       icon: Icon(Icons.more_horiz_rounded, color: textGrey, size: 20),
@@ -1781,22 +1798,22 @@ class _MainMapScreenState extends State<MainMapScreen>
               const SizedBox(width: 10),
               Text(
                 map.isPinned ? 'Unpin map' : 'Pin map',
-                style: const TextStyle(color: Colors.white),
+                style: TextStyle(color: tokens.textPrimary),
               ),
             ],
           ),
         ),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'delete',
           child: Row(
             children: [
               Icon(
                 Icons.delete_outline_rounded,
-                color: Colors.redAccent,
+                color: tokens.danger,
                 size: 18,
               ),
               SizedBox(width: 10),
-              Text('Delete map', style: TextStyle(color: Colors.redAccent)),
+              Text('Delete map', style: TextStyle(color: tokens.danger)),
             ],
           ),
         ),
@@ -1817,13 +1834,19 @@ class _MainMapScreenState extends State<MainMapScreen>
 
   @override
   Widget build(BuildContext context) {
-    const Color darkCanvas = NexusColors.darkCanvas;
-    const Color darkPanel = NexusColors.darkSurfaceRaised;
-    const Color primaryPurple = Color(0xFFC8BCF6);
-    const Color textGrey = Color(0xFFC0BFBD);
+    final tokens = context.nexusTokens;
+    final darkCanvas = tokens.canvas;
+    final darkPanel = tokens.surfaceRaised;
+    final primaryPurple = tokens.source;
+    final textGrey = tokens.textSecondary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final systemUiOverlayStyle = AppTheme.systemOverlayStyleFor(
+      tokens,
+      Theme.of(context).brightness,
+    );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: systemUiOverlayStyle,
       child: Scaffold(
         backgroundColor: darkCanvas,
         drawer: _buildWorkspaceDrawer(),
@@ -1838,11 +1861,17 @@ class _MainMapScreenState extends State<MainMapScreen>
               child: Container(
                 width: _canvasSize,
                 height: _canvasSize,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   image: DecorationImage(
                     image: AssetImage('assets/grid_pattern.png'),
                     repeat: ImageRepeat.repeat,
-                    opacity: 0.05,
+                    opacity: isDark ? 0.05 : 0.1,
+                    colorFilter: isDark
+                        ? null
+                        : ColorFilter.mode(
+                            tokens.brand.withValues(alpha: 0.38),
+                            BlendMode.srcIn,
+                          ),
                   ),
                 ),
                 child: _selectedMapId == null
@@ -1890,10 +1919,16 @@ class _MainMapScreenState extends State<MainMapScreen>
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Colors.black.withValues(alpha: 0.18),
+                      isDark
+                          ? Colors.black.withValues(alpha: 0.18)
+                          : tokens.brand.withValues(alpha: 0.06),
                       Colors.transparent,
-                      Colors.black.withValues(alpha: 0.08),
-                      Colors.black.withValues(alpha: 0.22),
+                      isDark
+                          ? Colors.black.withValues(alpha: 0.08)
+                          : tokens.brand.withValues(alpha: 0.025),
+                      isDark
+                          ? Colors.black.withValues(alpha: 0.22)
+                          : tokens.brand.withValues(alpha: 0.055),
                     ],
                     stops: const [0, 0.2, 0.65, 1],
                   ),
@@ -1955,9 +1990,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.42),
+                        color: tokens.surfaceStrong,
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: Colors.white10),
+                        border: Border.all(color: tokens.border),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.2),
@@ -1973,8 +2008,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                             _selectedMapTitle ?? 'Selected Map',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: tokens.textPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                             ),
@@ -2039,7 +2074,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                         decoration: _selectedMapId == null
                             ? null
                             : BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.26),
+                                color: tokens.surfaceStrong,
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
                                   color: primaryPurple.withValues(alpha: 0.22),
@@ -2062,11 +2097,11 @@ class _MainMapScreenState extends State<MainMapScreen>
                             );
                           },
                           child: _selectedMapId == null
-                              ? const Text(
+                              ? Text(
                                   key: ValueKey<String>('graph-view-title'),
                                   'Graph View',
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: tokens.textPrimary,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 16,
                                   ),
@@ -2078,8 +2113,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                                   children: [
                                     Text(
                                       _selectedMapTitle ?? 'Map Canvas',
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      style: TextStyle(
+                                        color: tokens.textPrimary,
                                         fontWeight: FontWeight.w700,
                                         fontSize: 16,
                                       ),
@@ -2088,9 +2123,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                     Text(
                                       'Node map canvas',
                                       style: TextStyle(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.68,
-                                        ),
+                                        color: tokens.textSecondary,
                                         fontSize: 12,
                                         height: 1.2,
                                       ),
@@ -2141,7 +2174,8 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Widget _buildGraphTagFilterButton() {
-    const filterAccent = Color(0xFF45B1E8);
+    final tokens = context.nexusTokens;
+    final filterAccent = tokens.source;
     final hasFilter = _hasActiveGraphTagFilters;
     final summary = _activeGraphTagFilterSummary;
     final modeLabel = _activeGraphTagFilterMode == MainGraphTagFilterMode.all
@@ -2175,12 +2209,14 @@ class _MainMapScreenState extends State<MainMapScreen>
               vertical: 9,
             ),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: hasFilter ? 0.36 : 0.24),
+              color: tokens.canvas.withValues(
+                alpha: hasFilter ? 0.72 : 0.56,
+              ),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: hasFilter
                     ? filterAccent.withValues(alpha: 0.38)
-                    : Colors.white.withValues(alpha: 0.1),
+                    : tokens.border.withValues(alpha: 0.72),
               ),
               boxShadow: [
                 BoxShadow(
@@ -2197,7 +2233,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                   hasFilter
                       ? Icons.filter_alt_rounded
                       : Icons.filter_alt_outlined,
-                  color: hasFilter ? filterAccent : Colors.white,
+                  color: hasFilter ? filterAccent : tokens.textPrimary,
                   size: 19,
                 ),
                 if (hasFilter) ...[
@@ -2207,7 +2243,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                       summary,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: filterAccent,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -2228,6 +2264,7 @@ class _MainMapScreenState extends State<MainMapScreen>
     Color primaryPurple,
     Color textGrey,
   ) {
+    final tokens = context.nexusTokens;
     final bottomPadding = MediaQuery.paddingOf(context).bottom + 24;
     final overlayHeight = math.min(
       440.0,
@@ -2285,7 +2322,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                 width: 40,
                                 height: 4,
                                 decoration: BoxDecoration(
-                                  color: Colors.white24,
+                                  color: tokens.borderStrong,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                               ),
@@ -2293,10 +2330,10 @@ class _MainMapScreenState extends State<MainMapScreen>
                             const SizedBox(height: 24),
                             Row(
                               children: [
-                                const Text(
+                                Text(
                                   'Pinned Maps',
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: tokens.textPrimary,
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -2308,9 +2345,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.06),
+                                    color: tokens.surfaceTint,
                                     borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(color: Colors.white10),
+                                    border: Border.all(color: tokens.border),
                                   ),
                                   child: Text(
                                     '${pinnedMaps.length}',
@@ -2363,8 +2400,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                                         ),
                                         title: Text(
                                           map.title,
-                                          style: const TextStyle(
-                                            color: Colors.white,
+                                          style: TextStyle(
+                                            color: tokens.textPrimary,
                                             fontWeight: FontWeight.w600,
                                           ),
                                           maxLines: 1,
@@ -2392,10 +2429,10 @@ class _MainMapScreenState extends State<MainMapScreen>
                             const SizedBox(height: 24),
                             Row(
                               children: [
-                                const Text(
+                                Text(
                                   'Recent Maps',
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: tokens.textPrimary,
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -2431,9 +2468,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(18),
                                       ),
-                                      color: Colors.white.withValues(
-                                        alpha: 0.04,
-                                      ),
+                                      color: tokens.surface,
                                       child: InkWell(
                                         borderRadius: BorderRadius.circular(18),
                                         splashColor: primaryPurple.withValues(
@@ -2474,8 +2509,8 @@ class _MainMapScreenState extends State<MainMapScreen>
                                               const Spacer(),
                                               Text(
                                                 map.title,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
+                                                style: TextStyle(
+                                                  color: tokens.textPrimary,
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w600,
                                                   height: 1.22,
@@ -2524,13 +2559,14 @@ class _MainMapScreenState extends State<MainMapScreen>
     required String value,
     bool isWide = false,
   }) {
+    final tokens = context.nexusTokens;
     return Container(
       constraints: isWide ? const BoxConstraints(minWidth: 180) : null,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: tokens.surfaceTint,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white10),
+        border: Border.all(color: tokens.border),
       ),
       child: RichText(
         maxLines: 2,
@@ -2539,16 +2575,16 @@ class _MainMapScreenState extends State<MainMapScreen>
           children: [
             TextSpan(
               text: '$label: ',
-              style: const TextStyle(
-                color: Color(0xFFC0BFBD),
+              style: TextStyle(
+                color: tokens.textSecondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
             TextSpan(
               text: value,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -2560,12 +2596,13 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   ButtonStyle _workspaceIconButtonStyle({bool active = false}) {
+    final tokens = context.nexusTokens;
     return IconButton.styleFrom(
       backgroundColor: active
-          ? const Color(0xFFC8BCF6).withValues(alpha: 0.16)
-          : Colors.black.withValues(alpha: 0.22),
-      foregroundColor: active ? const Color(0xFFC8BCF6) : Colors.white,
-      highlightColor: const Color(0xFFC8BCF6).withValues(alpha: 0.16),
+          ? tokens.source.withValues(alpha: 0.16)
+          : tokens.surfaceRaised.withValues(alpha: 0.92),
+      foregroundColor: active ? tokens.source : tokens.textPrimary,
+      highlightColor: tokens.source.withValues(alpha: 0.16),
     );
   }
 }

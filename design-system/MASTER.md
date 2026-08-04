@@ -1,8 +1,8 @@
 # Nexus Design System Master
 
-Status: Approved direction. Continue using this as the UI/UX source of truth unless a later device review explicitly revises it.
+Status: Locked after validated physical-device colour refinement. Continue using this as the UI/UX source of truth unless a later device review explicitly revises it.
 
-Last updated: 2026-06-20
+Last updated: 2026-08-04
 
 ## Purpose
 
@@ -21,15 +21,17 @@ Target feel:
 
 - Design system master: approved.
 - Theme/token foundation: implemented in `lib/app/app_theme_tokens.dart` and wired through `lib/app/app_theme.dart`.
-- Theme toggle: not implemented yet.
-- Home graph UI/UX stabilization: implemented.
-- Notes / Reader / Studio alignment: implemented as a scoped token and semantic-accent pass. Notes stays lavender, Reader/source stays amber, and Studio output actions use magenta. Workflows are unchanged.
+- Theme toggle: implemented as a persisted Light, Dark, and System device preference.
+- Theme and colour refinement: completed and physically validated across the current app flow, including adaptive native system bars and the final success-sheet and Studio-loading states.
+- Dark workspace palette refinement: implemented across the Home Graph, graph filters, and Live Speech Capture. It uses ink/navy structure, neutral notes, and amber for active/tag states while retaining semantic Notes and Studio accents.
+- Home graph UI/UX stabilization: implemented. Its previous competing blue, pink, and purple node colours are replaced by the Dark workspace palette.
+- Note Editor tabs: implemented as a scoped token and semantic-accent pass. Sources stays amber, Notes stays lavender, and Studio output actions use magenta; Light and Dark share the same workflow hierarchy.
 - Generated Map / Evidence polish: implemented for review. Generated-map colors now use semantic tokens, Studio magenta is applied as the map/evidence accent, reduced-motion support is scoped to this slice, and evidence hierarchy prioritizes node snippets before connection context.
 - Auth + side drawer theme compliance: implemented for review. Auth entry, reset, and legal screens now read outer surfaces from theme tokens; side drawer uses a wider dark workspace structure, a Claude-inspired bottom account/settings bar, and Settings as a full page instead of a drawer/dropdown scaffold. Logout now belongs at the bottom of Settings instead of the drawer.
 - Profile screen redesign: implemented for review. Profile editing is now a focused full-page edit flow with a gradient header, display name editing, device image selection backed by Supabase Storage, and no provider/source/debug copy on the edit page. Account provider/source/created details remain available in Settings / Account.
 - Celebratory modal system: implemented for review as a restrained major-win sheet for PDF import and node-map generation only.
 - Icon asset integration: in progress. Curated coolicons SVG assets are registered for Settings and My Notes first; app-wide replacement should wait until those screens are reviewed.
-- Full screen migration to tokens: in progress; migrate screens during their ranked polish slices instead of doing a broad rewrite.
+- Full screen migration to tokens: completed for Home Graph, Main Map, Live Speech Capture, Settings, My Notes directory, Tag Management, Reader, Profile, Note Editor and its modal sheets, Generated Map, Evidence Inspector, Practice Quiz, and Revision Slides. Intentional generated-document and slide content palettes remain semantic content styling rather than app-chrome tokens.
 
 ## UI/UX Skill Usage
 
@@ -67,17 +69,24 @@ Rules:
 
 ## Theme Strategy
 
-Nexus is a two-theme product. Dark mode and light mode must both be polished before final presentation.
+Nexus is a two-theme product. Dark mode remains the primary workspace, with Light and System modes available as complete, validated alternatives.
 
-The current urgent priority is demo-path visual polish. Light mode should be documented now, but implementation should wait until the dark-mode direction is visually approved.
+The approved colour system is locked for the current release path. Follow-on visual work must reuse the semantic token roles and should not introduce a new palette or theme behavior without a new review and device-validation slice.
 
 Theme toggle:
 
-- Location: side drawer.
+- Location: Settings > Appearance.
 - Behavior: a clear Light / Dark / System option is preferred over a hidden icon-only toggle.
 - Persistence: remember the user's selected mode.
 - Final-state requirement: auth, home, notes, reader, studio, generated maps, evidence, and profile must all comply before final presentation.
-- Current implementation note: Settings may expose an Appearance / Theme goalpost row, but it must not change theme state until app-wide light/dark behavior and persistence are implemented. During UI stabilization, the drawer and Settings page may intentionally use dark workspace tokens even while `ThemeMode.light` remains locked, because the real theme pass has not started.
+- Current implementation note: the persisted Light / Dark / System selector is active, restores the chosen mode at launch, and uses the existing `AppThemeTokens` light and dark definitions. The current full-app theme migration and device validation are complete.
+
+### Colour-Refinement Lock
+
+- Do not change `AppThemeTokens`, `AppTheme`, theme preference behavior, or the approved dark/light palette during My Notes, logo, splash, or APK work unless a concrete regression is found.
+- New components must use semantic tokens through `context.nexusTokens`; do not reintroduce hard-coded dark/light app-chrome colours.
+- Preserve the established semantic accents: Source amber, Notes lavender, Studio magenta, and tag identity colours.
+- Treat generated documents and revision slides as content-owned styling; their intentional content palettes are not an exception for app chrome.
 
 ## Color System
 
@@ -101,6 +110,27 @@ Avoid using brand blue for:
 - PDF/source identity.
 - Reader identity.
 - Studio/AI identity.
+
+### Dark Workspace Palette
+
+The approved Dark workspace is based on `#000000`, `#14213D`, `#FCA311`, `#E5E5E5`, and `#FFFFFF`.
+
+- Canvas: near-black `#090B10`; use black only for scrims and depth, not every surface.
+- Surface: ink `#101827`; raised controls and sheets: navy `#14213D`.
+- Text: primary white `#FFFFFF`; supporting text `#E5E5E5`; muted text `#AEB7C5`.
+- Active / source / graph-tag state: amber `#FCA311`.
+- Graph notes: neutral surface and neutral text. Distinguish tags through their label and amber state, not a separate neon hue.
+
+Do not introduce independent cyan, pink, or purple accents into the Graph or Live Speech Capture. Those sections should make hierarchy through opacity, borders, labels, and interaction state.
+
+### Tag Identity Colours
+
+Tags use a restrained identity palette: sage, clay, violet, blue grey, and sand. A tag without an explicit saved colour is assigned one deterministically from its ID, so its automatic colour is stable across sessions and devices.
+
+- Tag Management exposes these same choices in a compact colour picker, plus Automatic.
+- In the graph, a tag's colour carries through its node, label, and normal relationship lines. Its selected state strengthens that same colour for a clear, local focus treatment.
+- Amber remains reserved for an active graph filter, rather than replacing an individual tag's identity colour.
+- Use the tag name, tag icon, and selection check alongside colour; colour must not be the sole state indicator.
 
 ### Semantic Accents
 
@@ -154,22 +184,23 @@ Dark mode should avoid:
 
 ### Light Theme Foundation
 
-Light mode should use cream/blue academic calm, not stark white.
+Light mode should use cool blue-white academic calm, not cream or stark white.
 
 Recommended light roles:
 
-- Canvas: warm cream or soft ivory.
-- Surface: off-white raised cards.
-- Surface tinted: very light blue or warm cream, used sparingly.
-- Primary text: deep graphite.
-- Secondary text: mid graphite.
-- Brand moments: blue.
+- Canvas: cool blue-gray paper.
+- Surface: near-white raised cards with visible blue-gray borders.
+- Surface tinted: very light blue, used sparingly.
+- Primary text: deep blue graphite.
+- Secondary text: accessible slate.
+- Brand moments: Paladia blue; light-mode amber must be deep enough for text and controls.
 
 Light mode should avoid:
 
-- Overly white, hospital-like surfaces.
+- Cream-heavy surfaces that flatten hierarchy.
 - Pale blue everywhere.
 - Gray text below accessible contrast.
+- Fixed white icon/text or black overlays that do not adapt with theme.
 - Auth-only styling that does not connect to the rest of the app.
 
 ## Typography
@@ -559,20 +590,20 @@ Graph accessibility:
 3. Home graph UI/UX stabilization.
    Highest demo payoff after Sources. Reduce default node/label size, expand canvas feel, improve zoom/label behavior, and polish selected-node emphasis.
 
-4. Notes / Reader / Studio alignment. Completed.
+4. Notes / Reader / Studio alignment. Completed and validated.
    Bring the core note workflow into the locked semantic identity: lavender Notes, amber Reader, magenta Studio.
 
 5. Generated Map / Evidence polish. Implemented for review.
    Tuned analytical clarity, selected/related node emphasis, tokenized generated-map colors, reduced-motion handling, and evidence hierarchy.
 
-6. Auth + side drawer theme compliance. Implemented for review.
-   Tokenized auth shell surfaces, widened and clarified the side drawer, adapted the drawer to a Claude-inspired bottom account/settings bar, moved Profile access under a full Settings page with an account/profile header, moved Logout to Settings, and kept Appearance / Theme visible as a locked goalpost without enabling theme switching.
+6. Auth + side drawer theme compliance. Completed and validated.
+   Tokenized auth shell surfaces, widened and clarified the side drawer, adapted the drawer to a Claude-inspired bottom account/settings bar, moved Profile access under a full Settings page with an account/profile header, moved Logout to Settings, and enabled the persisted Appearance / Theme selector.
 
-7. Profile screen redesign. Implemented for review.
+7. Profile screen redesign. Completed and validated.
    Brought the secondary account edit screen into the system, removed implementation-detail copy, added device image avatar upload through Supabase Storage, and kept account/provider metadata in Settings.
 
 8. Celebratory modal system.
-   Implemented for review. Use for PDF imported, map generated, and other major wins only; minor actions should keep compact feedback.
+   Completed and validated. Use for PDF imported, map generated, and other major wins only; minor actions should keep compact feedback.
 
 9. Icon asset integration.
    In progress. Curated selected coolicons SVGs into clean repo assets and applied them to Settings and My Notes first before broader replacements.
@@ -582,15 +613,10 @@ Graph accessibility:
 
 ## Short Roadmap
 
-1. Review and approve this `MASTER.md`.
-2. Implement Slice 2: Home graph UI/UX stabilization.
-3. Implement Slice 3: Notes / Reader / Studio consistency pass. Completed.
-4. Implement Slice 4: Generated Map / Evidence final polish. Implemented for review.
-5. Implement Slice 5: Auth / side drawer / profile theme compliance. Implemented for review.
-6. Implement Slice 6: Profile screen redesign. Implemented for review.
-7. Continue remaining app-wide theme compliance.
-8. Add light/dark theme toggle and persistence only after light/dark behavior is verified across the app.
-9. Run final physical-device demo audit.
+1. Keep the approved colour system locked and use semantic tokens for all new or refined screens.
+2. Start the My Notes visual-refinement slice without changing theme foundations.
+3. Update the app logo, splash, and package identity as a separate release-preparation slice.
+4. Run APK release readiness and final physical-device installation checks after identity work.
 
 ## Postponed Ideas
 
@@ -622,7 +648,7 @@ Do not start these until the core visual system is approved:
 - Demo path is visually cohesive on physical phone.
 - Dark mode is polished.
 - Light mode is polished.
-- Theme toggle works from side drawer.
+- Theme toggle works from Settings > Appearance and persists across launches.
 - Home graph is understandable as interactive workspace and folder.
 - Generated Map is clearly separate from Home graph.
 - Reader retains warm source/document identity.

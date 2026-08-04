@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/speech_capture/data/speech_capture_service.dart';
 import 'package:nexus/features/speech_capture/data/speech_transcript_formatter.dart';
@@ -26,13 +28,6 @@ class SpeechCaptureScreen extends StatefulWidget {
 }
 
 class _SpeechCaptureScreenState extends State<SpeechCaptureScreen> {
-  static const Color _darkCanvas = NexusColors.darkCanvas;
-  static const Color _darkPanel = NexusColors.darkSurfaceRaised;
-  static const Color _darkPanelRaised = NexusColors.darkSurfaceStrong;
-  static const Color _speechCyan = Color(0xFF30D6E8);
-  static const Color _textGrey = NexusColors.darkTextSecondary;
-  static const Color _danger = NexusColors.danger;
-
   final _speechCaptureService = SpeechCaptureService();
   final _scrollController = ScrollController();
 
@@ -173,6 +168,7 @@ class _SpeechCaptureScreenState extends State<SpeechCaptureScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final isListening = _state.status == SpeechCaptureStatus.listening;
     final isPreparing = _state.status == SpeechCaptureStatus.initializing;
     final isStopping = _state.status == SpeechCaptureStatus.stopping;
@@ -180,7 +176,7 @@ class _SpeechCaptureScreenState extends State<SpeechCaptureScreen> {
     final hasError =
         _state.status == SpeechCaptureStatus.error ||
         _state.status == SpeechCaptureStatus.unavailable;
-    final accent = hasError ? _danger : _speechCyan;
+    final accent = hasError ? tokens.danger : tokens.source;
     final statusLabel = isListening
         ? 'Listening'
         : isPreparing
@@ -200,14 +196,21 @@ class _SpeechCaptureScreenState extends State<SpeechCaptureScreen> {
         ? 'Review the draft, then keep it for note actions.'
         : 'Capture a short spoken note with device speech recognition.';
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        unawaited(_close());
-      },
-      child: Scaffold(
-        backgroundColor: _darkCanvas,
+    final systemUiOverlayStyle = AppTheme.systemOverlayStyleFor(
+      tokens,
+      Theme.of(context).brightness,
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemUiOverlayStyle,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          unawaited(_close());
+        },
+        child: Scaffold(
+        backgroundColor: tokens.canvas,
         body: SafeArea(
           bottom: false,
           child: Column(
@@ -226,12 +229,12 @@ class _SpeechCaptureScreenState extends State<SpeechCaptureScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'Live speech capture',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: Colors.white,
+                              color: tokens.textPrimary,
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
                             ),
@@ -288,6 +291,7 @@ class _SpeechCaptureScreenState extends State<SpeechCaptureScreen> {
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -310,13 +314,14 @@ class _TranscriptStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final hasTranscript = transcript.trim().isNotEmpty;
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: _SpeechCaptureScreenState._darkPanel,
+        color: tokens.surfaceRaised,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: accent.withValues(alpha: 0.12)),
       ),
@@ -329,8 +334,8 @@ class _TranscriptStage extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 8, bottom: 8),
                 child: SelectableText(
                   transcript,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontSize: 18,
                     height: 1.58,
                     fontWeight: FontWeight.w500,
@@ -360,8 +365,8 @@ class _TranscriptStage extends StatelessWidget {
                   Text(
                     hasError ? 'Capture unavailable' : 'Ready when you are',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                     ),
@@ -373,7 +378,7 @@ class _TranscriptStage extends StatelessWidget {
                       helperText,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: _SpeechCaptureScreenState._textGrey.withValues(
+                        color: tokens.textSecondary.withValues(
                           alpha: 0.86,
                         ),
                         fontSize: 13.5,
@@ -411,6 +416,7 @@ class _RecorderDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final isListening = state.status == SpeechCaptureStatus.listening;
     final isPreparing = state.status == SpeechCaptureStatus.initializing;
     final isStopping = state.status == SpeechCaptureStatus.stopping;
@@ -427,9 +433,9 @@ class _RecorderDock extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
         decoration: BoxDecoration(
-          color: _SpeechCaptureScreenState._darkPanelRaised,
+          color: tokens.surfaceStrong,
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          border: Border.all(color: tokens.border.withValues(alpha: 0.72)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.24),
@@ -484,7 +490,7 @@ class _RecorderDock extends StatelessWidget {
                         ? 'Keep draft'
                         : 'Start capture',
                     accent: isListening
-                        ? _SpeechCaptureScreenState._danger
+                        ? tokens.danger
                         : accent,
                     onPressed: isBusy
                         ? null
@@ -514,7 +520,7 @@ class _RecorderDock extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: _SpeechCaptureScreenState._textGrey.withValues(
+                      color: tokens.textSecondary.withValues(
                         alpha: 0.9,
                       ),
                       fontSize: 12,
@@ -606,6 +612,7 @@ class _SpeechWaveformState extends State<_SpeechWaveform>
               isListening: widget.isListening,
               hasTranscript: widget.hasTranscript,
               accent: widget.accent,
+              isLight: Theme.of(context).brightness == Brightness.light,
               phase: _controller.value,
             ),
             child: const SizedBox.expand(),
@@ -622,6 +629,7 @@ class _SpeechWaveformPainter extends CustomPainter {
     required this.isListening,
     required this.hasTranscript,
     required this.accent,
+    required this.isLight,
     required this.phase,
   });
 
@@ -629,6 +637,7 @@ class _SpeechWaveformPainter extends CustomPainter {
   final bool isListening;
   final bool hasTranscript;
   final Color accent;
+  final bool isLight;
   final double phase;
 
   @override
@@ -646,7 +655,9 @@ class _SpeechWaveformPainter extends CustomPainter {
       ..strokeWidth = 2.8
       ..strokeCap = StrokeCap.round;
     final baselinePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
+      ..color = (isLight ? const Color(0xFF9FAFBE) : Colors.white).withValues(
+        alpha: isLight ? 0.34 : 0.08,
+      )
       ..strokeWidth = 1
       ..strokeCap = StrokeCap.round;
 
@@ -676,7 +687,7 @@ class _SpeechWaveformPainter extends CustomPainter {
           : 0.22;
 
       paint.color = Color.lerp(
-        Colors.white,
+        isLight ? const Color(0xFF425466) : Colors.white,
         accent,
         isListening ? 0.36 + envelope * 0.38 : 0.16,
       )!.withValues(alpha: opacity);
@@ -694,6 +705,7 @@ class _SpeechWaveformPainter extends CustomPainter {
         isListening != oldDelegate.isListening ||
         hasTranscript != oldDelegate.hasTranscript ||
         accent != oldDelegate.accent ||
+        isLight != oldDelegate.isLight ||
         phase != oldDelegate.phase;
   }
 }
@@ -713,7 +725,8 @@ class _RecorderIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = accent ?? Colors.white;
+    final tokens = context.nexusTokens;
+    final tint = accent ?? tokens.textPrimary;
     return Semantics(
       button: true,
       label: label,
@@ -722,17 +735,17 @@ class _RecorderIconButton extends StatelessWidget {
         onPressed: onPressed,
         style: IconButton.styleFrom(
           backgroundColor: onPressed == null
-              ? Colors.white.withValues(alpha: 0.03)
+              ? tokens.surface.withValues(alpha: 0.68)
               : tint.withValues(alpha: 0.12),
           foregroundColor: onPressed == null
-              ? _SpeechCaptureScreenState._textGrey.withValues(alpha: 0.42)
+              ? tokens.textMuted.withValues(alpha: 0.58)
               : tint,
           minimumSize: const Size(46, 46),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
             side: BorderSide(
               color: onPressed == null
-                  ? Colors.white.withValues(alpha: 0.04)
+                  ? tokens.border.withValues(alpha: 0.5)
                   : tint.withValues(alpha: 0.18),
             ),
           ),
@@ -751,6 +764,7 @@ class _RecorderStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -760,8 +774,8 @@ class _RecorderStatusPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: tokens.textPrimary,
           fontSize: 12,
           fontWeight: FontWeight.w800,
           fontFeatures: [FontFeature.tabularFigures()],

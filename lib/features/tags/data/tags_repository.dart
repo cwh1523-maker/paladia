@@ -60,6 +60,16 @@ class TagsRepository {
     );
   }
 
+  Future<void> updateTagColor({
+    required String tagId,
+    required String? colorKey,
+  }) async {
+    await supabaseClient
+        .from('tags')
+        .update({'color_key': colorKey})
+        .eq('id', tagId);
+  }
+
   Future<List<TagModel>> fetchTagsForNote(String noteId) async {
     final linkRows = await supabaseClient
         .from('note_tags')

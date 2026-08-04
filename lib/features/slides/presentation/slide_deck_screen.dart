@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/slides/data/slide_deck_model.dart';
 import 'package:nexus/features/slides/data/slide_deck_pptx_export_service.dart';
@@ -27,14 +28,6 @@ class SlideDeckScreen extends StatefulWidget {
 }
 
 class _SlideDeckScreenState extends State<SlideDeckScreen> {
-  static const Color _darkCanvas = NexusColors.darkCanvas;
-  static const Color _darkPanel = NexusColors.darkSurfaceRaised;
-  static const Color _darkPanelRaised = NexusColors.darkSurfaceStrong;
-  static const Color _textPrimary = NexusColors.darkTextPrimary;
-  static const Color _textSecondary = NexusColors.darkTextSecondary;
-  static const Color _accent = NexusColors.sourceAmber;
-  static const Color _danger = NexusColors.danger;
-
   late SlideDeckModel _deck;
   late Future<List<SlideDeckSlideModel>> _slidesFuture;
   late final PageController _pageController;
@@ -350,10 +343,13 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final size = MediaQuery.sizeOf(context);
     final isLandscape = size.width > size.height;
-    return Scaffold(
-      backgroundColor: _darkCanvas,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyleFor(tokens, Theme.of(context).brightness),
+      child: Scaffold(
+      backgroundColor: tokens.canvas,
       body: SafeArea(
         child: Stack(
           children: [
@@ -441,6 +437,7 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -639,6 +636,7 @@ class _SlideDeckTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         10,
@@ -652,7 +650,7 @@ class _SlideDeckTopBar extends StatelessWidget {
             tooltip: 'Back',
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back_rounded),
-            color: _SlideDeckScreenState._textPrimary,
+            color: tokens.textPrimary,
             visualDensity: isCompact ? VisualDensity.compact : null,
           ),
           const SizedBox(width: 4),
@@ -664,18 +662,18 @@ class _SlideDeckTopBar extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _SlideDeckScreenState._textPrimary,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w800,
                     fontSize: 18,
                   ),
                 ),
                 if (!isCompact) ...[
                   const SizedBox(height: 2),
-                  const Text(
+                  Text(
                     'Revision deck',
                     style: TextStyle(
-                      color: _SlideDeckScreenState._textSecondary,
+                      color: tokens.textSecondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -729,14 +727,15 @@ class _DeckActionMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return PopupMenuButton<_SlideMenuAction>(
       tooltip: 'Deck actions',
-      color: _SlideDeckScreenState._darkPanelRaised,
-      iconColor: _SlideDeckScreenState._textPrimary,
+      color: tokens.surfaceStrong,
+      iconColor: tokens.textPrimary,
       elevation: 10,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Colors.white12),
+        side: BorderSide(color: tokens.border),
       ),
       position: PopupMenuPosition.under,
       constraints: const BoxConstraints(minWidth: 224),
@@ -755,13 +754,13 @@ class _DeckActionMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        const PopupMenuItem<_SlideMenuAction>(
+        PopupMenuItem<_SlideMenuAction>(
           enabled: false,
           height: 34,
           child: Text(
             'Deck actions',
             style: TextStyle(
-              color: _SlideDeckScreenState._textSecondary,
+              color: tokens.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -794,7 +793,7 @@ class _DeckActionMenu extends StatelessWidget {
           child: _MenuLabel(
             icon: Icons.refresh_rounded,
             label: 'Regenerate deck',
-            accent: _SlideDeckScreenState._accent,
+            accent: tokens.source,
             enabled: onRegenerate != null,
           ),
         ),
@@ -804,7 +803,7 @@ class _DeckActionMenu extends StatelessWidget {
           child: _MenuLabel(
             icon: Icons.delete_outline_rounded,
             label: 'Delete current slide',
-            accent: _SlideDeckScreenState._danger,
+            accent: tokens.danger,
             enabled: onDelete != null,
           ),
         ),
@@ -814,7 +813,7 @@ class _DeckActionMenu extends StatelessWidget {
           child: _MenuLabel(
             icon: Icons.restore_rounded,
             label: 'Restore deleted slides',
-            accent: _SlideDeckScreenState._textSecondary,
+            accent: tokens.textSecondary,
             enabled: onRestore != null,
           ),
         ),
@@ -823,13 +822,13 @@ class _DeckActionMenu extends StatelessWidget {
         width: compact ? 38 : 44,
         height: compact ? 38 : 44,
         decoration: BoxDecoration(
-          color: _SlideDeckScreenState._darkPanel,
+          color: tokens.surface,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: Colors.white10),
+          border: Border.all(color: tokens.border),
         ),
-        child: const Icon(
+        child: Icon(
           Icons.more_horiz_rounded,
-          color: _SlideDeckScreenState._textPrimary,
+          color: tokens.textPrimary,
         ),
       ),
     );
@@ -849,6 +848,7 @@ class _EvidenceToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return IconButton.filledTonal(
       tooltip: evidenceVisible ? 'Hide evidence' : 'Show evidence',
       onPressed: onToggleEvidence,
@@ -856,16 +856,16 @@ class _EvidenceToggleButton extends StatelessWidget {
         evidenceVisible ? Icons.fact_check_rounded : Icons.fact_check_outlined,
         size: compact ? 18 : 22,
       ),
-      color: _SlideDeckScreenState._textPrimary,
-      disabledColor: _SlideDeckScreenState._textSecondary.withValues(
+      color: tokens.textPrimary,
+      disabledColor: tokens.textSecondary.withValues(
         alpha: 0.45,
       ),
       visualDensity: compact ? VisualDensity.compact : null,
       style: IconButton.styleFrom(
         backgroundColor: evidenceVisible
-            ? _SlideDeckScreenState._accent.withValues(alpha: 0.24)
-            : _SlideDeckScreenState._darkPanel,
-        disabledBackgroundColor: Colors.white.withValues(alpha: 0.04),
+            ? tokens.sourceSoft
+            : tokens.surface,
+        disabledBackgroundColor: tokens.surfaceTint,
         minimumSize: compact ? const Size(36, 36) : null,
         tapTargetSize: compact
             ? MaterialTapTargetSize.shrinkWrap
@@ -892,9 +892,10 @@ class _MenuLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final contentColor = enabled
-        ? _SlideDeckScreenState._textPrimary
-        : _SlideDeckScreenState._textSecondary.withValues(alpha: 0.48);
+        ? tokens.textPrimary
+        : tokens.textSecondary.withValues(alpha: 0.48);
     return Row(
       children: [
         Container(
@@ -1193,6 +1194,7 @@ class _SlideNavigator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Row(
       children: [
         _RoundIconButton(
@@ -1203,8 +1205,8 @@ class _SlideNavigator extends StatelessWidget {
           child: Text(
             'Slide $current of $total',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: _SlideDeckScreenState._textPrimary,
+            style: TextStyle(
+              color: tokens.textPrimary,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -1222,12 +1224,13 @@ class _EvidenceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     if (slide.evidenceSnippets.isEmpty) {
       return const SizedBox.shrink();
     }
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: _panelDecoration(),
+      decoration: _panelDecoration(tokens),
       child: _EvidenceContent(slide: slide),
     );
   }
@@ -1240,11 +1243,13 @@ class _EvidenceSideSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       height: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: _panelDecoration(
-        color: _SlideDeckScreenState._darkPanelRaised,
+        tokens,
+        color: tokens.surfaceStrong,
       ),
       child: SingleChildScrollView(child: _EvidenceContent(slide: slide)),
     );
@@ -1258,13 +1263,14 @@ class _EvidenceContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Source evidence',
           style: TextStyle(
-            color: _SlideDeckScreenState._textPrimary,
+            color: tokens.textPrimary,
             fontSize: 15,
             fontWeight: FontWeight.w900,
           ),
@@ -1275,28 +1281,28 @@ class _EvidenceContent extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               '${snippet.text} (${snippet.source})',
-              style: const TextStyle(
-                color: _SlideDeckScreenState._textSecondary,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 height: 1.42,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
         if (_trimmed(slide.studyNotes) != null) ...[
-          const Divider(color: Colors.white12),
+          Divider(color: tokens.border),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Study notes',
             style: TextStyle(
-              color: _SlideDeckScreenState._textPrimary,
+              color: tokens.textPrimary,
               fontWeight: FontWeight.w900,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             _trimmed(slide.studyNotes)!,
-            style: const TextStyle(
-              color: _SlideDeckScreenState._textSecondary,
+            style: TextStyle(
+              color: tokens.textSecondary,
               height: 1.42,
             ),
           ),
@@ -1321,31 +1327,33 @@ class _BlockingProgressOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Positioned.fill(
       child: Material(
-        color: Colors.black.withValues(alpha: 0.58),
+        color: tokens.scrim,
         child: Center(
           child: Container(
             width: 300,
             padding: const EdgeInsets.all(22),
             decoration: _panelDecoration(
-              color: _SlideDeckScreenState._darkPanelRaised,
-              borderColor: _SlideDeckScreenState._accent.withValues(
+              tokens,
+              color: tokens.surfaceStrong,
+              borderColor: tokens.source.withValues(
                 alpha: 0.28,
               ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const NexusMorphLoader(
+                NexusMorphLoader(
                   size: NexusLoaderSize.md,
-                  color: _SlideDeckScreenState._accent,
+                  color: tokens.source,
                 ),
                 const SizedBox(height: 16),
                 Text(
                   title,
                   style: TextStyle(
-                    color: _SlideDeckScreenState._textPrimary,
+                    color: tokens.textPrimary,
                     fontSize: 18,
                     fontWeight: FontWeight.w900,
                   ),
@@ -1355,7 +1363,7 @@ class _BlockingProgressOverlay extends StatelessWidget {
                   message,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: _SlideDeckScreenState._textSecondary,
+                    color: tokens.textSecondary,
                     height: 1.4,
                   ),
                 ),
@@ -1364,8 +1372,8 @@ class _BlockingProgressOverlay extends StatelessWidget {
                   OutlinedButton(
                     onPressed: onAction,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: _SlideDeckScreenState._textPrimary,
-                      side: const BorderSide(color: Colors.white12),
+                      foregroundColor: tokens.textPrimary,
+                      side: BorderSide(color: tokens.border),
                     ),
                     child: Text(actionLabel!),
                   ),
@@ -1392,21 +1400,23 @@ class _SlideDeleteSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: _panelDecoration(
-          color: _SlideDeckScreenState._darkPanelRaised,
+          tokens,
+          color: tokens.surfaceStrong,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Delete this slide?',
               style: TextStyle(
-                color: _SlideDeckScreenState._textPrimary,
+                color: tokens.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
               ),
@@ -1416,8 +1426,8 @@ class _SlideDeleteSheet extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: _SlideDeckScreenState._textSecondary,
+              style: TextStyle(
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(height: 16),
@@ -1427,8 +1437,8 @@ class _SlideDeleteSheet extends StatelessWidget {
                   child: OutlinedButton(
                     onPressed: onCancel,
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: _SlideDeckScreenState._textPrimary,
-                      side: const BorderSide(color: Colors.white12),
+                      foregroundColor: tokens.textPrimary,
+                      side: BorderSide(color: tokens.border),
                     ),
                     child: const Text('Cancel'),
                   ),
@@ -1438,7 +1448,8 @@ class _SlideDeleteSheet extends StatelessWidget {
                   child: FilledButton(
                     onPressed: onDelete,
                     style: FilledButton.styleFrom(
-                      backgroundColor: _SlideDeckScreenState._danger,
+                      backgroundColor: tokens.danger,
+                      foregroundColor: tokens.textInverse,
                     ),
                     child: const Text('Delete'),
                   ),
@@ -1485,6 +1496,7 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     final viewInsets = MediaQuery.viewInsetsOf(context);
     return SafeArea(
       top: false,
@@ -1496,7 +1508,8 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
           ),
           padding: const EdgeInsets.all(18),
           decoration: _panelDecoration(
-            color: _SlideDeckScreenState._darkPanelRaised,
+            tokens,
+            color: tokens.surfaceStrong,
             borderColor: const Color(0xFF00C4CC).withValues(alpha: 0.24),
           ),
           child: Column(
@@ -1518,14 +1531,14 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Canva handoff',
                           style: TextStyle(
-                            color: _SlideDeckScreenState._textPrimary,
+                            color: tokens.textPrimary,
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
                           ),
@@ -1534,7 +1547,7 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                         Text(
                           'Copy this outline into Canva Magic Design or a template.',
                           style: TextStyle(
-                            color: _SlideDeckScreenState._textSecondary,
+                            color: tokens.textSecondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1550,15 +1563,15 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.18),
+                    color: tokens.surfaceTint,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white10),
+                    border: Border.all(color: tokens.border),
                   ),
                   child: SingleChildScrollView(
                     child: SelectableText(
                       widget.outline,
-                      style: const TextStyle(
-                        color: _SlideDeckScreenState._textSecondary,
+                      style: TextStyle(
+                        color: tokens.textSecondary,
                         fontSize: 12,
                         height: 1.36,
                         fontWeight: FontWeight.w600,
@@ -1576,8 +1589,8 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                       icon: const Icon(Icons.open_in_new_rounded),
                       label: const Text('Open Canva'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: _SlideDeckScreenState._textPrimary,
-                        side: const BorderSide(color: Colors.white12),
+                        foregroundColor: tokens.textPrimary,
+                        side: BorderSide(color: tokens.border),
                       ),
                     ),
                   ),
@@ -1589,7 +1602,7 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                       label: const Text('Copy outline'),
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF00C4CC),
-                        foregroundColor: Colors.black,
+                        foregroundColor: tokens.textInverse,
                       ),
                     ),
                   ),
@@ -1620,7 +1633,7 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                               ).withValues(alpha: 0.32),
                             ),
                           ),
-                          child: const Row(
+                          child: Row(
                             children: [
                               Icon(
                                 Icons.check_circle_rounded,
@@ -1632,7 +1645,7 @@ class _CanvaHandoffSheetState extends State<_CanvaHandoffSheet> {
                                 child: Text(
                                   'Outline copied. You can open Canva or close this handoff when ready.',
                                   style: TextStyle(
-                                    color: _SlideDeckScreenState._textPrimary,
+                                    color: tokens.textPrimary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -1665,21 +1678,20 @@ class _DeletedSlidesSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Container(
         padding: const EdgeInsets.all(18),
-        decoration: _panelDecoration(
-          color: _SlideDeckScreenState._darkPanelRaised,
-        ),
+        decoration: _panelDecoration(tokens, color: tokens.surfaceStrong),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Deleted slides',
               style: TextStyle(
-                color: _SlideDeckScreenState._textPrimary,
+                color: tokens.textPrimary,
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
               ),
@@ -1692,8 +1704,8 @@ class _DeletedSlidesSheet extends StatelessWidget {
                   slide.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _SlideDeckScreenState._textPrimary,
+                  style: TextStyle(
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1758,6 +1770,7 @@ class _CenteredState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Center(
       key: ValueKey<String>(title),
       child: Padding(
@@ -1766,18 +1779,18 @@ class _CenteredState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (isLoading)
-              const NexusMorphLoader(
+              NexusMorphLoader(
                 size: NexusLoaderSize.lg,
-                color: _SlideDeckScreenState._accent,
+                color: tokens.source,
               )
             else
-              Icon(icon, color: _SlideDeckScreenState._accent, size: 36),
+              Icon(icon, color: tokens.source, size: 36),
             const SizedBox(height: 14),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _SlideDeckScreenState._textPrimary,
+              style: TextStyle(
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w900,
                 fontSize: 20,
               ),
@@ -1786,8 +1799,8 @@ class _CenteredState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _SlideDeckScreenState._textSecondary,
+              style: TextStyle(
+                color: tokens.textSecondary,
                 height: 1.4,
               ),
             ),
@@ -1796,8 +1809,8 @@ class _CenteredState extends StatelessWidget {
               OutlinedButton(
                 onPressed: onAction,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: _SlideDeckScreenState._textPrimary,
-                  side: const BorderSide(color: Colors.white12),
+                  foregroundColor: tokens.textPrimary,
+                  side: BorderSide(color: tokens.border),
                 ),
                 child: Text(actionLabel!),
               ),
@@ -1817,16 +1830,17 @@ class _RoundIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return IconButton.filledTonal(
       onPressed: onPressed,
       icon: Icon(icon),
-      color: _SlideDeckScreenState._textPrimary,
-      disabledColor: _SlideDeckScreenState._textSecondary.withValues(
+      color: tokens.textPrimary,
+      disabledColor: tokens.textSecondary.withValues(
         alpha: 0.45,
       ),
       style: IconButton.styleFrom(
-        backgroundColor: _SlideDeckScreenState._darkPanel,
-        disabledBackgroundColor: Colors.white.withValues(alpha: 0.04),
+        backgroundColor: tokens.surface,
+        disabledBackgroundColor: tokens.surfaceTint,
       ),
     );
   }
@@ -1840,20 +1854,21 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 9 : 10,
         vertical: compact ? 5 : 6,
       ),
       decoration: BoxDecoration(
-        color: _SlideDeckScreenState._darkPanel,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: tokens.border),
       ),
       child: Text(
         label,
         style: TextStyle(
-          color: _SlideDeckScreenState._textPrimary,
+          color: tokens.textPrimary,
           fontSize: compact ? 11 : 12,
           fontWeight: FontWeight.w800,
         ),
@@ -1908,14 +1923,15 @@ class _SlidePalette {
   }
 }
 
-BoxDecoration _panelDecoration({
-  Color color = _SlideDeckScreenState._darkPanel,
-  Color borderColor = Colors.white12,
+BoxDecoration _panelDecoration(
+  AppThemeTokens tokens, {
+  Color? color,
+  Color? borderColor,
 }) {
   return BoxDecoration(
-    color: color,
+    color: color ?? tokens.surface,
     borderRadius: BorderRadius.circular(18),
-    border: Border.all(color: borderColor),
+    border: Border.all(color: borderColor ?? tokens.border),
   );
 }
 

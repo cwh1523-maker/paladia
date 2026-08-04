@@ -30,6 +30,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  shared_preferences: ^2.5.4
   supabase_flutter: ^2.0.0
   pinput: ^3.0.1
   meta: ^1.17.0

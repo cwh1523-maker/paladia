@@ -176,10 +176,14 @@ create table if not exists public.tags (
   owner_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
   normalized_name text not null,
+  color_key text,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
   constraint tags_name_not_blank check (btrim(name) <> ''),
   constraint tags_normalized_name_not_blank check (btrim(normalized_name) <> ''),
+  constraint tags_color_key_valid check (
+    color_key is null or color_key in ('sage', 'clay', 'violet', 'blue_grey', 'sand')
+  ),
   constraint tags_owner_normalized_name_unique unique (owner_id, normalized_name)
 );
 

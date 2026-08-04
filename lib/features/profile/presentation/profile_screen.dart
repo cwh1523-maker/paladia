@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/profile/data/profile_avatar_storage_service.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
@@ -193,7 +194,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: AppTheme.systemOverlayStyleFor(
+        _tokens,
+        Theme.of(context).brightness,
+      ),
       child: Scaffold(
         backgroundColor: _tokens.canvas,
         body: SafeArea(

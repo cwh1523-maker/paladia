@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/notes/data/notes_repository.dart';
@@ -16,11 +17,6 @@ class NotesDirectoryScreen extends StatefulWidget {
 }
 
 class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
-  static const Color darkCanvas = NexusColors.darkCanvas;
-  static const Color darkPanel = NexusColors.darkSurfaceRaised;
-  static const Color primaryPurple = NexusColors.noteLavender;
-  static const Color textGrey = NexusColors.darkTextSecondary;
-
   final _notesRepository = const NotesRepository();
   late Future<List<NoteModel>> _notesFuture;
 
@@ -48,16 +44,31 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: darkCanvas,
+    final tokens = context.nexusTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final iconColor = tokens.textPrimary;
+    final systemOverlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: tokens.canvas,
+      systemNavigationBarDividerColor: tokens.canvas,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemOverlayStyle,
+      child: Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text(
+        systemOverlayStyle: systemOverlayStyle,
+        iconTheme: IconThemeData(color: iconColor),
+        title: Text(
           'My Notes',
           style: TextStyle(
-            color: Colors.white,
+            color: tokens.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
@@ -65,22 +76,22 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         centerTitle: false,
         actions: [
           IconButton(
-            icon: const NexusIcon(
+            icon: NexusIcon(
               NexusIcons.refresh,
-              color: Colors.white,
+              color: iconColor,
               size: 23,
               semanticLabel: 'Refresh notes',
             ),
             onPressed: _reloadNotes,
           ),
           PopupMenuButton<String>(
-            icon: const NexusIcon(
+            icon: NexusIcon(
               NexusIcons.filter,
-              color: Colors.white,
+              color: iconColor,
               size: 23,
               semanticLabel: 'Sort notes',
             ),
-            color: darkPanel,
+            color: tokens.surfaceRaised,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
@@ -90,25 +101,25 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
               });
             },
             itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'Last Edited',
                 child: Text(
                   'Last Edited',
-                  style: TextStyle(color: Colors.white),
+                  style: TextStyle(color: tokens.textPrimary),
                 ),
               ),
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'Date Created',
                 child: Text(
                   'Date Created',
-                  style: TextStyle(color: Colors.white),
+                  style: TextStyle(color: tokens.textPrimary),
                 ),
               ),
-              const PopupMenuItem<String>(
+              PopupMenuItem<String>(
                 value: 'Alphabetical (A-Z)',
                 child: Text(
                   'Alphabetical (A-Z)',
-                  style: TextStyle(color: Colors.white),
+                  style: TextStyle(color: tokens.textPrimary),
                 ),
               ),
             ],
@@ -130,7 +141,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                 child: Text(
                   'Sorted by: $_currentSort',
                   style: TextStyle(
-                    color: textGrey.withValues(alpha: 0.6),
+                    color: tokens.textSecondary,
                     fontSize: 12,
                   ),
                 ),
@@ -162,7 +173,11 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                     return ListView.builder(
                       itemCount: sortedNotes.length,
                       itemBuilder: (context, index) {
-                        return _buildNoteCard(sortedNotes[index]);
+                        return _buildNoteCard(
+                          sortedNotes[index],
+                          tokens,
+                          isLight: !isDark,
+                        );
                       },
                     );
                   },
@@ -173,13 +188,17 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: primaryPurple,
+        backgroundColor: tokens.notes,
         onPressed: () {
           _openEditor();
         },
-        child: const NexusIcon(NexusIcons.addPlus, color: darkCanvas, size: 23),
+        child: NexusIcon(
+          NexusIcons.addPlus,
+          color: tokens.canvas,
+          size: 23,
+        ),
       ),
-    );
+    ));
   }
 
   List<NoteModel> _sortNotes(List<NoteModel> notes) {
@@ -229,7 +248,11 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
     return value;
   }
 
-  Widget _buildNoteCard(NoteModel note) {
+  Widget _buildNoteCard(
+    NoteModel note,
+    AppThemeTokens tokens, {
+    required bool isLight,
+  }) {
     return GestureDetector(
       onTap: () {
         _openEditor(note: note);
@@ -238,12 +261,12 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
         margin: const EdgeInsets.only(bottom: 16),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: darkPanel,
+          color: tokens.surfaceRaised,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+          border: Border.all(color: tokens.border),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.2),
+              color: Colors.black.withValues(alpha: isLight ? 0.08 : 0.2),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -255,7 +278,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
               width: 4,
               height: 40,
               decoration: BoxDecoration(
-                color: note.isPinned ? primaryPurple : Colors.transparent,
+                color: note.isPinned ? tokens.notes : Colors.transparent,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -263,12 +286,12 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: darkCanvas,
+                color: tokens.surfaceTint,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: NexusIcon(
                 NexusIcons.note,
-                color: note.isPinned ? primaryPurple : textGrey,
+                color: note.isPinned ? tokens.notes : tokens.textSecondary,
                 size: 23,
               ),
             ),
@@ -279,8 +302,8 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                 children: [
                   Text(
                     note.title,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                       height: 1.28,
@@ -297,7 +320,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: primaryPurple.withValues(alpha: 0.8),
+                            color: tokens.notes,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
@@ -307,7 +330,7 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
                       Text(
                         ' • ${_formatDate(note.updatedAt)}',
                         style: TextStyle(
-                          color: textGrey.withValues(alpha: 0.5),
+                          color: tokens.textSecondary,
                           fontSize: 12,
                         ),
                       ),
@@ -317,9 +340,9 @@ class _NotesDirectoryScreenState extends State<NotesDirectoryScreen> {
               ),
             ),
             if (note.isPinned)
-              const Icon(
+              Icon(
                 Icons.push_pin_rounded,
-                color: primaryPurple,
+                color: tokens.notes,
                 size: 20,
               ),
           ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 
 class AppTheme {
@@ -33,8 +34,25 @@ class AppTheme {
 
   static ThemeData get dark => _buildTheme(darkTokens, Brightness.dark);
 
+  static SystemUiOverlayStyle systemOverlayStyleFor(
+    AppThemeTokens tokens,
+    Brightness brightness,
+  ) {
+    final isDark = brightness == Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: brightness,
+      systemNavigationBarColor: tokens.canvas,
+      systemNavigationBarDividerColor: tokens.canvas,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
+  }
+
   static ThemeData _buildTheme(AppThemeTokens tokens, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
+    final systemOverlayStyle = systemOverlayStyleFor(tokens, brightness);
     final colorScheme =
         ColorScheme.fromSeed(
           seedColor: tokens.brand,
@@ -117,6 +135,7 @@ class AppTheme {
         foregroundColor: tokens.textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
+        systemOverlayStyle: systemOverlayStyle,
       ),
       cardTheme: CardThemeData(
         color: tokens.surface,
