@@ -43,6 +43,14 @@ class GeneratedMapEdgeInput {
 class MapsRepository {
   const MapsRepository();
 
+  String _requireUserId() {
+    final userId = supabaseClient.auth.currentUser?.id;
+    if (userId == null) {
+      throw StateError('Not authenticated');
+    }
+    return userId;
+  }
+
   @visibleForTesting
   static Future<MapModel> persistGeneratedMap({
     required Future<MapModel> Function() createMap,
@@ -112,19 +120,18 @@ class MapsRepository {
     required String noteId,
     required String title,
     bool isPinned = false,
+    bool isTitleCustom = false,
   }) async {
-    final user = supabaseClient.auth.currentUser;
-    if (user == null) {
-      throw StateError('Not authenticated');
-    }
+    final userId = _requireUserId();
 
     final row = await supabaseClient
         .from('maps')
         .insert({
-          'owner_id': user.id,
+          'owner_id': userId,
           'source_note_id': noteId,
           'title': title,
           'is_pinned': isPinned,
+          'is_title_custom': isTitleCustom,
         })
         .select()
         .single();
@@ -140,13 +147,18 @@ class MapsRepository {
   }) async {
     final supersededMaps = await _fetchMapsForNote(noteId);
     final preservePinned = supersededMaps.any((map) => map.isPinned);
+    final customTitle = resolveGeneratedMapTitle(
+      generatedTitle: title,
+      supersededMaps: supersededMaps,
+    );
 
     return finalizeGeneratedMapReplacement(
       persistFreshMap: () => persistGeneratedMap(
         createMap: () => createMapFromNote(
           noteId: noteId,
-          title: title,
+          title: customTitle.title,
           isPinned: preservePinned,
+          isTitleCustom: customTitle.isCustom,
         ),
         persistNodesAndEdges: (createdMapId) async {
           if (nodes.isEmpty) {
@@ -214,6 +226,16 @@ class MapsRepository {
   }
 
   Future<void> _deleteGeneratedMapRows(String mapId) async {
+    final userId = _requireUserId();
+    final ownedMap = await supabaseClient
+        .from('maps')
+        .select('id')
+        .eq('id', mapId)
+        .eq('owner_id', userId)
+        .maybeSingle();
+    if (ownedMap == null) {
+      throw StateError('The map could not be permanently deleted.');
+    }
     await supabaseClient.from('map_edges').delete().eq('map_id', mapId);
     await supabaseClient.from('map_nodes').delete().eq('map_id', mapId);
     await supabaseClient.from('maps').delete().eq('id', mapId);
@@ -232,17 +254,20 @@ class MapsRepository {
   }
 
   Future<void> deleteMapsForNote(String noteId) async {
-    final maps = await _fetchMapsForNote(noteId);
+    final maps = await _fetchAllMapsForNote(noteId);
     for (final map in maps) {
       await _deleteGeneratedMapRows(map.id);
     }
   }
 
   Future<List<MapModel>> _fetchMapsForNote(String noteId) async {
+    final userId = _requireUserId();
     final rows = await supabaseClient
         .from('maps')
         .select()
         .eq('source_note_id', noteId)
+        .eq('owner_id', userId)
+        .isFilter('archived_at', null)
         .order('updated_at', ascending: false);
 
     return (rows as List<dynamic>)
@@ -258,9 +283,12 @@ class MapsRepository {
   }
 
   Future<List<MapModel>> fetchMaps() async {
+    final userId = _requireUserId();
     final rows = await supabaseClient
         .from('maps')
         .select()
+        .eq('owner_id', userId)
+        .isFilter('archived_at', null)
         .order('updated_at', ascending: false);
 
     return (rows as List<dynamic>)
@@ -270,10 +298,13 @@ class MapsRepository {
   }
 
   Future<List<MapModel>> fetchMapsForNote(String noteId) async {
+    final userId = _requireUserId();
     final rows = await supabaseClient
         .from('maps')
         .select()
         .eq('source_note_id', noteId)
+        .eq('owner_id', userId)
+        .isFilter('archived_at', null)
         .order('updated_at', ascending: false);
 
     return (rows as List<dynamic>)
@@ -286,10 +317,84 @@ class MapsRepository {
     required String mapId,
     required bool isPinned,
   }) async {
+    final userId = _requireUserId();
     await supabaseClient
         .from('maps')
         .update({'is_pinned': isPinned})
-        .eq('id', mapId);
+        .eq('id', mapId)
+        .eq('owner_id', userId);
+  }
+
+  @visibleForTesting
+  static ({String title, bool isCustom}) resolveGeneratedMapTitle({
+    required String generatedTitle,
+    required List<MapModel> supersededMaps,
+  }) {
+    for (final map in supersededMaps) {
+      if (map.isTitleCustom) {
+        return (title: map.title, isCustom: true);
+      }
+    }
+    return (title: generatedTitle, isCustom: false);
+  }
+
+  Future<List<MapModel>> fetchArchivedMaps() async {
+    final userId = _requireUserId();
+    final rows = await supabaseClient
+        .from('maps')
+        .select()
+        .eq('owner_id', userId)
+        .not('archived_at', 'is', null)
+        .order('archived_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapModel.fromMap)
+        .toList();
+  }
+
+  Future<List<MapModel>> _fetchAllMapsForNote(String noteId) async {
+    final userId = _requireUserId();
+    final rows = await supabaseClient
+        .from('maps')
+        .select()
+        .eq('source_note_id', noteId)
+        .eq('owner_id', userId)
+        .order('updated_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .cast<Map<String, dynamic>>()
+        .map(MapModel.fromMap)
+        .toList();
+  }
+
+  Future<void> archiveMap(String mapId) async {
+    final userId = _requireUserId();
+    await supabaseClient
+        .from('maps')
+        .update({'archived_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', mapId)
+        .eq('owner_id', userId)
+        .isFilter('archived_at', null);
+  }
+
+  Future<void> restoreMap(String mapId) async {
+    final userId = _requireUserId();
+    await supabaseClient
+        .from('maps')
+        .update({'archived_at': null, 'archived_with_note_id': null})
+        .eq('id', mapId)
+        .eq('owner_id', userId)
+        .isFilter('archived_with_note_id', null);
+  }
+
+  Future<void> renameMap({required String mapId, required String title}) async {
+    final userId = _requireUserId();
+    await supabaseClient
+        .from('maps')
+        .update({'title': title, 'is_title_custom': true})
+        .eq('id', mapId)
+        .eq('owner_id', userId);
   }
 
   Future<List<MapNodeModel>> fetchMapNodes(String mapId) async {

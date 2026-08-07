@@ -200,8 +200,14 @@ create table if not exists public.maps (
   source_note_id uuid references public.notes(id) on delete set null,
   title text not null,
   is_pinned boolean not null default false,
+  is_title_custom boolean not null default false,
+  archived_at timestamptz,
+  archived_with_note_id uuid references public.notes(id) on delete set null,
   created_at timestamptz not null default timezone('utc'::text, now()),
-  updated_at timestamptz not null default timezone('utc'::text, now())
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint maps_archived_with_note_requires_archive check (
+    archived_with_note_id is null or archived_at is not null
+  )
 );
 
 create table if not exists public.map_nodes (
@@ -217,6 +223,62 @@ create table if not exists public.map_nodes (
   updated_at timestamptz not null default timezone('utc'::text, now()),
   constraint map_nodes_id_map_id_unique unique (id, map_id)
 );
+
+-- Archive a note and the currently active maps created from it together.
+-- A map that was independently archived keeps a null archived_with_note_id and
+-- is therefore not restored just because its source note is restored later.
+create or replace function public.archive_note_with_outputs(target_note_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  archived_timestamp timestamptz := timezone('utc'::text, now());
+begin
+  update public.notes
+  set archived_at = archived_timestamp
+  where id = target_note_id
+    and owner_id = (select auth.uid());
+
+  if not found then
+    raise exception 'Note was not found or is not owned by the current user.';
+  end if;
+
+  update public.maps
+  set
+    archived_at = archived_timestamp,
+    archived_with_note_id = target_note_id
+  where source_note_id = target_note_id
+    and owner_id = (select auth.uid())
+    and archived_at is null;
+end;
+$$;
+
+create or replace function public.restore_note_with_outputs(target_note_id uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  update public.notes
+  set archived_at = null
+  where id = target_note_id
+    and owner_id = (select auth.uid());
+
+  if not found then
+    raise exception 'Note was not found or is not owned by the current user.';
+  end if;
+
+  update public.maps
+  set
+    archived_at = null,
+    archived_with_note_id = null
+  where archived_with_note_id = target_note_id
+    and owner_id = (select auth.uid());
+end;
+$$;
 
 create table if not exists public.map_edges (
   id uuid primary key default extensions.gen_random_uuid(),
@@ -349,12 +411,21 @@ create table if not exists public.slide_deck_slides (
 create index if not exists profiles_email_idx on public.profiles(email);
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
 create index if not exists notes_owner_pinned_idx on public.notes(owner_id, is_pinned);
+create index if not exists notes_owner_archived_idx
+  on public.notes(owner_id, archived_at desc)
+  where archived_at is not null;
 create index if not exists notes_pdf_source_path_idx on public.notes(pdf_source_path)
   where pdf_source_path is not null;
 create index if not exists tags_owner_name_idx on public.tags(owner_id, name);
 create index if not exists note_tags_tag_idx on public.note_tags(tag_id);
 create index if not exists maps_owner_updated_idx on public.maps(owner_id, updated_at desc);
 create index if not exists maps_source_note_idx on public.maps(source_note_id);
+create index if not exists maps_owner_archived_idx
+  on public.maps(owner_id, archived_at desc)
+  where archived_at is not null;
+create index if not exists maps_archived_with_note_idx
+  on public.maps(archived_with_note_id)
+  where archived_with_note_id is not null;
 create index if not exists map_nodes_map_idx on public.map_nodes(map_id);
 create index if not exists map_edges_map_idx on public.map_edges(map_id);
 create index if not exists map_edges_source_idx on public.map_edges(source_node_id);
@@ -450,6 +521,13 @@ revoke all on public.quiz_questions from anon, authenticated;
 revoke all on public.quiz_question_options from anon, authenticated;
 revoke all on public.slide_decks from anon, authenticated;
 revoke all on public.slide_deck_slides from anon, authenticated;
+
+revoke execute on function public.archive_note_with_outputs(uuid) from public;
+revoke execute on function public.restore_note_with_outputs(uuid) from public;
+revoke execute on function public.archive_note_with_outputs(uuid) from anon;
+revoke execute on function public.restore_note_with_outputs(uuid) from anon;
+grant execute on function public.archive_note_with_outputs(uuid) to authenticated;
+grant execute on function public.restore_note_with_outputs(uuid) to authenticated;
 
 grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.notes to authenticated;

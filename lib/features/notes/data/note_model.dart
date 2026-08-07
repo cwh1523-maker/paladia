@@ -23,6 +23,7 @@ class NoteModel {
     required this.isPinned,
     required this.createdAt,
     required this.updatedAt,
+    this.archivedAt,
   });
 
   final String id;
@@ -34,6 +35,22 @@ class NoteModel {
   final bool isPinned;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? archivedAt;
+
+  NoteModel copyWith({bool? isPinned, DateTime? archivedAt}) {
+    return NoteModel(
+      id: id,
+      ownerId: ownerId,
+      title: title,
+      content: content,
+      category: category,
+      pdfSource: pdfSource,
+      isPinned: isPinned ?? this.isPinned,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      archivedAt: archivedAt ?? this.archivedAt,
+    );
+  }
 
   factory NoteModel.fromMap(Map<String, dynamic> map) {
     final rawBucket = (map['pdf_source_bucket'] as String?)?.trim();
@@ -64,6 +81,9 @@ class NoteModel {
       isPinned: (map['is_pinned'] as bool?) ?? false,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
+      archivedAt: map['archived_at'] == null
+          ? null
+          : DateTime.parse(map['archived_at'] as String),
     );
   }
 }

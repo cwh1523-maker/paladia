@@ -7,6 +7,9 @@ class MapModel {
     required this.isPinned,
     required this.createdAt,
     required this.updatedAt,
+    this.archivedAt,
+    this.isTitleCustom = false,
+    this.archivedWithNoteId,
   });
 
   final String id;
@@ -16,6 +19,9 @@ class MapModel {
   final bool isPinned;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? archivedAt;
+  final bool isTitleCustom;
+  final String? archivedWithNoteId;
 
   factory MapModel.fromMap(Map<String, dynamic> map) {
     return MapModel(
@@ -26,6 +32,11 @@ class MapModel {
       isPinned: (map['is_pinned'] as bool?) ?? false,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
+      archivedAt: map['archived_at'] == null
+          ? null
+          : DateTime.parse(map['archived_at'] as String),
+      isTitleCustom: (map['is_title_custom'] as bool?) ?? false,
+      archivedWithNoteId: map['archived_with_note_id'] as String?,
     );
   }
 }

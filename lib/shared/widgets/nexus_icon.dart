@@ -20,7 +20,9 @@ abstract final class NexusIcons {
   static const palette = 'assets/icons/nexus/palette.svg';
   static const refresh = 'assets/icons/nexus/refresh.svg';
   static const shieldCheck = 'assets/icons/nexus/shield_check.svg';
+  static const sliders = 'assets/icons/nexus/sliders.svg';
   static const star = 'assets/icons/nexus/star.svg';
+  static const sort = 'assets/icons/nexus/sort.svg';
   static const userCircle = 'assets/icons/nexus/user_circle.svg';
 }
 

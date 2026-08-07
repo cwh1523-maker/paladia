@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/features/archive/presentation/archive_screen.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/maps/presentation/main_graph_hint_store.dart';
@@ -25,6 +26,7 @@ import 'package:nexus/features/tags/data/tags_repository.dart';
 import 'package:nexus/features/tags/presentation/tag_management_screen.dart';
 import 'package:nexus/shared/widgets/empty_state.dart';
 import 'package:nexus/shared/widgets/error_view.dart';
+import 'package:nexus/shared/widgets/archive_undo_notice.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
@@ -35,6 +37,121 @@ class MainMapScreen extends StatefulWidget {
 
   @override
   State<MainMapScreen> createState() => _MainMapScreenState();
+}
+
+class _MapActionSheet extends StatelessWidget {
+  const _MapActionSheet({
+    required this.map,
+    required this.onTogglePin,
+    required this.onRename,
+    required this.onArchive,
+  });
+
+  final MapModel map;
+  final Future<void> Function() onTogglePin;
+  final Future<void> Function() onRename;
+  final Future<void> Function() onArchive;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    final title = map.title.trim().isEmpty
+        ? 'Generated Node Map'
+        : map.title.trim();
+    return Container(
+      width: 264,
+      decoration: BoxDecoration(
+        color: tokens.surfaceStrong,
+        borderRadius: BorderRadius.circular(NexusRadius.lg),
+        border: Border.all(color: tokens.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(NexusSpacing.xs),
+        child: Semantics(
+          label: 'Actions for $title',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _MapActionTile(
+                icon: map.isPinned
+                    ? Icons.push_pin_rounded
+                    : Icons.push_pin_outlined,
+                label: map.isPinned ? 'Unpin' : 'Pin',
+                onTap: onTogglePin,
+              ),
+              _MapActionTile(
+                icon: Icons.edit_outlined,
+                label: 'Rename',
+                onTap: onRename,
+              ),
+              _MapActionTile(
+                icon: Icons.archive_outlined,
+                label: 'Archive',
+                onTap: onArchive,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MapActionTile extends StatelessWidget {
+  const _MapActionTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Future<void> Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(NexusRadius.md),
+        onTap: () => unawaited(onTap()),
+        child: Semantics(
+          button: true,
+          label: label,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: NexusSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: NexusSpacing.sm),
+              child: Row(
+                children: [
+                  Icon(icon, color: tokens.textSecondary, size: 20),
+                  const SizedBox(width: NexusSpacing.sm),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _MainMapScreenState extends State<MainMapScreen>
@@ -82,8 +199,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   bool _mainGraphLayoutLoaded = false;
   Set<String> _activeGraphTagFilterIds = const <String>{};
   Map<String, String> _activeGraphTagFilterNamesById = const <String, String>{};
-  MainGraphTagFilterMode _activeGraphTagFilterMode =
-      MainGraphTagFilterMode.any;
+  MainGraphTagFilterMode _activeGraphTagFilterMode = MainGraphTagFilterMode.any;
   bool _mainGraphOneNoteHintDismissed = false;
 
   @override
@@ -258,6 +374,12 @@ class _MainMapScreenState extends State<MainMapScreen>
     _reloadMaps();
   }
 
+  Future<void> _openArchiveWorkspace() async {
+    await Navigator.push(context, _buildWorkspaceRoute(const ArchiveScreen()));
+    if (!mounted) return;
+    _reloadMaps();
+  }
+
   Future<void> _openTagsWorkspace() async {
     await Navigator.push(
       context,
@@ -320,7 +442,9 @@ class _MainMapScreenState extends State<MainMapScreen>
     return Drawer(
       width: drawerWidth,
       semanticLabel: 'Workspace and account drawer',
-      backgroundColor: tokens.surfaceRaised,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? tokens.surface
+          : tokens.surfaceRaised,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.horizontal(right: Radius.circular(28)),
@@ -371,6 +495,18 @@ class _MainMapScreenState extends State<MainMapScreen>
                       ),
                       label: 'Notes',
                       onTap: () => _closeDrawerThen(_openNotesWorkspace),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildDrawerPrimaryAction(
+                      tokens: tokens,
+                      icon: Icon(
+                        Icons.inventory_2_outlined,
+                        color: tokens.textSecondary,
+                        size: 21,
+                        semanticLabel: 'Archive',
+                      ),
+                      label: 'Archive',
+                      onTap: () => _closeDrawerThen(_openArchiveWorkspace),
                     ),
                     const SizedBox(height: 30),
                     _buildDrawerSectionLabel(tokens, 'Pinned Maps'),
@@ -594,95 +730,70 @@ class _MainMapScreenState extends State<MainMapScreen>
   }) {
     final title = map.title.trim().isEmpty ? 'Generated Node Map' : map.title;
     final timeLabel = _relativeTime(map.updatedAt);
+    Offset? pressPosition;
 
     return Semantics(
       button: true,
       label: 'Open ${isPinned ? 'pinned' : 'recent'} map $title',
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+      child: Listener(
+        onPointerDown: (event) => pressPosition = event.position,
+        child: Material(
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(12),
-          splashColor: tokens.brandAccent.withValues(alpha: 0.09),
-          highlightColor: tokens.brandAccent.withValues(alpha: 0.05),
-          onTap: () => _closeDrawerThen(() => _openMap(map)),
-          onLongPress: () {
-            HapticFeedback.mediumImpact();
-            _confirmDeleteMap(map);
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: Center(
-                    child: Icon(
-                      Icons.account_tree_rounded,
-                      color: isPinned
-                          ? tokens.brandAccent
-                          : tokens.textSecondary.withValues(alpha: 0.7),
-                      size: 21,
-                    ),
-                  ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            splashColor: tokens.brandAccent.withValues(alpha: 0.09),
+            highlightColor: tokens.brandAccent.withValues(alpha: 0.05),
+            onTap: () => _closeDrawerThen(() => _openMap(map)),
+            onLongPress: () {
+              HapticFeedback.mediumImpact();
+              _showMapActions(map, anchor: pressPosition);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.textPrimary.withValues(alpha: 0.9),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                          letterSpacing: 0,
-                        ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: tokens.textPrimary.withValues(alpha: 0.9),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              height: 1.2,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            timeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: tokens.textMuted.withValues(alpha: 0.72),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              height: 1.2,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        timeLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.textMuted.withValues(alpha: 0.72),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          height: 1.2,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Semantics(
-                  button: true,
-                  label: isPinned ? 'Unpin map' : 'Pin map',
-                  child: IconButton(
-                    constraints: const BoxConstraints.tightFor(
-                      width: 36,
-                      height: 36,
                     ),
-                    padding: EdgeInsets.zero,
-                    visualDensity: VisualDensity.compact,
-                    tooltip: isPinned ? 'Unpin map' : 'Pin map',
-                    onPressed: () => _togglePin(map),
-                    icon: NexusIcon(
-                      NexusIcons.star,
-                      color: isPinned
-                          ? tokens.source
-                          : tokens.textMuted.withValues(alpha: 0.55),
-                      size: 18,
-                    ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -845,7 +956,8 @@ class _MainMapScreenState extends State<MainMapScreen>
     final tagIds = tags.map((tag) => tag.id).toSet();
     final noteCountsByTagId = <String, int>{};
     for (final link in noteTagLinks) {
-      if (!tagIds.contains(link.tagId) || !activeNoteIds.contains(link.noteId)) {
+      if (!tagIds.contains(link.tagId) ||
+          !activeNoteIds.contains(link.noteId)) {
         continue;
       }
       noteCountsByTagId.update(
@@ -991,7 +1103,9 @@ class _MainMapScreenState extends State<MainMapScreen>
                                   width: 42,
                                   height: 4,
                                   decoration: BoxDecoration(
-                                    color: tokens.borderStrong.withValues(alpha: 0.6),
+                                    color: tokens.borderStrong.withValues(
+                                      alpha: 0.6,
+                                    ),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                 ),
@@ -1003,14 +1117,10 @@ class _MainMapScreenState extends State<MainMapScreen>
                                     width: 38,
                                     height: 38,
                                     decoration: BoxDecoration(
-                                      color: accent.withValues(
-                                        alpha: 0.12,
-                                      ),
+                                      color: accent.withValues(alpha: 0.12),
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(
-                                          color: accent.withValues(
-                                          alpha: 0.18,
-                                        ),
+                                        color: accent.withValues(alpha: 0.18),
                                       ),
                                     ),
                                     child: Icon(
@@ -1331,18 +1441,14 @@ class _MainMapScreenState extends State<MainMapScreen>
               children: [
                 Icon(
                   Icons.close_rounded,
-                  color: enabled
-                      ? accent
-                      : tokens.textMuted,
+                  color: enabled ? accent : tokens.textMuted,
                   size: 16,
                 ),
                 const SizedBox(width: 5),
                 Text(
                   'Clear all',
                   style: TextStyle(
-                    color: enabled
-                        ? accent
-                        : tokens.textMuted,
+                    color: enabled ? accent : tokens.textMuted,
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1372,7 +1478,8 @@ class _MainMapScreenState extends State<MainMapScreen>
     setState(() {
       if (snapshot != null) {
         final normalized = _insetMainGraphPositions(snapshot.positions);
-        final shifted = normalized.length == snapshot.positions.length &&
+        final shifted =
+            normalized.length == snapshot.positions.length &&
             normalized.entries.any(
               (entry) => snapshot.positions[entry.key] != entry.value,
             );
@@ -1590,10 +1697,8 @@ class _MainMapScreenState extends State<MainMapScreen>
     }
 
     return positions.map(
-      (key, value) => MapEntry(
-        key,
-        _clampMainGraphPosition(value.translate(dx, dy)),
-      ),
+      (key, value) =>
+          MapEntry(key, _clampMainGraphPosition(value.translate(dx, dy))),
     );
   }
 
@@ -1660,6 +1765,7 @@ class _MainMapScreenState extends State<MainMapScreen>
   }
 
   Future<void> _togglePin(MapModel map) async {
+    HapticFeedback.selectionClick();
     try {
       await _mapsRepository.updatePinned(
         mapId: map.id,
@@ -1669,6 +1775,156 @@ class _MainMapScreenState extends State<MainMapScreen>
     } catch (_) {
       if (!mounted) return;
       _showWorkspaceMessage('Could not update the map pin.', isError: true);
+    }
+  }
+
+  Future<void> _showMapActions(MapModel map, {Offset? anchor}) {
+    return showDialog<void>(
+      context: context,
+      useSafeArea: false,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.18),
+      builder: (dialogContext) => LayoutBuilder(
+        builder: (context, constraints) {
+          const menuWidth = 264.0;
+          const menuHeight = 180.0;
+          const edgeInset = 18.0;
+          final padding = MediaQuery.paddingOf(context);
+          final maxLeft = constraints.maxWidth - menuWidth - edgeInset;
+          final anchorPosition =
+              anchor ??
+              Offset(maxLeft, constraints.maxHeight - menuHeight - 112);
+          final left = (anchorPosition.dx - 42).clamp(edgeInset, maxLeft);
+          final safeTop = padding.top + edgeInset;
+          final safeBottom = constraints.maxHeight - padding.bottom - edgeInset;
+          final belowAnchor = anchorPosition.dy + 14;
+          final preferredTop = belowAnchor + menuHeight <= safeBottom
+              ? belowAnchor
+              : anchorPosition.dy - menuHeight - 14;
+          final top = preferredTop.clamp(safeTop, safeBottom - menuHeight);
+
+          return Stack(
+            children: [
+              Positioned(
+                left: left,
+                top: top,
+                width: menuWidth,
+                child: _MapActionSheet(
+                  map: map,
+                  onTogglePin: () async {
+                    Navigator.pop(dialogContext);
+                    await _togglePin(map);
+                  },
+                  onRename: () async {
+                    Navigator.pop(dialogContext);
+                    await _renameMap(map);
+                  },
+                  onArchive: () async {
+                    Navigator.pop(dialogContext);
+                    await _archiveMap(map);
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _renameMap(MapModel map) async {
+    final controller = TextEditingController(text: map.title.trim());
+    final nextTitle = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final tokens = dialogContext.nexusTokens;
+        return AlertDialog(
+          backgroundColor: tokens.surfaceStrong,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(NexusRadius.lg),
+            side: BorderSide(color: tokens.border),
+          ),
+          title: Text(
+            'Rename map',
+            style: TextStyle(
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 80,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'Map title'),
+            onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Rename'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+
+    if (nextTitle == null ||
+        nextTitle.isEmpty ||
+        nextTitle == map.title.trim()) {
+      return;
+    }
+    try {
+      await _mapsRepository.renameMap(mapId: map.id, title: nextTitle);
+      if (!mounted) return;
+      if (_selectedMapId == map.id) {
+        setState(() => _selectedMapTitle = nextTitle);
+      }
+      _reloadMaps();
+      _showWorkspaceMessage('Map renamed.');
+    } catch (_) {
+      if (mounted) {
+        _showWorkspaceMessage('Could not rename the map.', isError: true);
+      }
+    }
+  }
+
+  Future<void> _archiveMap(MapModel map) async {
+    try {
+      await _mapsRepository.archiveMap(map.id);
+      if (!mounted) return;
+      if (_selectedMapId == map.id) {
+        _returnToWorkspace(openDashboard: true);
+      } else {
+        _reloadMaps();
+      }
+      showArchiveUndoNotice(
+        context,
+        message: 'Map moved to Archive.',
+        onUndo: () async {
+          try {
+            await _mapsRepository.restoreMap(map.id);
+            if (mounted) _reloadMaps();
+          } catch (_) {
+            if (mounted) {
+              _showWorkspaceMessage(
+                'Could not restore the map.',
+                isError: true,
+              );
+            }
+          }
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        _showWorkspaceMessage('Could not archive the map.', isError: true);
+      }
     }
   }
 
@@ -1685,139 +1941,6 @@ class _MainMapScreenState extends State<MainMapScreen>
         backgroundColor: isError ? tokens.danger : tokens.surfaceStrong,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
-    );
-  }
-
-  Future<void> _confirmDeleteMap(MapModel map) async {
-    final title = map.title.trim().isEmpty ? 'Generated Node Map' : map.title;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final tokens = dialogContext.nexusTokens;
-        return AlertDialog(
-          backgroundColor: tokens.surfaceStrong,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-            side: BorderSide(color: tokens.border),
-          ),
-          icon: Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: tokens.danger.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: tokens.danger.withValues(alpha: 0.24),
-              ),
-            ),
-            child: Icon(
-              Icons.delete_outline_rounded,
-              color: tokens.danger,
-            ),
-          ),
-          title: Text(
-            'Delete map?',
-            style: TextStyle(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          content: Text(
-            'This removes "$title" and its generated nodes and links. The source note stays unchanged.',
-            style: TextStyle(
-              color: tokens.textSecondary,
-              fontSize: 14,
-              height: 1.45,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Delete',
-              style: TextStyle(color: tokens.danger),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await _mapsRepository.deleteMap(map.id);
-      if (!mounted) return;
-      if (_selectedMapId == map.id) {
-        _returnToWorkspace(openDashboard: true);
-      } else {
-        _reloadMaps();
-      }
-      _showWorkspaceMessage('Map removed from the workspace.');
-    } catch (_) {
-      if (!mounted) return;
-      _showWorkspaceMessage('Could not delete the map.', isError: true);
-    }
-  }
-
-  Widget _buildMapActionsButton(
-    MapModel map, {
-    required Color primaryPurple,
-    required Color textGrey,
-  }) {
-    final tokens = context.nexusTokens;
-    return PopupMenuButton<String>(
-      tooltip: 'Map actions',
-      color: tokens.surfaceStrong,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      padding: EdgeInsets.zero,
-      icon: Icon(Icons.more_horiz_rounded, color: textGrey, size: 20),
-      onSelected: (value) {
-        if (value == 'pin') {
-          _togglePin(map);
-          return;
-        }
-        if (value == 'delete') {
-          _confirmDeleteMap(map);
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem<String>(
-          value: 'pin',
-          child: Row(
-            children: [
-              Icon(
-                map.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                color: primaryPurple,
-                size: 18,
-              ),
-              const SizedBox(width: 10),
-              Text(
-                map.isPinned ? 'Unpin map' : 'Pin map',
-                style: TextStyle(color: tokens.textPrimary),
-              ),
-            ],
-          ),
-        ),
-        PopupMenuItem<String>(
-          value: 'delete',
-          child: Row(
-            children: [
-              Icon(
-                Icons.delete_outline_rounded,
-                color: tokens.danger,
-                size: 18,
-              ),
-              SizedBox(width: 10),
-              Text('Delete map', style: TextStyle(color: tokens.danger)),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -2209,9 +2332,7 @@ class _MainMapScreenState extends State<MainMapScreen>
               vertical: 9,
             ),
             decoration: BoxDecoration(
-              color: tokens.canvas.withValues(
-                alpha: hasFilter ? 0.72 : 0.56,
-              ),
+              color: tokens.canvas.withValues(alpha: hasFilter ? 0.72 : 0.56),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: hasFilter
@@ -2417,11 +2538,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                           ),
                                         ),
                                         onTap: () => _openMap(map),
-                                        trailing: _buildMapActionsButton(
-                                          map,
-                                          primaryPurple: primaryPurple,
-                                          textGrey: textGrey,
-                                        ),
+                                        onLongPress: () => _showMapActions(map),
                                       ),
                                     )
                                     .toList(),
@@ -2477,6 +2594,7 @@ class _MainMapScreenState extends State<MainMapScreen>
                                         highlightColor: primaryPurple
                                             .withValues(alpha: 0.04),
                                         onTap: () => _openMap(map),
+                                        onLongPress: () => _showMapActions(map),
                                         child: Padding(
                                           padding: const EdgeInsets.fromLTRB(
                                             12,
@@ -2497,12 +2615,6 @@ class _MainMapScreenState extends State<MainMapScreen>
                                                     Icons.description_outlined,
                                                     color: textGrey,
                                                     size: 18,
-                                                  ),
-                                                  _buildMapActionsButton(
-                                                    map,
-                                                    primaryPurple:
-                                                        primaryPurple,
-                                                    textGrey: textGrey,
                                                   ),
                                                 ],
                                               ),
