@@ -644,7 +644,7 @@ class MapGenerationHelperTests(unittest.TestCase):
 
         self.assertIsNone(failure)
 
-    def test_relationship_claim_requires_matching_evidence_cue(self):
+    def test_causal_relationship_claim_requires_matching_evidence_cue(self):
         failure = _map_quality_failure_reason(
             {
                 'nodes': [
@@ -655,7 +655,7 @@ class MapGenerationHelperTests(unittest.TestCase):
                     {
                         'source_id': 'dependent',
                         'target_id': 'ie',
-                        'label': 'is part of',
+                        'label': 'causes',
                         'evidence': '5.1 ERD Formats - Information Engineering Format',
                     },
                 ],
@@ -665,6 +665,28 @@ class MapGenerationHelperTests(unittest.TestCase):
         )
 
         self.assertEqual(failure, 'provider_unsupported_relationship')
+
+    def test_structural_relationship_does_not_require_a_literal_evidence_cue(self):
+        failure = _map_quality_failure_reason(
+            {
+                'nodes': [
+                    {'id': 'format', 'label': 'Information Engineering Format'},
+                    {'id': 'erd', 'label': 'Entity Relationship Modeling'},
+                ],
+                'edges': [
+                    {
+                        'source_id': 'format',
+                        'target_id': 'erd',
+                        'label': 'is part of',
+                        'evidence': 'Information Engineering is another ERD format.',
+                    },
+                ],
+            },
+            title='Facts',
+            content='Information Engineering is another ERD format.',
+        )
+
+        self.assertIsNone(failure)
 
     def test_generation_trace_records_timeout_fallback_without_sensitive_data(self):
         with (

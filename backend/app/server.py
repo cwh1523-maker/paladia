@@ -59,13 +59,13 @@ _SPARSE_MAP_TITLE_HINTS = {
     'observations',
     'trivia',
 }
-_RELATIONSHIP_EVIDENCE_CUES = {
-    'is part of': {'part of', 'component of', 'within', 'belongs to'},
-    'depends on': {'depends on', 'dependent on', 'requires', 'relies on'},
-    'contrasts with': {'contrasts', 'different', 'differs', 'distinct', 'unlike', 'whereas'},
+# Only claims of causation or measurable change need a literal cue in the
+# quoted evidence. Structural and comparative labels are often expressed with
+# varied wording, so requiring the exact cue there caused valid provider maps
+# to fall back unnecessarily.
+_HIGH_RISK_RELATIONSHIP_EVIDENCE_CUES = {
     'causes': {'causes', 'caused by', 'leads to', 'results in', 'produces'},
     'leads to': {'leads to', 'results in', 'causes', 'produces'},
-    'requires': {'requires', 'needed', 'depends on', 'must'},
     'reduces': {'reduces', 'decreases', 'lowers', 'limits'},
     'improves': {'improves', 'increases', 'enhances', 'strengthens'},
 }
@@ -1549,7 +1549,7 @@ def _source_allows_sparse_map(*, title: str, content: str) -> bool:
 
 def _relationship_label_supported_by_evidence(label: str, evidence: str) -> bool:
     normalized_label = _normalize_comparison_text(label)
-    cues = _RELATIONSHIP_EVIDENCE_CUES.get(normalized_label)
+    cues = _HIGH_RISK_RELATIONSHIP_EVIDENCE_CUES.get(normalized_label)
     if cues is None:
         return True
     normalized_evidence = _normalize_evidence_text(evidence)
