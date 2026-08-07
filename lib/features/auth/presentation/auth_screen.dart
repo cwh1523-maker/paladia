@@ -27,6 +27,7 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _isLoginMode = true;
   bool _obscurePassword = true;
   bool _acceptedTerms = false;
+  String? _pendingConfirmationEmail;
 
   @override
   void dispose() {
@@ -105,7 +106,13 @@ class _AuthScreenState extends State<AuthScreen> {
       if (_isLoginMode) {
         await _authRepository.signIn(email: email, password: password);
       } else {
-        await _authRepository.signUp(email: email, password: password);
+        final needsEmailConfirmation = await _authRepository.signUp(
+          email: email,
+          password: password,
+        );
+        if (needsEmailConfirmation && mounted) {
+          setState(() => _pendingConfirmationEmail = email);
+        }
       }
     } on AuthException catch (error) {
       if (mounted) {
@@ -170,8 +177,51 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  Future<void> _resendConfirmationEmail() async {
+    final email = _pendingConfirmationEmail;
+    if (email == null) return;
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    setState(() => _isLoading = true);
+
+    try {
+      await _authRepository.resendSignUpConfirmation(email: email);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('A new confirmation email has been sent.'),
+            backgroundColor: AppTheme.success,
+          ),
+        );
+      }
+    } on AuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.message),
+            backgroundColor: AppTheme.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _returnToSignIn() {
+    setState(() {
+      _pendingConfirmationEmail = null;
+      _isLoginMode = true;
+      _passwordController.clear();
+      _confirmPasswordController.clear();
+      _acceptedTerms = false;
+      _formKey.currentState?.reset();
+    });
+  }
+
   void _toggleMode() {
     setState(() {
+      _pendingConfirmationEmail = null;
       _isLoginMode = !_isLoginMode;
       _obscurePassword = true;
       if (_isLoginMode) {
@@ -186,6 +236,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = context.nexusTokens;
+    final isAwaitingEmailConfirmation = _pendingConfirmationEmail != null;
 
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -213,12 +264,23 @@ class _AuthScreenState extends State<AuthScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _BrandHeader(isLoginMode: _isLoginMode),
+                          _BrandHeader(
+                            isLoginMode: _isLoginMode,
+                            isAwaitingEmailConfirmation:
+                                isAwaitingEmailConfirmation,
+                          ),
                           const SizedBox(height: 28),
                           Card(
                             child: Padding(
                               padding: const EdgeInsets.all(24),
-                              child: Form(
+                              child: isAwaitingEmailConfirmation
+                                  ? _EmailConfirmationContent(
+                                      email: _pendingConfirmationEmail!,
+                                      isLoading: _isLoading,
+                                      onResend: _resendConfirmationEmail,
+                                      onReturnToSignIn: _returnToSignIn,
+                                    )
+                                  : Form(
                                 key: _formKey,
                                 child: AnimatedSize(
                                   duration: const Duration(milliseconds: 240),
@@ -319,8 +381,8 @@ class _AuthScreenState extends State<AuthScreen> {
                                             return 'Password is required';
                                           }
                                           if (!_isLoginMode &&
-                                              value.length < 6) {
-                                            return 'Password must be at least 6 characters';
+                                              value.length < 8) {
+                                            return 'Password must be at least 8 characters';
                                           }
                                           return null;
                                         },
@@ -430,8 +492,9 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          Container(
+                          if (!isAwaitingEmailConfirmation) ...[
+                            const SizedBox(height: 16),
+                            Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 18,
                               vertical: 14,
@@ -460,7 +523,8 @@ class _AuthScreenState extends State<AuthScreen> {
                                 ),
                               ],
                             ),
-                          ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -576,9 +640,13 @@ class _AuthBackdrop extends StatelessWidget {
 }
 
 class _BrandHeader extends StatelessWidget {
-  const _BrandHeader({required this.isLoginMode});
+  const _BrandHeader({
+    required this.isLoginMode,
+    required this.isAwaitingEmailConfirmation,
+  });
 
   final bool isLoginMode;
+  final bool isAwaitingEmailConfirmation;
 
   @override
   Widget build(BuildContext context) {
@@ -608,13 +676,95 @@ class _BrandHeader extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          isLoginMode
+          isAwaitingEmailConfirmation
+              ? 'Confirm your email to open your workspace.'
+              : isLoginMode
               ? 'Return to your visual study workspace.'
               : 'Create a home for your notes and maps.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyLarge?.copyWith(
             color: tokens.textSecondary,
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmailConfirmationContent extends StatelessWidget {
+  const _EmailConfirmationContent({
+    required this.email,
+    required this.isLoading,
+    required this.onResend,
+    required this.onReturnToSignIn,
+  });
+
+  final String email;
+  final bool isLoading;
+  final VoidCallback onResend;
+  final VoidCallback onReturnToSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = context.nexusTokens;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          width: 56,
+          height: 56,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: tokens.brandSoft.withValues(alpha: 0.56),
+            shape: BoxShape.circle,
+            border: Border.all(color: tokens.brand.withValues(alpha: 0.24)),
+          ),
+          child: Icon(
+            Icons.mark_email_read_outlined,
+            color: tokens.brand,
+            size: 28,
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Check your email',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'We sent a confirmation link to',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          email,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: tokens.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Open the link on this device. Paladia will return you to your workspace once your email is confirmed.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: tokens.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 24),
+        OutlinedButton(
+          onPressed: isLoading ? null : onResend,
+          child: _ButtonContent(isLoading: isLoading, label: 'Resend email'),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: isLoading ? null : onReturnToSignIn,
+          child: const Text('Back to sign in'),
         ),
       ],
     );

@@ -371,7 +371,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           decoration: InputDecoration(
             labelText: 'New password',
             prefixIcon: const Icon(Icons.lock_outline_rounded),
-            helperText: 'Use at least 6 characters.',
+            helperText: 'Use at least 8 characters.',
             suffixIcon: IconButton(
               icon: Icon(
                 _obscurePassword
@@ -386,8 +386,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             if (value == null || value.isEmpty) {
               return 'Enter a new password';
             }
-            if (value.length < 6) {
-              return 'Must be at least 6 characters';
+            if (value.length < 8) {
+              return 'Must be at least 8 characters';
             }
             return null;
           },

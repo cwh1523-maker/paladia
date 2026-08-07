@@ -7,7 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class AuthRepository {
   const AuthRepository();
 
-  static const _mobileOAuthRedirect = 'io.supabase.flutter://login-callback/';
+  static const _mobileAuthRedirect = 'com.ben.paladia://login-callback/';
   final ProfileRepository _profileRepository = const ProfileRepository();
 
   Future<void> signIn({required String email, required String password}) async {
@@ -18,9 +18,28 @@ class AuthRepository {
     await _profileRepository.ensureProfileForCurrentUser();
   }
 
-  Future<void> signUp({required String email, required String password}) async {
-    await supabaseClient.auth.signUp(email: email, password: password);
-    await _profileRepository.ensureProfileForCurrentUser();
+  /// Returns true when Supabase requires the person to confirm their email
+  /// before a session can be created.
+  Future<bool> signUp({required String email, required String password}) async {
+    final response = await supabaseClient.auth.signUp(
+      email: email,
+      password: password,
+      emailRedirectTo: _mobileAuthRedirect,
+    );
+
+    if (response.session != null) {
+      await _profileRepository.ensureProfileForCurrentUser();
+    }
+
+    return response.session == null;
+  }
+
+  Future<void> resendSignUpConfirmation({required String email}) {
+    return supabaseClient.auth.resend(
+      type: OtpType.signup,
+      email: email,
+      emailRedirectTo: _mobileAuthRedirect,
+    );
   }
 
   Future<void> signInWithGoogle() async {
@@ -34,7 +53,7 @@ class AuthRepository {
 
     await supabaseClient.auth.signInWithOAuth(
       OAuthProvider.google,
-      redirectTo: kIsWeb ? null : _mobileOAuthRedirect,
+      redirectTo: kIsWeb ? null : _mobileAuthRedirect,
       scopes: 'openid email profile',
       authScreenLaunchMode: kIsWeb
           ? LaunchMode.platformDefault
