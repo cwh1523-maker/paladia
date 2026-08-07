@@ -9,6 +9,8 @@ from app.server import (
     _build_slides_source_material,
     _build_llm_map_messages,
     _call_openai_compatible_provider,
+    _call_openai_compatible_quiz_provider,
+    _call_openai_compatible_slides_provider,
     _generate_map,
     _generate_map_deterministic,
     _generate_map_with_llm,
@@ -350,8 +352,8 @@ class MapGenerationHelperTests(unittest.TestCase):
         self.assertIn('Title: Psychology', messages[1]['content'])
         self.assertIn('Note:\nCognitive psychology studies memory.', messages[1]['content'])
 
-    def test_openai_compatible_request_keeps_json_object_response_shape(self):
-        captured = {}
+    def test_openai_compatible_requests_omit_deprecated_sampling_fields(self):
+        captured = []
 
         class FakeProviderResponse:
             def __enter__(self):
@@ -364,12 +366,14 @@ class MapGenerationHelperTests(unittest.TestCase):
                 return json.dumps({'choices': []}).encode('utf-8')
 
         def fake_urlopen(req, timeout):
-            captured['url'] = req.full_url
-            captured['timeout'] = timeout
-            captured['auth'] = req.get_header('Authorization')
-            captured['content_type'] = req.get_header('Content-type')
-            captured['accept'] = req.get_header('Accept')
-            captured['payload'] = json.loads(req.data.decode('utf-8'))
+            captured.append({
+                'url': req.full_url,
+                'timeout': timeout,
+                'auth': req.get_header('Authorization'),
+                'content_type': req.get_header('Content-type'),
+                'accept': req.get_header('Accept'),
+                'payload': json.loads(req.data.decode('utf-8')),
+            })
             return FakeProviderResponse()
 
         with patch('app.server.urlrequest.urlopen', side_effect=fake_urlopen):
@@ -380,17 +384,39 @@ class MapGenerationHelperTests(unittest.TestCase):
                 title='Cell Biology',
                 content='Cells use membranes to control transport.',
             )
+            _call_openai_compatible_quiz_provider(
+                api_key='test-key',
+                model='test-model',
+                base_url='https://example.test/v1/chat/completions',
+                title='Cell Biology',
+                source_text='Cells use membranes to control transport.',
+                source_mode='note',
+                source_warning=None,
+            )
+            _call_openai_compatible_slides_provider(
+                api_key='test-key',
+                model='test-model',
+                base_url='https://example.test/v1/chat/completions',
+                title='Cell Biology',
+                source_text='Cells use membranes to control transport.',
+                source_mode='note',
+                source_warning=None,
+                style='clean_light',
+                include_evidence=True,
+            )
 
         self.assertEqual(response, {'choices': []})
-        self.assertEqual(captured['url'], 'https://example.test/v1/chat/completions')
-        self.assertEqual(captured['timeout'], 20)
-        self.assertEqual(captured['auth'], 'Bearer test-key')
-        self.assertEqual(captured['content_type'], 'application/json')
-        self.assertEqual(captured['accept'], 'application/json')
-        self.assertEqual(captured['payload']['model'], 'test-model')
-        self.assertEqual(captured['payload']['temperature'], 0.2)
-        self.assertEqual(captured['payload']['response_format'], {'type': 'json_object'})
-        self.assertEqual(captured['payload']['messages'], _build_llm_map_messages(
+        self.assertEqual(len(captured), 3)
+        for request in captured:
+            self.assertEqual(request['url'], 'https://example.test/v1/chat/completions')
+            self.assertEqual(request['timeout'], 20)
+            self.assertEqual(request['auth'], 'Bearer test-key')
+            self.assertEqual(request['content_type'], 'application/json')
+            self.assertEqual(request['accept'], 'application/json')
+            self.assertEqual(request['payload']['model'], 'test-model')
+            self.assertNotIn('temperature', request['payload'])
+            self.assertEqual(request['payload']['response_format'], {'type': 'json_object'})
+        self.assertEqual(captured[0]['payload']['messages'], _build_llm_map_messages(
             title='Cell Biology',
             content='Cells use membranes to control transport.',
         ))

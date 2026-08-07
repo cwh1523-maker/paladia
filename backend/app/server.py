@@ -785,7 +785,6 @@ def _call_openai_compatible_quiz_provider(
             source_mode=source_mode,
             source_warning=source_warning,
         ),
-        'temperature': 0.2,
         'response_format': {'type': 'json_object'},
     }
     data = json.dumps(request_payload).encode('utf-8')
@@ -896,7 +895,6 @@ def _call_openai_compatible_slides_provider(
             style=style,
             include_evidence=include_evidence,
         ),
-        'temperature': 0.25,
         'response_format': {'type': 'json_object'},
     }
     data = json.dumps(request_payload).encode('utf-8')
@@ -1145,7 +1143,6 @@ def _call_openai_compatible_provider(
     request_payload = {
         'model': model,
         'messages': _build_llm_map_messages(title=title, content=content),
-        'temperature': 0.2,
         'response_format': {'type': 'json_object'},
     }
     data = json.dumps(request_payload).encode('utf-8')
