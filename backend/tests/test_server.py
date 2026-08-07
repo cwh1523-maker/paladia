@@ -1,5 +1,6 @@
 import json
 import logging
+import random
 import unittest
 from unittest.mock import Mock, patch
 
@@ -27,6 +28,9 @@ from app.server import (
     _normalize_generated_quiz_payload,
     _normalize_generated_slides_payload,
     _normalize_generated_map_payload,
+    _quiz_concept_label,
+    _randomize_quiz_option_positions,
+    _is_predictable_quiz_answer_pattern,
     create_app,
 )
 
@@ -1282,6 +1286,14 @@ class MapGenerationHelperTests(unittest.TestCase):
 
 
 class QuizGenerationHelperTests(unittest.TestCase):
+    def test_quiz_concept_label_uses_the_earliest_supported_verb(self):
+        self.assertEqual(
+            _quiz_concept_label(
+                'Temperature and light intensity can limit the rate of photosynthesis.'
+            ),
+            'Temperature and light intensity',
+        )
+
     def test_quiz_trace_identifies_disabled_provider_fallback(self):
         with patch.dict('os.environ', {'LLM_PROVIDER': 'disabled'}, clear=True):
             generated, trace = _generate_quiz_with_trace(
@@ -1297,6 +1309,71 @@ class QuizGenerationHelperTests(unittest.TestCase):
         self.assertTrue(generated['questions'])
         self.assertEqual(trace.generation_mode, 'deterministic_fallback')
         self.assertEqual(trace.fallback_reason, 'provider_disabled')
+
+    def test_quiz_provider_repairs_invalid_output_once_before_fallback(self):
+        snippets = [
+            'Entities represent classes of objects with shared properties.',
+            'Attributes describe the properties held by an entity.',
+            'Relationships connect two or more entities in a model.',
+            'Cardinality states how many instances participate in a relationship.',
+        ]
+        source_text = ' '.join(snippets)
+        invalid_payload = {
+            'quiz_title': 'ERD Quiz',
+            'questions': [],
+        }
+        repaired_payload = {
+            'quiz_title': 'ERD Quiz',
+            'source_summary': 'Core ERD concepts.',
+            'questions': [
+                {
+                    'id': f'q{index}',
+                    'question_type': 'multiple_choice',
+                    'prompt': f'Which statement best explains ERD concept {index}?',
+                    'options': [
+                        {'id': 'a', 'text': snippet, 'is_correct': True},
+                        {'id': 'b', 'text': f'Unsupported alternative one {index}', 'is_correct': False},
+                        {'id': 'c', 'text': f'Unsupported alternative two {index}', 'is_correct': False},
+                        {'id': 'd', 'text': f'Unsupported alternative three {index}', 'is_correct': False},
+                    ],
+                    'correct_option_id': 'a',
+                    'explanation': 'The correct answer matches the quoted source evidence.',
+                    'source_snippet': snippet,
+                }
+                for index, snippet in enumerate(snippets)
+            ],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch(
+                'app.server._call_openai_compatible_quiz_provider',
+                side_effect=[invalid_payload, repaired_payload],
+            ) as provider_call,
+        ):
+            generated, trace = _generate_quiz_with_trace(
+                title='ERD',
+                source_text=source_text,
+                source_mode='note',
+                source_warning=None,
+            )
+
+        self.assertEqual(trace.generation_mode, 'provider')
+        self.assertEqual(len(generated['questions']), 4)
+        self.assertEqual(provider_call.call_count, 2)
+        self.assertIn(
+            'at least four complete, distinct questions',
+            provider_call.call_args.kwargs['quality_feedback'],
+        )
 
     def test_quiz_source_material_prioritizes_pdf_and_warns_when_limited(self):
         material = _build_quiz_source_material(
@@ -1331,7 +1408,9 @@ class QuizGenerationHelperTests(unittest.TestCase):
         self.assertIn('Which comparison is accurate', system_prompt)
         self.assertIn('plausible close distractors', system_prompt)
         self.assertIn('short enough to read on a phone', system_prompt)
-        self.assertIn('Vary the correct option position', system_prompt)
+        self.assertIn('vary the correct option position', system_prompt)
+        self.assertIn('A-B-C-D-A-B-C-D', system_prompt)
+        self.assertIn('exact quotation', system_prompt)
         self.assertIn('Title: ERD', messages[1]['content'])
         self.assertIn('Source mode: pdf_note', messages[1]['content'])
 
@@ -1355,7 +1434,7 @@ class QuizGenerationHelperTests(unittest.TestCase):
         self.assertIn('options', first_question)
         self.assertIn('source_snippet', first_question)
 
-    def test_deterministic_quiz_uses_exam_style_questions_with_rotated_answers(self):
+    def test_deterministic_quiz_uses_exam_style_questions_with_balanced_answers(self):
         generated = _generate_quiz_deterministic(
             title='ERD Revision',
             source_text=(
@@ -1373,13 +1452,22 @@ class QuizGenerationHelperTests(unittest.TestCase):
 
         questions = generated['questions']
         self.assertEqual(len(questions), 8)
-        self.assertGreater(len({question['correct_option_id'] for question in questions}), 1)
+        correct_positions = [
+            next(
+                index
+                for index, option in enumerate(question['options'])
+                if option['is_correct']
+            )
+            for question in questions
+        ]
+        self.assertEqual(sorted(correct_positions), [0, 0, 1, 1, 2, 2, 3, 3])
+        self.assertFalse(_is_predictable_quiz_answer_pattern(correct_positions))
         self.assertTrue(all(question['question_type'] == 'multiple_choice' for question in questions))
         self.assertTrue(all(question['source_snippet'] for question in questions))
-        self.assertTrue(any(question['prompt'].startswith('Which statement best explains') for question in questions))
-        self.assertTrue(any(question['prompt'].startswith('What is the main consequence') for question in questions))
-        self.assertTrue(any(question['prompt'].startswith('Which comparison is accurate') for question in questions))
-        self.assertTrue(all('Source idea:' in question['explanation'] for question in questions))
+        self.assertTrue(any(question['prompt'].startswith('According to the source') for question in questions))
+        self.assertTrue(any(question['prompt'].startswith('Which statement is directly supported') for question in questions))
+        self.assertTrue(any(question['prompt'].startswith('What does the source state') for question in questions))
+        self.assertTrue(all('The source states:' in question['explanation'] for question in questions))
         self.assertTrue(
             all(
                 len(option['text'].split()) <= 16
@@ -1412,30 +1500,85 @@ class QuizGenerationHelperTests(unittest.TestCase):
                 fallback_title='Generic',
             )
 
-    def test_normalize_quiz_rejects_unvaried_correct_positions(self):
+    def test_randomize_quiz_positions_breaks_abcd_cycle_and_relabels_options(self):
+        payload = {
+            'quiz_title': 'Balanced Quiz',
+            'source_summary': 'Source-backed questions.',
+            'questions': [
+                {
+                    'id': f'q{index}',
+                    'question_type': 'multiple_choice',
+                    'prompt': f'Which statement best explains concept {index}?',
+                    'options': [
+                        {'id': 'answer', 'text': f'Correct {index}', 'is_correct': True},
+                        {'id': 'x', 'text': f'Distractor X {index}', 'is_correct': False},
+                        {'id': 'y', 'text': f'Distractor Y {index}', 'is_correct': False},
+                        {'id': 'z', 'text': f'Distractor Z {index}', 'is_correct': False},
+                    ],
+                    'correct_option_id': 'answer',
+                    'explanation': 'The source supports the answer.',
+                    'source_snippet': 'Source evidence.',
+                }
+                for index in range(8)
+            ],
+        }
+
+        randomized = _randomize_quiz_option_positions(
+            payload,
+            rng=random.Random(17),
+        )
+        positions = [
+            next(
+                index
+                for index, option in enumerate(question['options'])
+                if option['is_correct']
+            )
+            for question in randomized['questions']
+        ]
+
+        self.assertEqual(sorted(positions), [0, 0, 1, 1, 2, 2, 3, 3])
+        self.assertFalse(_is_predictable_quiz_answer_pattern(positions))
+        self.assertNotEqual(positions, [0, 1, 2, 3, 0, 1, 2, 3])
+        for question in randomized['questions']:
+            self.assertEqual(
+                [option['id'] for option in question['options']],
+                ['a', 'b', 'c', 'd'],
+            )
+            correct = next(option for option in question['options'] if option['is_correct'])
+            self.assertEqual(question['correct_option_id'], correct['id'])
+
+    def test_normalize_quiz_rejects_source_snippet_not_found_in_source(self):
+        source_text = (
+            'A database entity represents a class of objects with shared properties. '
+            'A relationship connects two or more entities in the model.'
+        )
+        payload = {
+            'quiz_title': 'Grounding Quiz',
+            'questions': [
+                {
+                    'id': f'q{index}',
+                    'question_type': 'multiple_choice',
+                    'prompt': f'Which statement best explains concept {index}?',
+                    'options': [
+                        {'id': 'a', 'text': 'Supported answer', 'is_correct': True},
+                        {'id': 'b', 'text': 'Distractor one', 'is_correct': False},
+                        {'id': 'c', 'text': 'Distractor two', 'is_correct': False},
+                        {'id': 'd', 'text': 'Distractor three', 'is_correct': False},
+                    ],
+                    'correct_option_id': 'a',
+                    'explanation': 'The source supports the answer.',
+                    'source_snippet': 'This evidence was invented by the provider.',
+                }
+                for index in range(4)
+            ],
+        }
+
         with self.assertRaises(ValueError):
             _normalize_generated_quiz_payload(
-                {
-                    'quiz_title': 'Unvaried Quiz',
-                    'questions': [
-                        {
-                            'id': f'q{index}',
-                            'question_type': 'multiple_choice',
-                            'prompt': f'Which statement best explains concept {index}?',
-                            'options': [
-                                {'id': 'a', 'text': 'The supported source idea.', 'is_correct': True},
-                                {'id': 'b', 'text': 'A close but unsupported idea.', 'is_correct': False},
-                                {'id': 'c', 'text': 'A narrowed version of the idea.', 'is_correct': False},
-                                {'id': 'd', 'text': 'An overstated version of the idea.', 'is_correct': False},
-                            ],
-                            'correct_option_id': 'a',
-                            'explanation': 'The correct answer follows the source and the distractors change it.',
-                            'source_snippet': 'The source explains the supported idea.',
-                        }
-                        for index in range(4)
-                    ],
-                },
-                fallback_title='Unvaried',
+                payload,
+                fallback_title='Grounding',
+                require_source_snippet=True,
+                source_text=source_text,
             )
 
 

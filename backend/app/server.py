@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import re
 import time
 import uuid
@@ -21,6 +22,8 @@ _QUIZ_TARGET_QUESTION_COUNT = 8
 _QUIZ_MIN_SOURCE_WORDS = 35
 _QUIZ_LIMITED_SOURCE_WORDS = 100
 _QUIZ_OPTION_MAX_WORDS = 16
+_QUIZ_PROMPT_MAX_WORDS = 32
+_QUIZ_EXPLANATION_MAX_WORDS = 80
 _SLIDE_TARGET_COUNT = 6
 _SLIDE_MIN_SOURCE_WORDS = 35
 _SLIDE_LIMITED_SOURCE_WORDS = 120
@@ -106,10 +109,11 @@ _QUIZ_SYSTEM_PROMPT = (
     'and "Which comparison is accurate..." over generic recall prompts. '
     'Wrong options must be plausible close distractors that become clearly wrong after reading the source. '
     'Avoid raw full source chunks as answer options; keep prompts and options short enough to read on a phone. '
-    'Vary the correct option position instead of making every answer A. '
+    'Use option ids a, b, c, and d in display order, and vary the correct option position. '
+    'Do not use a repeated answer-key sequence such as A-B-C-D-A-B-C-D. '
     'Avoid true_false questions unless the false option is meaningful; never make all true_false answers True. '
     'Every explanation must explain why the correct answer is right and why a tempting distractor would be wrong. '
-    'Every source_snippet must quote or closely paraphrase the provided source in under 25 words. '
+    'Every source_snippet must be an exact quotation from the provided source in under 25 words. '
     'Avoid generic prompts such as "What is the main topic?" or questions answerable without reading the source.'
 )
 _SLIDES_SYSTEM_PROMPT = (
@@ -937,12 +941,33 @@ def _attempt_quiz_generation_with_llm(
             source_warning=source_warning,
         )
         generated_payload = _extract_provider_quiz_payload(payload)
-        return _ProviderAttempt(
-            payload=_normalize_generated_quiz_payload(
+        try:
+            normalized_payload = _normalize_generated_quiz_payload(
                 generated_payload,
                 fallback_title=title,
                 require_source_snippet=True,
-            ),
+                source_text=source_text,
+            )
+        except ValueError as quality_exception:
+            repaired_payload = _call_openai_compatible_quiz_provider(
+                api_key=api_key,
+                model=model,
+                base_url=base_url,
+                title=title,
+                source_text=source_text,
+                source_mode=source_mode,
+                source_warning=source_warning,
+                previous_payload=generated_payload,
+                quality_feedback=_quiz_quality_feedback(str(quality_exception)),
+            )
+            normalized_payload = _normalize_generated_quiz_payload(
+                _extract_provider_quiz_payload(repaired_payload),
+                fallback_title=title,
+                require_source_snippet=True,
+                source_text=source_text,
+            )
+        return _ProviderAttempt(
+            payload=_randomize_quiz_option_positions(normalized_payload),
             model=model,
         )
     except Exception as exception:
@@ -964,6 +989,8 @@ def _call_openai_compatible_quiz_provider(
     source_text: str,
     source_mode: str,
     source_warning: str | None,
+    previous_payload: dict[str, Any] | None = None,
+    quality_feedback: str | None = None,
 ) -> dict[str, Any]:
     request_payload = {
         'model': model,
@@ -972,6 +999,8 @@ def _call_openai_compatible_quiz_provider(
             source_text=source_text,
             source_mode=source_mode,
             source_warning=source_warning,
+            previous_payload=previous_payload,
+            quality_feedback=quality_feedback,
         ),
         'response_format': {'type': 'json_object'},
     }
@@ -991,9 +1020,11 @@ def _build_llm_quiz_messages(
     source_text: str,
     source_mode: str,
     source_warning: str | None,
+    previous_payload: dict[str, Any] | None = None,
+    quality_feedback: str | None = None,
 ) -> list[dict[str, str]]:
     warning = f'\nSource limitation: {source_warning}' if source_warning else ''
-    return [
+    messages = [
         {
             'role': 'system',
             'content': _QUIZ_SYSTEM_PROMPT,
@@ -1007,6 +1038,24 @@ def _build_llm_quiz_messages(
             ),
         },
     ]
+    if previous_payload is not None and quality_feedback is not None:
+        messages.extend(
+            [
+                {
+                    'role': 'assistant',
+                    'content': json.dumps(previous_payload, ensure_ascii=False),
+                },
+                {
+                    'role': 'user',
+                    'content': (
+                        'Revise the JSON quiz once. Preserve source-grounded questions, '
+                        f'but correct this quality issue: {quality_feedback} '
+                        'Return the complete corrected JSON object only.'
+                    ),
+                },
+            ]
+        )
+    return messages
 
 
 def _generate_slides_with_llm(
@@ -1182,7 +1231,7 @@ def _generate_quiz_deterministic(
 
     for index in range(target_count):
         source = segments[index % len(segments)]
-        correct_index = index % 4
+        correct_index = 0
         options = _quiz_multiple_choice_options(
             source=source,
             segments=segments,
@@ -1211,8 +1260,9 @@ def _generate_quiz_deterministic(
             'questions': questions,
         },
         fallback_title=title,
+        source_text=source_text,
     )
-    return normalized
+    return _randomize_quiz_option_positions(normalized)
 
 
 def _generate_slides_deterministic(
@@ -1773,6 +1823,7 @@ def _normalize_generated_quiz_payload(
     *,
     fallback_title: str,
     require_source_snippet: bool = False,
+    source_text: str | None = None,
 ) -> dict[str, Any]:
     quiz_title = _string_or_none(payload.get('quiz_title')) or f'{fallback_title} Quiz'
     source_summary = (
@@ -1785,6 +1836,7 @@ def _normalize_generated_quiz_payload(
 
     questions: list[dict[str, Any]] = []
     used_question_ids: set[str] = set()
+    used_prompts: set[str] = set()
     for index, raw_question in enumerate(raw_questions):
         if not isinstance(raw_question, dict):
             continue
@@ -1792,6 +1844,9 @@ def _normalize_generated_quiz_payload(
         question_type = _normalize_question_type(raw_question.get('question_type'))
         prompt = _quality_checked_quiz_prompt(raw_question.get('prompt'))
         if question_type is None or prompt is None:
+            continue
+        normalized_prompt = _normalize_comparison_text(prompt)
+        if normalized_prompt in used_prompts:
             continue
 
         raw_options = raw_question.get('options')
@@ -1822,6 +1877,7 @@ def _normalize_generated_quiz_payload(
             raw_question.get('source_snippet'),
             map_title=quiz_title,
             fallback_title=fallback_title,
+            source_text=source_text,
         )
         if require_source_snippet and source_snippet is None:
             continue
@@ -1830,17 +1886,18 @@ def _normalize_generated_quiz_payload(
         if question_id in used_question_ids:
             question_id = f'q{index + 1}'
         used_question_ids.add(question_id)
+        used_prompts.add(normalized_prompt)
 
         questions.append(
             {
                 'id': question_id,
                 'question_type': question_type,
-                'prompt': prompt,
+                'prompt': _limit_words(prompt, _QUIZ_PROMPT_MAX_WORDS),
                 'difficulty': _string_or_none(raw_question.get('difficulty'))
                 or 'university_revision',
                 'options': options,
                 'correct_option_id': correct_option_ids[0],
-                'explanation': explanation,
+                'explanation': _limit_words(explanation, _QUIZ_EXPLANATION_MAX_WORDS),
                 'source_snippet': source_snippet,
             }
         )
@@ -1850,10 +1907,6 @@ def _normalize_generated_quiz_payload(
     if len(questions) < 4:
         raise ValueError('generated quiz payload must include at least four valid questions')
 
-    correct_positions = {question['correct_option_id'] for question in questions}
-    if len(questions) >= 4 and len(correct_positions) == 1:
-        raise ValueError('generated quiz payload must vary correct option positions')
-
     true_false_answers = [
         option['text'].strip().lower()
         for question in questions
@@ -1861,8 +1914,8 @@ def _normalize_generated_quiz_payload(
         for option in question['options']
         if option['is_correct']
     ]
-    if len(true_false_answers) >= 2 and all(answer == 'true' for answer in true_false_answers):
-        raise ValueError('generated quiz payload must not make every true/false answer true')
+    if len(true_false_answers) >= 2 and len(set(true_false_answers)) == 1:
+        raise ValueError('generated quiz payload must vary true/false answers')
 
     return {
         'quiz_title': quiz_title,
@@ -1874,12 +1927,18 @@ def _normalize_generated_quiz_payload(
 def _normalize_quiz_options(raw_options: list[Any]) -> list[dict[str, Any]]:
     options: list[dict[str, Any]] = []
     used_ids: set[str] = set()
+    used_text: set[str] = set()
     for index, raw_option in enumerate(raw_options):
         if not isinstance(raw_option, dict):
             continue
         text = _string_or_none(raw_option.get('text'))
         if text is None:
             continue
+        text = _limit_words(text, _QUIZ_OPTION_MAX_WORDS)
+        normalized_text = _normalize_comparison_text(text)
+        if normalized_text in used_text:
+            continue
+        used_text.add(normalized_text)
         option_id = _string_or_none(raw_option.get('id')) or chr(ord('a') + index)
         option_id = option_id.lower()
         if option_id in used_ids:
@@ -1912,6 +1971,134 @@ def _quality_checked_quiz_prompt(value: Any) -> str | None:
     return prompt
 
 
+def _quiz_quality_feedback(failure_reason: str) -> str:
+    if 'source' in failure_reason:
+        return (
+            'Every question needs a short source_snippet copied exactly from the supplied source. '
+            'Remove unsupported questions rather than inventing evidence.'
+        )
+    if 'four valid questions' in failure_reason:
+        return (
+            'Return at least four complete, distinct questions with the required option count, '
+            'one correct answer, a useful explanation, and source evidence.'
+        )
+    if 'true/false' in failure_reason:
+        return 'Balance True and False correct answers instead of repeating the same truth value.'
+    return (
+        'Remove duplicate or generic questions, keep options distinct, and ensure every answer '
+        'is supported by the supplied source.'
+    )
+
+
+def _randomize_quiz_option_positions(
+    payload: dict[str, Any],
+    *,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    position_rng = rng or random.SystemRandom()
+    raw_questions = payload.get('questions')
+    if not isinstance(raw_questions, list):
+        raise ValueError('generated quiz payload must include a questions list')
+
+    questions = [dict(question) for question in raw_questions if isinstance(question, dict)]
+    multiple_choice_indexes = [
+        index
+        for index, question in enumerate(questions)
+        if question.get('question_type') == 'multiple_choice'
+    ]
+    target_positions = _balanced_quiz_answer_positions(
+        len(multiple_choice_indexes),
+        rng=position_rng,
+    )
+    target_by_question = dict(zip(multiple_choice_indexes, target_positions))
+
+    for question_index, question in enumerate(questions):
+        raw_options = question.get('options')
+        if not isinstance(raw_options, list):
+            continue
+        options = [dict(option) for option in raw_options if isinstance(option, dict)]
+        correct_options = [option for option in options if option.get('is_correct') is True]
+        if len(correct_options) != 1:
+            raise ValueError('generated quiz question must include exactly one correct option')
+
+        correct_option = correct_options[0]
+        distractors = [option for option in options if option is not correct_option]
+        position_rng.shuffle(distractors)
+        if question.get('question_type') == 'multiple_choice':
+            target_position = target_by_question[question_index]
+            ordered_options = distractors
+            ordered_options.insert(target_position, correct_option)
+        else:
+            ordered_options = options
+
+        option_ids = ['a', 'b', 'c', 'd']
+        relabelled_options: list[dict[str, Any]] = []
+        correct_option_id: str | None = None
+        for option_index, option in enumerate(ordered_options):
+            option_id = option_ids[option_index]
+            relabelled_option = {
+                **option,
+                'id': option_id,
+                'is_correct': option.get('is_correct') is True,
+            }
+            if relabelled_option['is_correct']:
+                correct_option_id = option_id
+            relabelled_options.append(relabelled_option)
+
+        question['options'] = relabelled_options
+        question['correct_option_id'] = correct_option_id
+
+    return {
+        **payload,
+        'questions': questions,
+    }
+
+
+def _balanced_quiz_answer_positions(
+    question_count: int,
+    *,
+    rng: random.Random,
+) -> list[int]:
+    positions = [index % 4 for index in range(question_count)]
+    if question_count < 2:
+        return positions
+
+    candidate = positions.copy()
+    for _ in range(64):
+        candidate = positions.copy()
+        rng.shuffle(candidate)
+        if not _is_predictable_quiz_answer_pattern(candidate):
+            return candidate
+
+    fallback = positions[::2] + positions[1::2]
+    return fallback if not _is_predictable_quiz_answer_pattern(fallback) else candidate
+
+
+def _is_predictable_quiz_answer_pattern(positions: list[int]) -> bool:
+    if len(positions) < 4:
+        return False
+    if any(
+        positions[index] == positions[index + 1] == positions[index + 2]
+        for index in range(len(positions) - 2)
+    ):
+        return True
+
+    steps = [
+        (positions[index + 1] - positions[index]) % 4
+        for index in range(len(positions) - 1)
+    ]
+    if steps and (all(step == 1 for step in steps) or all(step == 3 for step in steps)):
+        return True
+
+    for period in range(1, min(4, len(positions) // 2) + 1):
+        if all(
+            positions[index] == positions[index % period]
+            for index in range(period, len(positions))
+        ):
+            return True
+    return False
+
+
 def _quiz_target_count_for_segments(segments: list[str]) -> int:
     if len(segments) >= 5:
         return _QUIZ_TARGET_QUESTION_COUNT
@@ -1934,12 +2121,11 @@ def _quiz_multiple_choice_options(
         _quiz_mutated_statement(correct, question_index),
         correct=correct,
     )
-    _append_unique_quiz_option(
-        distractors,
-        _quiz_scope_shift_statement(source, question_index),
-        correct=correct,
-    )
-    for segment in _distractor_segments(segments, source):
+    other_segments = [segment for segment in segments if segment != source]
+    if other_segments:
+        offset = question_index % len(other_segments)
+        other_segments = other_segments[offset:] + other_segments[:offset]
+    for segment in other_segments:
         _append_unique_quiz_option(
             distractors,
             _quiz_option_from_segment(segment),
@@ -1948,10 +2134,11 @@ def _quiz_multiple_choice_options(
         if len(distractors) >= 3:
             break
 
+    concept = _quiz_concept_label(source)
     fallback_distractors = [
-        'The source treats this as a naming preference rather than a modeling decision.',
-        'This point applies only after implementation details have already been finalized.',
-        'The source presents this as separate from entities, attributes, and relationships.',
+        f'The source rejects its stated description of {concept}.',
+        f'The source presents {concept} as unrelated to the topic.',
+        f'The source states that {concept} has no role in the described process.',
     ]
     fallback_index = 0
     while len(distractors) < 3:
@@ -1970,20 +2157,21 @@ def _quiz_multiple_choice_options(
 def _quiz_prompt_for_segment(source: str, index: int) -> str:
     concept = _quiz_concept_label(source)
     templates = [
-        'Which statement best explains the source idea about {concept}?',
-        'What is the main consequence of the source idea about {concept}?',
-        'Which comparison is accurate based on the source evidence about {concept}?',
-        'Which situation best applies the source idea about {concept}?',
-        'Which statement best explains why {concept} matters in this excerpt?',
-        'What conclusion is best supported about {concept}?',
-        'Which statement clarifies the relationship described for {concept}?',
-        'Which option best distinguishes {concept} from a weaker reading of the source?',
+        'According to the source, which statement is accurate about {concept}?',
+        'Which statement is directly supported about {concept}?',
+        'What does the source state about {concept}?',
+        'Which description best matches {concept} in the source?',
+        'Which source-backed statement correctly describes {concept}?',
+        'What conclusion is directly supported about {concept}?',
+        'Which statement accurately describes the role of {concept}?',
+        'Which option preserves the source meaning about {concept}?',
     ]
     return templates[index % len(templates)].format(concept=concept)
 
 
 def _quiz_concept_label(source: str) -> str:
     cleaned = re.sub(r'^[A-Za-z ]+:\s*', '', source).strip()
+    separator_matches: list[tuple[int, str]] = []
     for separator in [
         ' describes ',
         ' represents ',
@@ -1992,6 +2180,21 @@ def _quiz_concept_label(source: str) -> str:
         ' improves ',
         ' connects ',
         ' connect ',
+        ' converts ',
+        ' absorbs ',
+        ' produces ',
+        ' produce ',
+        ' regulates ',
+        ' regulate ',
+        ' releases ',
+        ' represents ',
+        ' represent ',
+        ' describes ',
+        ' states ',
+        ' fixes ',
+        ' splits ',
+        ' limits ',
+        ' limit ',
         ' uses ',
         ' are ',
         ' is ',
@@ -2002,7 +2205,11 @@ def _quiz_concept_label(source: str) -> str:
         if match:
             prefix = cleaned[: match.start()].strip()
             if prefix and _normalize_comparison_text(prefix) not in {'it', 'this', 'that'}:
-                return _limit_words(prefix.rstrip('.,;:'), 5)
+                separator_matches.append((match.start(), prefix))
+
+    if separator_matches:
+        _, prefix = min(separator_matches, key=lambda item: item[0])
+        return _limit_words(prefix.rstrip('.,;:'), 5)
 
     label = _limit_words(cleaned, 5).rstrip('.,;:')
     if _normalize_comparison_text(label) in {'it', 'this', 'that'}:
@@ -2018,56 +2225,40 @@ def _quiz_option_from_segment(segment: str) -> str:
 
 def _quiz_mutated_statement(correct: str, question_index: int) -> str:
     replacements = [
-        ('more abstract than', 'less abstract than'),
-        ('direct, easy-to-understand', 'indirect and implementation-specific'),
-        ('translates readily', 'does not translate readily'),
-        ('without knowing', 'only after knowing'),
-        ('autonomous existence', 'dependent existence'),
-        ('logical links', 'physical copies'),
-        ('iterative', 'single-pass'),
-        ('nontechnical people', 'only database specialists'),
-        ('platform independent', 'platform dependent'),
-        ('many-to-many', 'one-to-one'),
-        ('bridge table', 'single attribute'),
-        ('foreign keys connect', 'foreign keys separate'),
-        ('primary keys uniquely identify', 'primary keys loosely describe'),
-        ('isolation helps', 'isolation prevents'),
-        ('resource pooling improves', 'resource pooling reduces'),
-        ('hypervisor manages', 'hypervisor removes'),
+        (r'\bmore\b', 'less'),
+        (r'\bless\b', 'more'),
+        (r'\bincreases\b', 'decreases'),
+        (r'\bimproves\b', 'reduces'),
+        (r'\bsupports\b', 'prevents'),
+        (r'\benables\b', 'prevents'),
+        (r'\brequires\b', 'does not require'),
+        (r'\bcan\b', 'cannot'),
+        (r'\bare\b', 'are not'),
+        (r'\bis\b', 'is not'),
+        (r'\buses\b', 'does not use'),
+        (r'\bproduces\b', 'does not produce'),
+        (r'\breleases\b', 'does not release'),
+        (r'\bconnects\b', 'separates'),
     ]
     ordered_replacements = replacements[question_index % len(replacements) :] + replacements[
         : question_index % len(replacements)
     ]
-    for old, new in ordered_replacements:
-        mutated = re.sub(re.escape(old), new, correct, count=1, flags=re.IGNORECASE)
+    for pattern, replacement in ordered_replacements:
+        mutated = re.sub(pattern, replacement, correct, count=1, flags=re.IGNORECASE)
         if mutated != correct:
             return _limit_words(mutated, _QUIZ_OPTION_MAX_WORDS)
 
     concept = _quiz_concept_label(correct)
     return _limit_words(
-        f'{concept} is mainly a label rather than a source-supported relationship.',
-        _QUIZ_OPTION_MAX_WORDS,
-    )
-
-
-def _quiz_scope_shift_statement(source: str, question_index: int) -> str:
-    concept = _quiz_concept_label(source)
-    templates = [
-        '{concept} matters only after the database platform has already been chosen.',
-        '{concept} is described as unrelated to the surrounding modeling process.',
-        '{concept} is mainly useful for memorizing terms rather than explaining relationships.',
-        '{concept} removes the need to compare entities, attributes, or relationships.',
-    ]
-    return _limit_words(
-        templates[question_index % len(templates)].format(concept=concept),
+        f'The source rejects the stated description of {concept}.',
         _QUIZ_OPTION_MAX_WORDS,
     )
 
 
 def _quiz_explanation(source: str, correct: str, distractor: str) -> str:
     return (
-        f'Source idea: "{source}" Correct: "{correct}" matches that idea. '
-        f'A tempting distractor is wrong because "{distractor}" changes, narrows, or overstates what the source says.'
+        f'The source states: "{source}" The answer "{correct}" preserves that meaning. '
+        f'"{distractor}" is not supported because it changes the scope, direction, or relationship in the source.'
     )
 
 
@@ -2109,17 +2300,6 @@ def _source_segments(source_text: str) -> list[str]:
         if _word_count(segment) >= 6
     ]
     return [_limit_words(segment, _MAX_EVIDENCE_WORDS) for segment in segments[:12]]
-
-
-def _distractor_segments(segments: list[str], correct: str) -> list[str]:
-    distractors = [segment for segment in segments if segment != correct]
-    if not distractors:
-        distractors = [
-            'The source does not provide enough support for this option.',
-            'This option changes the meaning of the source material.',
-            'This option is less directly supported by the source.',
-        ]
-    return distractors
 
 
 def _word_count(value: str) -> int:
