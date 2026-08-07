@@ -86,6 +86,9 @@ $$;
 
 revoke execute on function private.regex_escape(text) from public;
 revoke execute on function private.normalize_tag_name(text) from public;
+grant usage on schema private to authenticated;
+grant execute on function private.regex_escape(text) to authenticated;
+grant execute on function private.normalize_tag_name(text) to authenticated;
 
 -- App profile rows. Supabase Auth remains the source of truth for identity.
 create table if not exists public.profiles (
