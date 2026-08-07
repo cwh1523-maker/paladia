@@ -713,7 +713,7 @@ create or replace function public.rename_note_tag(
 )
 returns void
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -780,7 +780,7 @@ create or replace function public.delete_note_tag(
 )
 returns void
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
