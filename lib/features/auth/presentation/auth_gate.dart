@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/auth_screen.dart';
@@ -78,17 +79,16 @@ class _AuthBootstrapScreen extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
+                    SizedBox(
                       width: 74,
                       height: 74,
-                      decoration: BoxDecoration(
-                        color: tokens.brandSoft.withValues(alpha: 0.36),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.account_tree_rounded,
-                        color: tokens.brand,
-                        size: 38,
+                      child: SvgPicture.asset(
+                        'assets/branding/paladia_mark.svg',
+                        colorFilter: ColorFilter.mode(
+                          tokens.textPrimary,
+                          BlendMode.srcIn,
+                        ),
+                        semanticsLabel: 'Paladia',
                       ),
                     ),
                     const SizedBox(height: 18),
