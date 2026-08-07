@@ -1056,7 +1056,11 @@ class _NodeEvidenceSheet extends StatelessWidget {
                     message: 'No saved connections for this node.',
                   )
                 else
-                  ...details.connections.map(_ConnectionEvidenceItem.new),
+                  ...details.connectionGroups.map(
+                    (group) => group.isCollection
+                        ? _ExampleEvidenceCollection(group)
+                        : _ConnectionEvidenceItem(group.connections.single),
+                  ),
               ],
             ),
           ),
@@ -1275,6 +1279,125 @@ class _ConnectionEvidenceItem extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExampleEvidenceCollection extends StatelessWidget {
+  const _ExampleEvidenceCollection(this.group);
+
+  final MapEvidenceConnectionGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    final count = group.connections.length;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Semantics(
+        container: true,
+        label: 'Examples, $count connections',
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.surfaceTint,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.library_books_outlined,
+                      size: 17,
+                      color: tokens.studio,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        group.label,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
+                          fontSize: 15,
+                          height: 1.2,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    _SheetMetricPill(
+                      icon: Icons.account_tree_outlined,
+                      label: '$count',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Divider(height: 1, color: tokens.border),
+                const SizedBox(height: 2),
+                for (var index = 0; index < group.connections.length; index++)
+                  _ExampleEvidenceRow(
+                    connection: group.connections[index],
+                    showDivider: index < group.connections.length - 1,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExampleEvidenceRow extends StatelessWidget {
+  const _ExampleEvidenceRow({
+    required this.connection,
+    required this.showDivider,
+  });
+
+  final MapEvidenceConnection connection;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nexusTokens;
+    final evidence = connection.edge.evidence?.trim();
+    final connectedLabel = _displayNodeLabel(connection.connectedNode);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${connection.directionLabel} $connectedLabel',
+            style: TextStyle(
+              color: tokens.textPrimary,
+              fontSize: 13,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            evidence == null || evidence.isEmpty
+                ? 'No edge evidence was saved for this connection.'
+                : evidence,
+            style: TextStyle(
+              color: tokens.textSecondary,
+              fontSize: 13,
+              height: 1.45,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          if (showDivider) ...[
+            const SizedBox(height: 12),
+            Divider(height: 1, color: tokens.border),
+          ],
         ],
       ),
     );

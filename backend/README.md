@@ -216,7 +216,8 @@ Expected result:
 - The endpoint still returns only `map_title`, `nodes`, and `edges`.
 - The generated map opens normally in Flutter.
 - Node evidence and edge evidence appear in the generated-map evidence sheet when the provider supplies them.
-- Backend logs still show the standard generation event with node and edge counts.
+- Backend logs identify the output, generation path, and model, for example:
+  `output=map generation_mode=provider model=gemini-3.5-flash-lite fallback_reason=-`.
 
 Gemini-specific note:
 
@@ -234,6 +235,8 @@ Expected result:
 - The backend should fall back to deterministic map generation.
 - The response shape should remain `map_title`, `nodes`, and `edges`.
 - No provider-specific fields should appear in the response.
+- The matching backend log should show `generation_mode=deterministic_fallback` and a safe
+  `fallback_reason` such as `provider_http_error`, `provider_timeout`, or `provider_invalid_payload`.
 
 ### 4) Smoke-test pass criteria
 
@@ -276,7 +279,8 @@ If required smoke-test variables are missing, the script exits before making any
 - Validates bearer token against Supabase Auth (`/auth/v1/user`).
 - Verifies note ownership via Supabase REST (`/rest/v1/notes`) before generation.
 - Returns explicit statuses: `401` (invalid/missing token), `403` (forbidden), `404` (note not found), `500` (ownership-check failure or missing backend Supabase config).
-- Emits lightweight request logs for generation endpoint (`request_id`, masked `user`, `note_id`, status, elapsed ms, node/edge count on success).
+- Emits lightweight request logs for map, quiz, and slide generation (`request_id`, masked `user`,
+  `note_id`, status, elapsed ms, output count, `generation_mode`, model, and safe fallback reason).
 - Requires useful generated evidence and meaningful edge labels before accepting provider output; weak provider output falls back to deterministic generation without changing the public response shape.
 
 ## Flutter config

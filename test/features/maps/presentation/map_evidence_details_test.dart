@@ -128,5 +128,71 @@ void main() {
 
       expect(details.connections.single.displayLabel, 'related');
     });
+
+    test(
+      'groups repeated example relationship variants for concise review',
+      () {
+        final selected = node('node-a', 'Fact definition');
+        final space = node('node-b', 'Space fact');
+        final biology = node('node-c', 'Biology fact');
+        final history = node('node-d', 'History fact');
+        final details = buildMapEvidenceDetails(
+          selectedNode: selected,
+          data: MapCanvasData(
+            nodes: [selected, space, biology, history],
+            edges: [
+              edge(
+                id: 'edge-1',
+                sourceNodeId: 'node-b',
+                targetNodeId: 'node-a',
+                label: 'is example of',
+              ),
+              edge(
+                id: 'edge-2',
+                sourceNodeId: 'node-c',
+                targetNodeId: 'node-a',
+                label: 'is an example of',
+              ),
+              edge(
+                id: 'edge-3',
+                sourceNodeId: 'node-d',
+                targetNodeId: 'node-a',
+                label: 'illustrates',
+              ),
+            ],
+            positions: const {},
+          ),
+        );
+
+        expect(details.connectionGroups, hasLength(1));
+        expect(details.connectionGroups.single.label, 'Examples');
+        expect(details.connectionGroups.single.isCollection, isTrue);
+        expect(details.connectionGroups.single.connections, hasLength(3));
+      },
+    );
+
+    test('keeps a single example relationship as a regular connection', () {
+      final selected = node('node-a', 'Definition');
+      final example = node('node-b', 'Example');
+      final details = buildMapEvidenceDetails(
+        selectedNode: selected,
+        data: MapCanvasData(
+          nodes: [selected, example],
+          edges: [
+            edge(
+              id: 'edge-1',
+              sourceNodeId: 'node-b',
+              targetNodeId: 'node-a',
+              label: 'illustrates',
+            ),
+          ],
+          positions: const {},
+        ),
+      );
+
+      expect(details.connectionGroups, hasLength(1));
+      expect(details.connectionGroups.single.isCollection, isFalse);
+      expect(details.connectionGroups.single.label, 'illustrates');
+    });
   });
 }

@@ -1,6 +1,7 @@
 import json
+import logging
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.server import (
     _build_llm_quiz_messages,
@@ -13,11 +14,15 @@ from app.server import (
     _call_openai_compatible_slides_provider,
     _generate_map,
     _generate_map_deterministic,
+    _generate_map_with_trace,
     _generate_map_with_llm,
     _generate_quiz,
     _generate_quiz_deterministic,
+    _generate_quiz_with_trace,
     _generate_slides,
+    _generate_slides_with_trace,
     _load_json_object_from_text,
+    _log_generation_event,
     _normalize_generated_quiz_payload,
     _normalize_generated_slides_payload,
     _normalize_generated_map_payload,
@@ -334,20 +339,22 @@ class MapGenerationHelperTests(unittest.TestCase):
         self.assertEqual(messages[0]['role'], 'system')
         self.assertEqual(messages[1]['role'], 'user')
         system_prompt = messages[0]['content']
-        self.assertIn('extraction engine for Nexus', system_prompt)
+        self.assertIn('extraction engine for Paladia', system_prompt)
         self.assertIn('educational note-to-map app', system_prompt)
         self.assertIn('Return valid JSON only', system_prompt)
         self.assertIn('Do not use outside knowledge', system_prompt)
         self.assertIn('exactly map_title, nodes, and edges', system_prompt)
+        self.assertIn('Prefer fewer strong edges', system_prompt)
+        self.assertIn('leave genuinely independent concepts unconnected', system_prompt)
         self.assertIn('Copy evidence directly from the note for every node and every edge', system_prompt)
         self.assertIn('under 25 words', system_prompt)
-        self.assertIn('3 to 8 nodes and 2 to 10 edges', system_prompt)
+        self.assertIn('3 to 8 nodes and up to 10 edges', system_prompt)
         self.assertIn('simple stable node ids such as node_1, node_2, and node_3', system_prompt)
         self.assertIn('source_id and target_id matches an existing node id', system_prompt)
-        self.assertIn('Create an edge only when the note provides evidence', system_prompt)
+        self.assertIn('Create an edge only when the note explicitly supports', system_prompt)
         self.assertIn('causes, supports, depends on, contrasts with', system_prompt)
         self.assertIn('improves, reduces, or requires', system_prompt)
-        self.assertIn('Avoid vague edge labels', system_prompt)
+        self.assertIn('Avoid vague, malformed, or filler labels', system_prompt)
         self.assertIn('is a', system_prompt)
         self.assertIn('Title: Psychology', messages[1]['content'])
         self.assertIn('Note:\nCognitive psychology studies memory.', messages[1]['content'])
@@ -493,6 +500,98 @@ class MapGenerationHelperTests(unittest.TestCase):
         self.assertEqual(generated['map_title'], 'Provider Map')
         self.assertEqual(generated['nodes'][0]['evidence'], 'Recall improves with linked cues.')
         self.assertEqual(generated['edges'][0]['evidence'], 'linked cues')
+
+    def test_generation_trace_identifies_provider_model(self):
+        provider_payload = {
+            'map_title': 'Provider Map',
+            'nodes': [
+                {
+                    'id': 'core',
+                    'label': 'Recall',
+                    'evidence': 'Recall improves with linked cues.',
+                },
+                {
+                    'id': 'cue',
+                    'label': 'Cue',
+                    'evidence': 'linked cues',
+                },
+            ],
+            'edges': [
+                {
+                    'source_id': 'core',
+                    'target_id': 'cue',
+                    'label': 'uses',
+                    'evidence': 'linked cues',
+                },
+            ],
+        }
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'secret-key',
+                    'LLM_MODEL': 'gemini-3.5-flash-lite',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', return_value=provider_payload),
+        ):
+            generated, trace = _generate_map_with_trace(
+                title='Recall',
+                content='Recall improves with linked cues.',
+            )
+
+        self.assertEqual(generated['map_title'], 'Provider Map')
+        self.assertEqual(trace.generation_mode, 'provider')
+        self.assertEqual(trace.model, 'gemini-3.5-flash-lite')
+        self.assertIsNone(trace.fallback_reason)
+
+    def test_generation_trace_records_timeout_fallback_without_sensitive_data(self):
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'secret-key',
+                    'LLM_MODEL': 'gemini-3.5-flash-lite',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch('app.server._call_openai_compatible_provider', side_effect=TimeoutError),
+        ):
+            _, trace = _generate_map_with_trace(
+                title='Timeout',
+                content='Provider timed out, so a deterministic map remains available.',
+            )
+
+        self.assertEqual(trace.generation_mode, 'deterministic_fallback')
+        self.assertEqual(trace.model, 'gemini-3.5-flash-lite')
+        self.assertEqual(trace.fallback_reason, 'provider_timeout')
+
+    def test_generation_event_logs_safe_provider_metadata(self):
+        logger = Mock(spec=logging.Logger)
+
+        _log_generation_event(
+            logger=logger,
+            request_id='request-1',
+            status_code=200,
+            reason='ok',
+            elapsed_ms=42,
+            generation_mode='deterministic_fallback',
+            model='gemini-3.5-flash-lite',
+            fallback_reason='provider_timeout',
+            output_type='map',
+        )
+
+        message = logger.info.call_args.args[0]
+        self.assertIn('output=map', message)
+        self.assertIn('generation_mode=deterministic_fallback', message)
+        self.assertIn('model=gemini-3.5-flash-lite', message)
+        self.assertIn('fallback_reason=provider_timeout', message)
+        self.assertNotIn('secret', message)
 
     def test_generation_falls_back_when_provider_call_fails(self):
         with (
@@ -938,6 +1037,78 @@ class MapGenerationHelperTests(unittest.TestCase):
                 require_evidence=True,
             )
 
+    def test_facts_fixture_rejects_malformed_example_relationships(self):
+        source = (
+            'A fact is an objective, verifiable piece of information. '
+            'Space: There are more trees on Earth than stars in the Milky Way. '
+            'Biology: Bananas are technically berries, but strawberries are not.'
+        )
+        with self.assertRaises(ValueError):
+            _normalize_generated_map_payload(
+                {
+                    'map_title': 'Facts Map',
+                    'nodes': [
+                        {'id': 'definition', 'label': 'Fact definition', 'evidence': 'A fact is an objective, verifiable piece of information.'},
+                        {'id': 'space', 'label': 'Space fact', 'evidence': 'Space: There are more trees on Earth than stars in the Milky Way.'},
+                        {'id': 'biology', 'label': 'Biology fact', 'evidence': 'Biology: Bananas are technically berries, but strawberries are not.'},
+                    ],
+                    'edges': [
+                        {'source_id': 'space', 'target_id': 'definition', 'label': 'is example of', 'evidence': 'Space: There are more trees on Earth than stars in the Milky Way.'},
+                        {'source_id': 'biology', 'target_id': 'definition', 'label': 'is example of', 'evidence': 'Biology: Bananas are technically berries, but strawberries are not.'},
+                    ],
+                },
+                fallback_title='Facts',
+                require_evidence=True,
+                source_text=source,
+            )
+
+    def test_erd_fixture_rejects_repeated_low_information_relationships(self):
+        source = (
+            'Entity relationship modeling represents entities, attributes, and relationships. '
+            'Peter Chen developed the original ERD format in 1976. '
+            'The relational format evolved later. '
+            'Information Engineering is another ERD format.'
+        )
+        with self.assertRaises(ValueError):
+            _normalize_generated_map_payload(
+                {
+                    'map_title': 'Entity Relationship Model Map',
+                    'nodes': [
+                        {'id': 'erd', 'label': 'Entity Relationship Model', 'evidence': 'Entity relationship modeling represents entities, attributes, and relationships.'},
+                        {'id': 'chen', 'label': "Chen's format", 'evidence': 'Peter Chen developed the original ERD format in 1976.'},
+                        {'id': 'relational', 'label': 'Relational format', 'evidence': 'The relational format evolved later.'},
+                        {'id': 'ie', 'label': 'Information Engineering', 'evidence': 'Information Engineering is another ERD format.'},
+                    ],
+                    'edges': [
+                        {'source_id': 'chen', 'target_id': 'erd', 'label': 'supports', 'evidence': 'Peter Chen developed the original ERD format in 1976.'},
+                        {'source_id': 'relational', 'target_id': 'erd', 'label': 'supports', 'evidence': 'The relational format evolved later.'},
+                        {'source_id': 'ie', 'target_id': 'erd', 'label': 'supports', 'evidence': 'Information Engineering is another ERD format.'},
+                    ],
+                },
+                fallback_title='Entity Relationship Model',
+                require_evidence=True,
+                source_text=source,
+            )
+
+    def test_provider_evidence_must_appear_in_source_material(self):
+        with self.assertRaises(ValueError):
+            _normalize_generated_map_payload(
+                {
+                    'map_title': 'Memory Map',
+                    'nodes': [
+                        {
+                            'id': 'memory',
+                            'label': 'Working memory',
+                            'evidence': 'This quotation was invented by the provider.',
+                        },
+                    ],
+                    'edges': [],
+                },
+                fallback_title='Memory',
+                require_evidence=True,
+                source_text='Working memory briefly stores information.',
+            )
+
     def test_normalize_provider_payload_trims_evidence_with_meaningful_label(self):
         long_evidence = (
             'Working memory stores small amounts of information temporarily while learners solve '
@@ -997,6 +1168,22 @@ class MapGenerationHelperTests(unittest.TestCase):
 
 
 class QuizGenerationHelperTests(unittest.TestCase):
+    def test_quiz_trace_identifies_disabled_provider_fallback(self):
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'disabled'}, clear=True):
+            generated, trace = _generate_quiz_with_trace(
+                title='ERD',
+                source_text=(
+                    'Entities have attributes and relationships. Cardinality explains how many '
+                    'instances participate. Primary keys identify records and foreign keys connect tables.'
+                ),
+                source_mode='note',
+                source_warning=None,
+            )
+
+        self.assertTrue(generated['questions'])
+        self.assertEqual(trace.generation_mode, 'deterministic_fallback')
+        self.assertEqual(trace.fallback_reason, 'provider_disabled')
+
     def test_quiz_source_material_prioritizes_pdf_and_warns_when_limited(self):
         material = _build_quiz_source_material(
             pdf_source_text='PDF source explains entities and relationships. ' * 8,
@@ -1139,6 +1326,24 @@ class QuizGenerationHelperTests(unittest.TestCase):
 
 
 class SlideGenerationHelperTests(unittest.TestCase):
+    def test_slides_trace_identifies_disabled_provider_fallback(self):
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'disabled'}, clear=True):
+            generated, trace = _generate_slides_with_trace(
+                title='ERD',
+                source_text=(
+                    'Entities have attributes and relationships. Cardinality explains how many '
+                    'instances participate. Primary keys identify records and foreign keys connect tables.'
+                ),
+                source_mode='note',
+                source_warning=None,
+                style='academic',
+                include_evidence=True,
+            )
+
+        self.assertTrue(generated['slides'])
+        self.assertEqual(trace.generation_mode, 'deterministic_fallback')
+        self.assertEqual(trace.fallback_reason, 'provider_disabled')
+
     def test_slides_source_material_prioritizes_pdf_and_warns_when_limited(self):
         material = _build_slides_source_material(
             pdf_source_text='PDF source explains entities and relationships. ' * 8,

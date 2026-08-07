@@ -41,6 +41,73 @@ class MapEvidenceDetails {
 
   final MapNodeModel selectedNode;
   final List<MapEvidenceConnection> connections;
+
+  List<MapEvidenceConnectionGroup> get connectionGroups {
+    final examples = <MapEvidenceConnection>[];
+    final groups = <MapEvidenceConnectionGroup>[];
+    var exampleInsertIndex = -1;
+
+    for (final connection in connections) {
+      if (_isExampleRelationship(connection.displayLabel)) {
+        if (exampleInsertIndex == -1) {
+          exampleInsertIndex = groups.length;
+        }
+        examples.add(connection);
+      } else {
+        groups.add(MapEvidenceConnectionGroup.single(connection));
+      }
+    }
+
+    if (examples.length > 1) {
+      groups.insert(
+        exampleInsertIndex,
+        MapEvidenceConnectionGroup.examples(examples),
+      );
+    } else if (examples.length == 1) {
+      groups.insert(
+        exampleInsertIndex,
+        MapEvidenceConnectionGroup.single(examples.single),
+      );
+    }
+    return groups;
+  }
+}
+
+class MapEvidenceConnectionGroup {
+  const MapEvidenceConnectionGroup._({
+    required this.label,
+    required this.connections,
+    required this.isCollection,
+  });
+
+  factory MapEvidenceConnectionGroup.single(MapEvidenceConnection connection) {
+    return MapEvidenceConnectionGroup._(
+      label: connection.displayLabel,
+      connections: [connection],
+      isCollection: false,
+    );
+  }
+
+  factory MapEvidenceConnectionGroup.examples(
+    List<MapEvidenceConnection> connections,
+  ) {
+    return MapEvidenceConnectionGroup._(
+      label: 'Examples',
+      connections: List.unmodifiable(connections),
+      isCollection: true,
+    );
+  }
+
+  final String label;
+  final List<MapEvidenceConnection> connections;
+  final bool isCollection;
+}
+
+bool _isExampleRelationship(String label) {
+  final normalized = label.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  return normalized == 'illustrates' ||
+      normalized == 'is example of' ||
+      normalized == 'is an example of';
 }
 
 MapEvidenceDetails buildMapEvidenceDetails({

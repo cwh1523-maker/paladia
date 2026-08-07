@@ -6,6 +6,7 @@ import os
 import re
 import time
 import uuid
+from dataclasses import dataclass
 from urllib import error, parse, request as urlrequest
 from typing import Any
 
@@ -34,14 +35,20 @@ _VAGUE_EDGE_LABELS = {
     'has',
     'is',
     'is a',
+    'is an example of',
+    'is example of',
     'linked',
     'linked to',
     'mentions',
     'related',
     'related to',
 }
+_REPEAT_SENSITIVE_EDGE_LABELS = {
+    'illustrates',
+    'supports',
+}
 _LLM_SYSTEM_PROMPT = (
-    'You are an extraction engine for Nexus, an educational note-to-map app. '
+    'You are an extraction engine for Paladia, an educational note-to-map app. '
     'Create an evidence-grounded concept map using only the provided note. '
     'Do not use outside knowledge, assumptions, or facts that are not present in the note. '
     'Return valid JSON only, with no markdown, code fences, prose, or explanation. '
@@ -49,14 +56,19 @@ _LLM_SYSTEM_PROMPT = (
     'Each node must include id, label, body, node_type, x, y, and evidence. '
     'Each edge must include source_id, target_id, label, edge_type, and evidence. '
     'Copy evidence directly from the note for every node and every edge; prefer short quotes under 25 words. '
-    'Use 3 to 8 nodes and 2 to 10 edges unless the note is too short. '
+    'Use 3 to 8 nodes and up to 10 edges when the note supports them. '
     'Prefer meaningful educational concepts over generic words or section labels. '
     'Use simple stable node ids such as node_1, node_2, and node_3. '
     'Ensure every edge source_id and target_id matches an existing node id. '
-    'Create an edge only when the note provides evidence for that relationship. '
-    'Prefer specific edge labels such as causes, supports, depends on, contrasts with, '
-    'leads to, is part of, is example of, explains, improves, reduces, or requires. '
-    'Avoid vague edge labels like related to, connected to, associated with, or is a unless no clearer relationship exists.'
+    'Create an edge only when the note explicitly supports a meaningful directional relationship. '
+    'Prefer fewer strong edges over forcing every concept into one connected graph. '
+    'Use short grammatical labels that explain the relationship, such as causes, supports, '
+    'depends on, contrasts with, leads to, is part of, explains, improves, reduces, or requires. '
+    'Do not connect concepts merely because they appear in the same note. '
+    'For definition-plus-example lists, use illustrates only when the source explicitly frames an example, '
+    'and leave genuinely independent concepts unconnected. '
+    'Avoid vague, malformed, or filler labels such as related to, connected to, associated with, '
+    'is a, is example of, or is an example of.'
 )
 _QUIZ_SYSTEM_PROMPT = (
     'You are an extraction engine for Nexus, an educational revision app. '
@@ -110,6 +122,20 @@ _GENERIC_QUIZ_PROMPT_FRAGMENTS = {
     'what does the text discuss',
     'what is the passage about',
 }
+
+
+@dataclass(frozen=True)
+class _GenerationTrace:
+    generation_mode: str
+    model: str | None = None
+    fallback_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class _ProviderAttempt:
+    payload: dict[str, Any] | None
+    model: str | None = None
+    failure_reason: str | None = None
 
 
 def create_app() -> Flask:
@@ -231,7 +257,10 @@ def create_app() -> Flask:
             )
             return jsonify({'error': 'ownership check failed'}), 500
 
-        generated_map = _generate_map(title=title, content=content)
+        generated_map, generation_trace = _generate_map_with_trace(
+            title=title,
+            content=content,
+        )
 
         response = (
             jsonify(
@@ -253,6 +282,10 @@ def create_app() -> Flask:
             elapsed_ms=_elapsed_ms(started_at),
             node_count=len(generated_map['nodes']),
             edge_count=len(generated_map['edges']),
+            output_type='map',
+            generation_mode=generation_trace.generation_mode,
+            model=generation_trace.model,
+            fallback_reason=generation_trace.fallback_reason,
         )
         return response
 
@@ -390,7 +423,7 @@ def create_app() -> Flask:
             )
             return jsonify({'error': 'ownership check failed'}), 500
 
-        generated_quiz = _generate_quiz(
+        generated_quiz, generation_trace = _generate_quiz_with_trace(
             title=title,
             source_text=source_material['source_text'],
             source_mode=source_material['source_mode'],
@@ -413,6 +446,10 @@ def create_app() -> Flask:
             reason='ok',
             elapsed_ms=_elapsed_ms(started_at),
             question_count=len(generated_quiz['questions']),
+            output_type='quiz',
+            generation_mode=generation_trace.generation_mode,
+            model=generation_trace.model,
+            fallback_reason=generation_trace.fallback_reason,
         )
         return jsonify(response_payload), 200
 
@@ -552,7 +589,7 @@ def create_app() -> Flask:
             )
             return jsonify({'error': 'ownership check failed'}), 500
 
-        generated_deck = _generate_slides(
+        generated_deck, generation_trace = _generate_slides_with_trace(
             title=title,
             source_text=source_material['source_text'],
             source_mode=source_material['source_mode'],
@@ -580,6 +617,10 @@ def create_app() -> Flask:
             reason='ok',
             elapsed_ms=_elapsed_ms(started_at),
             slide_count=len(generated_deck['slides']),
+            output_type='slides',
+            generation_mode=generation_trace.generation_mode,
+            model=generation_trace.model,
+            fallback_reason=generation_trace.fallback_reason,
         )
         return jsonify(response_payload), 200
 
@@ -587,10 +628,26 @@ def create_app() -> Flask:
 
 
 def _generate_map(*, title: str, content: str) -> dict[str, Any]:
-    generated_map = _generate_map_with_llm(title=title, content=content)
-    if generated_map is not None:
-        return generated_map
-    return _generate_map_deterministic(title=title, content=content)
+    generated_map, _ = _generate_map_with_trace(title=title, content=content)
+    return generated_map
+
+
+def _generate_map_with_trace(
+    *,
+    title: str,
+    content: str,
+) -> tuple[dict[str, Any], _GenerationTrace]:
+    attempt = _attempt_map_generation_with_llm(title=title, content=content)
+    if attempt.payload is not None:
+        return attempt.payload, _GenerationTrace(
+            generation_mode='provider',
+            model=attempt.model,
+        )
+    return _generate_map_deterministic(title=title, content=content), _GenerationTrace(
+        generation_mode='deterministic_fallback',
+        model=attempt.model,
+        fallback_reason=attempt.failure_reason or 'provider_unavailable',
+    )
 
 
 def _build_quiz_source_material(
@@ -678,18 +735,41 @@ def _generate_quiz(
     source_mode: str,
     source_warning: str | None,
 ) -> dict[str, Any]:
-    generated_quiz = _generate_quiz_with_llm(
+    generated_quiz, _ = _generate_quiz_with_trace(
         title=title,
         source_text=source_text,
         source_mode=source_mode,
         source_warning=source_warning,
     )
-    if generated_quiz is not None:
-        return generated_quiz
+    return generated_quiz
+
+
+def _generate_quiz_with_trace(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> tuple[dict[str, Any], _GenerationTrace]:
+    attempt = _attempt_quiz_generation_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+    )
+    if attempt.payload is not None:
+        return attempt.payload, _GenerationTrace(
+            generation_mode='provider',
+            model=attempt.model,
+        )
     return _generate_quiz_deterministic(
         title=title,
         source_text=source_text,
         source_warning=source_warning,
+    ), _GenerationTrace(
+        generation_mode='deterministic_fallback',
+        model=attempt.model,
+        fallback_reason=attempt.failure_reason or 'provider_unavailable',
     )
 
 
@@ -702,7 +782,7 @@ def _generate_slides(
     style: str,
     include_evidence: bool,
 ) -> dict[str, Any]:
-    generated_deck = _generate_slides_with_llm(
+    generated_deck, _ = _generate_slides_with_trace(
         title=title,
         source_text=source_text,
         source_mode=source_mode,
@@ -710,14 +790,83 @@ def _generate_slides(
         style=style,
         include_evidence=include_evidence,
     )
-    if generated_deck is not None:
-        return generated_deck
+    return generated_deck
+
+
+def _generate_slides_with_trace(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+    style: str,
+    include_evidence: bool,
+) -> tuple[dict[str, Any], _GenerationTrace]:
+    attempt = _attempt_slides_generation_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+        style=style,
+        include_evidence=include_evidence,
+    )
+    if attempt.payload is not None:
+        return attempt.payload, _GenerationTrace(
+            generation_mode='provider',
+            model=attempt.model,
+        )
     return _generate_slides_deterministic(
         title=title,
         source_text=source_text,
         source_warning=source_warning,
         include_evidence=include_evidence,
+    ), _GenerationTrace(
+        generation_mode='deterministic_fallback',
+        model=attempt.model,
+        fallback_reason=attempt.failure_reason or 'provider_unavailable',
     )
+
+
+def _provider_settings() -> tuple[tuple[str, str, str] | None, str | None]:
+    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
+    if provider in _LLM_PROVIDER_DISABLED_VALUES:
+        return None, 'provider_disabled'
+    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
+        return None, 'unsupported_provider'
+
+    api_key = os.getenv('LLM_API_KEY', '').strip()
+    model = os.getenv('LLM_MODEL', '').strip()
+    base_url = os.getenv('LLM_BASE_URL', '').strip()
+    if not api_key or not model or not base_url:
+        return None, 'missing_provider_config'
+    return (api_key, model, base_url), None
+
+
+def _is_expected_provider_exception(exception: Exception) -> bool:
+    return isinstance(
+        exception,
+        (
+            ValueError,
+            KeyError,
+            TypeError,
+            error.URLError,
+            error.HTTPError,
+            json.JSONDecodeError,
+            TimeoutError,
+        ),
+    )
+
+
+def _provider_failure_reason(exception: Exception) -> str:
+    if isinstance(exception, error.HTTPError):
+        return 'provider_http_error'
+    if isinstance(exception, TimeoutError):
+        return 'provider_timeout'
+    if isinstance(exception, error.URLError):
+        return 'provider_network_error'
+    if isinstance(exception, json.JSONDecodeError):
+        return 'provider_invalid_json'
+    return 'provider_invalid_payload'
 
 
 def _generate_quiz_with_llm(
@@ -727,17 +876,25 @@ def _generate_quiz_with_llm(
     source_mode: str,
     source_warning: str | None,
 ) -> dict[str, Any] | None:
-    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
-    if provider in _LLM_PROVIDER_DISABLED_VALUES:
-        return None
-    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
-        return None
+    return _attempt_quiz_generation_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+    ).payload
 
-    api_key = os.getenv('LLM_API_KEY', '').strip()
-    model = os.getenv('LLM_MODEL', '').strip()
-    base_url = os.getenv('LLM_BASE_URL', '').strip()
-    if not api_key or not model or not base_url:
-        return None
+
+def _attempt_quiz_generation_with_llm(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+) -> _ProviderAttempt:
+    provider_settings, failure_reason = _provider_settings()
+    if provider_settings is None:
+        return _ProviderAttempt(payload=None, failure_reason=failure_reason)
+    api_key, model, base_url = provider_settings
 
     try:
         payload = _call_openai_compatible_quiz_provider(
@@ -750,21 +907,22 @@ def _generate_quiz_with_llm(
             source_warning=source_warning,
         )
         generated_payload = _extract_provider_quiz_payload(payload)
-        return _normalize_generated_quiz_payload(
-            generated_payload,
-            fallback_title=title,
-            require_source_snippet=True,
+        return _ProviderAttempt(
+            payload=_normalize_generated_quiz_payload(
+                generated_payload,
+                fallback_title=title,
+                require_source_snippet=True,
+            ),
+            model=model,
         )
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        error.URLError,
-        error.HTTPError,
-        json.JSONDecodeError,
-        TimeoutError,
-    ):
-        return None
+    except Exception as exception:
+        if not _is_expected_provider_exception(exception):
+            raise
+        return _ProviderAttempt(
+            payload=None,
+            model=model,
+            failure_reason=_provider_failure_reason(exception),
+        )
 
 
 def _call_openai_compatible_quiz_provider(
@@ -830,17 +988,29 @@ def _generate_slides_with_llm(
     style: str,
     include_evidence: bool,
 ) -> dict[str, Any] | None:
-    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
-    if provider in _LLM_PROVIDER_DISABLED_VALUES:
-        return None
-    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
-        return None
+    return _attempt_slides_generation_with_llm(
+        title=title,
+        source_text=source_text,
+        source_mode=source_mode,
+        source_warning=source_warning,
+        style=style,
+        include_evidence=include_evidence,
+    ).payload
 
-    api_key = os.getenv('LLM_API_KEY', '').strip()
-    model = os.getenv('LLM_MODEL', '').strip()
-    base_url = os.getenv('LLM_BASE_URL', '').strip()
-    if not api_key or not model or not base_url:
-        return None
+
+def _attempt_slides_generation_with_llm(
+    *,
+    title: str,
+    source_text: str,
+    source_mode: str,
+    source_warning: str | None,
+    style: str,
+    include_evidence: bool,
+) -> _ProviderAttempt:
+    provider_settings, failure_reason = _provider_settings()
+    if provider_settings is None:
+        return _ProviderAttempt(payload=None, failure_reason=failure_reason)
+    api_key, model, base_url = provider_settings
 
     try:
         payload = _call_openai_compatible_slides_provider(
@@ -855,22 +1025,23 @@ def _generate_slides_with_llm(
             include_evidence=include_evidence,
         )
         generated_payload = _extract_provider_slides_payload(payload)
-        return _normalize_generated_slides_payload(
-            generated_payload,
-            fallback_title=title,
-            include_evidence=include_evidence,
-            require_evidence=include_evidence,
+        return _ProviderAttempt(
+            payload=_normalize_generated_slides_payload(
+                generated_payload,
+                fallback_title=title,
+                include_evidence=include_evidence,
+                require_evidence=include_evidence,
+            ),
+            model=model,
         )
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        error.URLError,
-        error.HTTPError,
-        json.JSONDecodeError,
-        TimeoutError,
-    ):
-        return None
+    except Exception as exception:
+        if not _is_expected_provider_exception(exception):
+            raise
+        return _ProviderAttempt(
+            payload=None,
+            model=model,
+            failure_reason=_provider_failure_reason(exception),
+        )
 
 
 def _call_openai_compatible_slides_provider(
@@ -1092,17 +1263,14 @@ def _generate_slides_deterministic(
 
 
 def _generate_map_with_llm(*, title: str, content: str) -> dict[str, Any] | None:
-    provider = os.getenv('LLM_PROVIDER', '').strip().lower()
-    if provider in _LLM_PROVIDER_DISABLED_VALUES:
-        return None
-    if provider != _LLM_PROVIDER_OPENAI_COMPATIBLE:
-        return None
+    return _attempt_map_generation_with_llm(title=title, content=content).payload
 
-    api_key = os.getenv('LLM_API_KEY', '').strip()
-    model = os.getenv('LLM_MODEL', '').strip()
-    base_url = os.getenv('LLM_BASE_URL', '').strip()
-    if not api_key or not model or not base_url:
-        return None
+
+def _attempt_map_generation_with_llm(*, title: str, content: str) -> _ProviderAttempt:
+    provider_settings, failure_reason = _provider_settings()
+    if provider_settings is None:
+        return _ProviderAttempt(payload=None, failure_reason=failure_reason)
+    api_key, model, base_url = provider_settings
 
     try:
         payload = _call_openai_compatible_provider(
@@ -1114,22 +1282,28 @@ def _generate_map_with_llm(*, title: str, content: str) -> dict[str, Any] | None
         )
         generated_payload = _extract_provider_map_payload(payload)
         if _payload_has_unsafe_edges(generated_payload):
-            return None
-        return _normalize_generated_map_payload(
-            generated_payload,
-            fallback_title=title,
-            require_evidence=True,
+            return _ProviderAttempt(
+                payload=None,
+                model=model,
+                failure_reason='unsafe_provider_edges',
+            )
+        return _ProviderAttempt(
+            payload=_normalize_generated_map_payload(
+                generated_payload,
+                fallback_title=title,
+                require_evidence=True,
+                source_text=content,
+            ),
+            model=model,
         )
-    except (
-        ValueError,
-        KeyError,
-        TypeError,
-        error.URLError,
-        error.HTTPError,
-        json.JSONDecodeError,
-        TimeoutError,
-    ):
-        return None
+    except Exception as exception:
+        if not _is_expected_provider_exception(exception):
+            raise
+        return _ProviderAttempt(
+            payload=None,
+            model=model,
+            failure_reason=_provider_failure_reason(exception),
+        )
 
 
 def _call_openai_compatible_provider(
@@ -1885,6 +2059,7 @@ def _normalize_generated_map_payload(
     *,
     fallback_title: str,
     require_evidence: bool = False,
+    source_text: str | None = None,
 ) -> dict[str, Any]:
     map_title = _string_or_none(payload.get('map_title')) or f'{fallback_title} Map'
     raw_nodes = payload.get('nodes')
@@ -1921,6 +2096,7 @@ def _normalize_generated_map_payload(
             _raw_evidence_value(raw_node),
             map_title=map_title,
             fallback_title=fallback_title,
+            source_text=source_text,
         )
         if require_evidence and evidence is None:
             raise ValueError('generated map provider node must include evidence')
@@ -1951,6 +2127,7 @@ def _normalize_generated_map_payload(
             _raw_evidence_value(raw_edge),
             map_title=map_title,
             fallback_title=fallback_title,
+            source_text=source_text,
         )
         if require_evidence and evidence is None:
             continue
@@ -1973,6 +2150,8 @@ def _normalize_generated_map_payload(
 
     if require_evidence and len(nodes) > 1 and not edges:
         raise ValueError('generated map provider edges must include evidence')
+    if require_evidence and _has_overused_edge_labels(edges):
+        raise ValueError('generated map provider repeats low-information edge labels')
 
     return {
         'map_title': map_title,
@@ -1986,11 +2165,14 @@ def _quality_checked_evidence(
     *,
     map_title: str,
     fallback_title: str,
+    source_text: str | None = None,
 ) -> str | None:
     evidence = _string_or_none(value)
     if evidence is None:
         return None
     if _is_title_only_evidence(evidence, map_title=map_title, fallback_title=fallback_title):
+        return None
+    if source_text is not None and not _evidence_appears_in_source(evidence, source_text):
         return None
     return _limit_words(evidence, _MAX_EVIDENCE_WORDS)
 
@@ -2036,6 +2218,25 @@ def _quality_checked_edge_label(value: Any) -> str | None:
     if _normalize_comparison_text(label) in _VAGUE_EDGE_LABELS:
         return None
     return label
+
+
+def _has_overused_edge_labels(edges: list[dict[str, Any]]) -> bool:
+    label_counts: dict[str, int] = {}
+    for edge in edges:
+        label = _normalize_comparison_text(str(edge.get('label', '')))
+        if label in _REPEAT_SENSITIVE_EDGE_LABELS:
+            label_counts[label] = label_counts.get(label, 0) + 1
+    return any(count > 2 for count in label_counts.values())
+
+
+def _evidence_appears_in_source(evidence: str, source_text: str) -> bool:
+    normalized_evidence = _normalize_evidence_text(evidence)
+    normalized_source = _normalize_evidence_text(source_text)
+    return bool(normalized_evidence) and normalized_evidence in normalized_source
+
+
+def _normalize_evidence_text(value: str) -> str:
+    return re.sub(r'[^\w]+', ' ', value, flags=re.UNICODE).strip().lower()
 
 
 def _limit_words(value: str, max_words: int) -> str:
@@ -2159,6 +2360,12 @@ def _mask_user_id(user_id: str | None) -> str:
     return f'{user_id[:4]}...{user_id[-4:]}'
 
 
+def _safe_log_value(value: str | None) -> str:
+    if not value:
+        return '-'
+    return re.sub(r'[^A-Za-z0-9._:/-]', '_', value)[:120]
+
+
 def _log_generation_event(
     *,
     logger: logging.Logger,
@@ -2172,6 +2379,10 @@ def _log_generation_event(
     edge_count: int | None = None,
     question_count: int | None = None,
     slide_count: int | None = None,
+    generation_mode: str | None = None,
+    model: str | None = None,
+    fallback_reason: str | None = None,
+    output_type: str | None = None,
 ) -> None:
     fields = [
         'event=ai_generation',
@@ -2190,4 +2401,9 @@ def _log_generation_event(
         fields.append(f'questions={question_count}')
     if slide_count is not None:
         fields.append(f'slides={slide_count}')
+    if generation_mode is not None:
+        fields.append(f'output={_safe_log_value(output_type)}')
+        fields.append(f'generation_mode={_safe_log_value(generation_mode)}')
+        fields.append(f'model={_safe_log_value(model)}')
+        fields.append(f'fallback_reason={_safe_log_value(fallback_reason)}')
     logger.info(' '.join(fields))
