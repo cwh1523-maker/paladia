@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/app/nexus_navigation.dart';
 import 'package:nexus/features/generation/application/generation_job_controller.dart';
 import 'package:nexus/features/generation/presentation/generation_status_overlay.dart';
@@ -44,6 +45,32 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Hide status'), findsOneWidget);
+  });
+
+  testWidgets('active loader uses the brand accent in light mode', (
+    tester,
+  ) async {
+    final controller = GenerationJobController()
+      ..startJob(
+        type: GenerationJobType.quiz,
+        title: 'Generating practice quiz',
+        message: 'Nexus is creating source-backed revision questions.',
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(useMaterial3: true),
+        home: GenerationStatusOverlay(
+          controller: controller,
+          child: const Scaffold(body: SizedBox.expand()),
+        ),
+      ),
+    );
+
+    final loader = tester.widget<NexusBoxLoader>(
+      find.byType(NexusBoxLoader),
+    );
+    expect(loader.color, AppThemeTokens.light.brandAccent);
   });
 
   testWidgets('completed job remains visible until dismissed', (tester) async {

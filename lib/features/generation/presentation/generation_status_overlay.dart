@@ -203,10 +203,13 @@ class _StatusGlyph extends StatelessWidget {
     final current = snapshot;
 
     if (current == null || current.isActive) {
+      final loaderColor = Theme.of(context).brightness == Brightness.light
+          ? tokens.brandAccent
+          : tokens.textPrimary;
       return NexusBoxLoader(
         size: NexusLoaderSize.sm,
-        color: tokens.textPrimary,
-        shadowColor: tokens.textPrimary.withValues(alpha: 0.16),
+        color: loaderColor,
+        shadowColor: loaderColor.withValues(alpha: 0.16),
       );
     }
 
