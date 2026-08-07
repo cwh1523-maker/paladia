@@ -34,7 +34,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="login-callback"
-                    android:scheme="io.supabase.flutter" />
+                    android:scheme="com.ben.paladia" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

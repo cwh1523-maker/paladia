@@ -7,60 +7,49 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class AuthRepository {
   const AuthRepository();
 
-  static const _mobileOAuthRedirect = 'io.supabase.flutter://login-callback/';
+  static const _mobileAuthRedirect = 'com.ben.paladia://login-callback/';
   final ProfileRepository _profileRepository = const ProfileRepository();
 
-  Future<void> signIn({required String email, required String password}) async {
-    await supabaseClient.auth.signInWithPassword(
-      email: email,
-      password: password,
-    );
-    await _profileRepository.ensureProfileForCurrentUser();
-  }
-
-  Future<void> signUp({required String email, required String password}) async {
-    await supabaseClient.auth.signUp(email: email, password: password);
-    await _profileRepository.ensureProfileForCurrentUser();
-  }
-
   Future<void> signInWithGoogle() async {
+    await _signInWithOAuth(
+      provider: OAuthProvider.google,
+      scopes: 'openid email profile',
+      queryParams: const {
+        'access_type': 'offline',
+        'prompt': 'select_account',
+      },
+    );
+  }
+
+  Future<void> signInWithGitHub() async {
+    await _signInWithOAuth(
+      provider: OAuthProvider.github,
+      scopes: 'read:user user:email',
+    );
+  }
+
+  Future<void> _signInWithOAuth({
+    required OAuthProvider provider,
+    required String scopes,
+    Map<String, String>? queryParams,
+  }) async {
     if (!kIsWeb &&
         defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.iOS) {
       throw StateError(
-        'Google Sign-In is currently configured for Android, iOS, and web builds only.',
+        'Social sign-in is currently configured for Android, iOS, and web builds only.',
       );
     }
 
     await supabaseClient.auth.signInWithOAuth(
-      OAuthProvider.google,
-      redirectTo: kIsWeb ? null : _mobileOAuthRedirect,
-      scopes: 'openid email profile',
+      provider,
+      redirectTo: kIsWeb ? null : _mobileAuthRedirect,
+      scopes: scopes,
       authScreenLaunchMode: kIsWeb
           ? LaunchMode.platformDefault
           : LaunchMode.externalApplication,
-      queryParams: const {'access_type': 'offline', 'prompt': 'select_account'},
+      queryParams: queryParams,
     );
-  }
-
-  Future<void> sendPasswordResetCode({required String email}) {
-    return supabaseClient.auth.resetPasswordForEmail(email);
-  }
-
-  Future<void> verifyRecoveryCode({
-    required String email,
-    required String token,
-  }) {
-    return supabaseClient.auth.verifyOTP(
-      email: email,
-      token: token,
-      type: OtpType.recovery,
-    );
-  }
-
-  Future<void> updatePassword({required String newPassword}) async {
-    await supabaseClient.auth.updateUser(UserAttributes(password: newPassword));
-    await signOut();
   }
 
   Future<void> signOut() {

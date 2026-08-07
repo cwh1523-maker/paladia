@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties. That file is intentionally ignored
+# by Git: it must only exist on the release machine.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=paladia
+storeFile=C:\\Users\\User\\Documents\\Paladia-release\\paladia-release.jks
