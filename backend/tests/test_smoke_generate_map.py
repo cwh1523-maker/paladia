@@ -8,6 +8,13 @@ from scripts.smoke_generate_map import (
 )
 
 
+_PROVIDER_GENERATION = {
+    'mode': 'provider',
+    'model': 'test-model',
+    'fallback_reason': None,
+}
+
+
 class _FakeResponse:
     def __init__(self, payload: dict):
         self._payload = payload
@@ -57,6 +64,11 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                             'metadata': {'evidence': 'relationship quote'},
                         },
                     ],
+                    'generation': {
+                        'mode': 'provider',
+                        'model': 'test-model',
+                        'fallback_reason': None,
+                    },
                 },
             )
 
@@ -82,6 +94,8 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
         self.assertEqual(summary['vague_edge_label_count'], 0)
         self.assertEqual(summary['title_only_evidence_count'], 0)
         self.assertEqual(summary['overlong_evidence_count'], 0)
+        self.assertEqual(summary['generation_mode'], 'provider')
+        self.assertEqual(summary['generation_model'], 'test-model')
 
     def test_unexpected_provider_specific_response_fields_are_rejected(self):
         def opener(req, timeout):
@@ -122,6 +136,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                             'evidence': 'relationship quote',
                         },
                     ],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 
@@ -152,6 +167,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                             'label': 'explains',
                         },
                     ],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 
@@ -183,6 +199,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                             'evidence': 'relationship quote',
                         },
                     ],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 
@@ -214,6 +231,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                             'evidence': 'relationship quote',
                         },
                     ],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 
@@ -237,6 +255,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                         {'id': 'a', 'label': 'A', 'evidence': 'Smoke Note Map'},
                     ],
                     'edges': [],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 
@@ -268,6 +287,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                             'metadata': {'evidence': 'Smoke Note'},
                         },
                     ],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 
@@ -297,6 +317,7 @@ class SmokeGenerateMapScriptTests(unittest.TestCase):
                         {'id': 'a', 'label': 'A', 'evidence': overlong_evidence},
                     ],
                     'edges': [],
+                    'generation': _PROVIDER_GENERATION,
                 },
             )
 

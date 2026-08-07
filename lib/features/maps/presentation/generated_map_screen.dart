@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/features/generation/presentation/generation_provenance_sheet.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
@@ -540,6 +541,15 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
     return 'Updated ${input.day}/${input.month}/${input.year}';
   }
 
+  void _showGenerationDetails() {
+    showGenerationProvenanceSheet(
+      context: context,
+      provenance: widget.map.provenance,
+      outputLabel: 'map',
+      createdAt: widget.map.createdAt,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.nexusTokens;
@@ -581,6 +591,11 @@ class _GeneratedMapScreenState extends State<GeneratedMapScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Generation details',
+            onPressed: _showGenerationDetails,
+            icon: const Icon(Icons.info_outline_rounded),
+          ),
           IconButton(
             tooltip: 'Reset view',
             onPressed: () {

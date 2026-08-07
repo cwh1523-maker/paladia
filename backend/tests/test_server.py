@@ -23,6 +23,7 @@ from app.server import (
     _generate_slides_with_trace,
     _load_json_object_from_text,
     _log_generation_event,
+    _map_quality_failure_reason,
     _normalize_generated_quiz_payload,
     _normalize_generated_slides_payload,
     _normalize_generated_map_payload,
@@ -161,6 +162,9 @@ class GenerateMapFromNoteEndpointTests(unittest.TestCase):
         self.assertIn('map_title', data)
         self.assertIn('nodes', data)
         self.assertIn('edges', data)
+        self.assertEqual(data['generation']['mode'], 'deterministic_fallback')
+        self.assertIsNone(data['generation']['model'])
+        self.assertEqual(data['generation']['fallback_reason'], 'provider_disabled')
         self.assertGreaterEqual(len(data['nodes']), 1)
         self.assertGreaterEqual(len(data['edges']), 0)
 
@@ -242,6 +246,9 @@ class GenerateQuizFromNoteEndpointTests(unittest.TestCase):
         self.assertIn('questions', data)
         self.assertGreaterEqual(len(data['questions']), 4)
         self.assertIn(data['source_mode'], {'note', 'pdf', 'pdf_note'})
+        self.assertEqual(data['generation']['mode'], 'deterministic_fallback')
+        self.assertIsNone(data['generation']['model'])
+        self.assertEqual(data['generation']['fallback_reason'], 'provider_disabled')
 
 
 class GenerateSlidesFromNoteEndpointTests(unittest.TestCase):
@@ -324,6 +331,9 @@ class GenerateSlidesFromNoteEndpointTests(unittest.TestCase):
         self.assertIn('deck_title', data)
         self.assertIn('canva_outline', data)
         self.assertIn('slides', data)
+        self.assertEqual(data['generation']['mode'], 'deterministic_fallback')
+        self.assertIsNone(data['generation']['model'])
+        self.assertEqual(data['generation']['fallback_reason'], 'provider_disabled')
         self.assertGreaterEqual(len(data['slides']), 4)
         self.assertLessEqual(len(data['slides']), 8)
         self.assertIn(data['source_mode'], {'note', 'pdf', 'pdf_note'})
@@ -547,6 +557,110 @@ class MapGenerationHelperTests(unittest.TestCase):
         self.assertEqual(trace.generation_mode, 'provider')
         self.assertEqual(trace.model, 'gemini-3.5-flash-lite')
         self.assertIsNone(trace.fallback_reason)
+
+    def test_structured_map_repairs_sparse_provider_output_once(self):
+        source = (
+            'Entity relationship modeling represents entities, attributes, and relationships. '
+            'Peter Chen developed the original ERD format in 1976. '
+            'The relational format evolved later. '
+            'Information Engineering is another ERD format.'
+        )
+        sparse_payload = {
+            'map_title': 'ERD Concepts',
+            'nodes': [
+                {'id': 'erd', 'label': 'Entity Relationship Modeling', 'evidence': 'Entity relationship modeling represents entities, attributes, and relationships.'},
+                {'id': 'chen', 'label': "Chen's Format", 'evidence': 'Peter Chen developed the original ERD format in 1976.'},
+                {'id': 'relational', 'label': 'Relational Format', 'evidence': 'The relational format evolved later.'},
+                {'id': 'ie', 'label': 'Information Engineering', 'evidence': 'Information Engineering is another ERD format.'},
+            ],
+            'edges': [
+                {'source_id': 'chen', 'target_id': 'erd', 'label': 'explains', 'evidence': 'Peter Chen developed the original ERD format in 1976.'},
+            ],
+        }
+        repaired_payload = {
+            **sparse_payload,
+            'edges': [
+                {'source_id': 'chen', 'target_id': 'erd', 'label': 'explains', 'evidence': 'Peter Chen developed the original ERD format in 1976.'},
+                {'source_id': 'ie', 'target_id': 'erd', 'label': 'explains', 'evidence': 'Information Engineering is another ERD format.'},
+            ],
+        }
+
+        with (
+            patch.dict(
+                'os.environ',
+                {
+                    'LLM_PROVIDER': 'openai_compatible',
+                    'LLM_API_KEY': 'test-key',
+                    'LLM_MODEL': 'test-model',
+                    'LLM_BASE_URL': 'https://example.test/v1/chat/completions',
+                },
+                clear=True,
+            ),
+            patch(
+                'app.server._call_openai_compatible_provider',
+                side_effect=[sparse_payload, repaired_payload],
+            ) as provider_call,
+        ):
+            generated, trace = _generate_map_with_trace(
+                title='Entity Relationship Modeling',
+                content=source,
+            )
+
+        self.assertEqual(trace.generation_mode, 'provider')
+        self.assertEqual(len(generated['edges']), 2)
+        self.assertEqual(provider_call.call_count, 2)
+        repair_messages = provider_call.call_args.kwargs['quality_feedback']
+        self.assertIn('too few concepts', repair_messages)
+
+    def test_facts_map_can_keep_independent_nodes_without_forced_edges(self):
+        payload = {
+            'map_title': 'Facts',
+            'nodes': [
+                {'id': 'definition', 'label': 'Fact Definition'},
+                {'id': 'space', 'label': 'Space Fact'},
+                {'id': 'biology', 'label': 'Biology Fact'},
+                {'id': 'history', 'label': 'History Fact'},
+                {'id': 'language', 'label': 'Language Fact'},
+            ],
+            'edges': [
+                {
+                    'source_id': 'definition',
+                    'target_id': 'space',
+                    'label': 'contrasts with',
+                    'evidence': 'It is distinct from opinions, beliefs, or falsehoods.',
+                },
+            ],
+        }
+
+        failure = _map_quality_failure_reason(
+            payload,
+            title='Facts',
+            content='Space: one fact.\nBiology: another fact.\nHistory: a third fact.',
+        )
+
+        self.assertIsNone(failure)
+
+    def test_relationship_claim_requires_matching_evidence_cue(self):
+        failure = _map_quality_failure_reason(
+            {
+                'nodes': [
+                    {'id': 'dependent', 'label': 'Dependent Entities'},
+                    {'id': 'ie', 'label': 'Information Engineering Format'},
+                ],
+                'edges': [
+                    {
+                        'source_id': 'dependent',
+                        'target_id': 'ie',
+                        'label': 'is part of',
+                        'evidence': '5.1 ERD Formats - Information Engineering Format',
+                    },
+                ],
+            },
+            title='Entity Relationship Modeling',
+            content='5.1 ERD Formats - Information Engineering Format',
+        )
+
+        self.assertEqual(failure, 'provider_unsupported_relationship')
 
     def test_generation_trace_records_timeout_fallback_without_sensitive_data(self):
         with (

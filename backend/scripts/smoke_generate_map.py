@@ -14,7 +14,7 @@ REQUIRED_ENV_VARS = (
     'NEXUS_SMOKE_TITLE',
     'NEXUS_SMOKE_CONTENT',
 )
-EXPECTED_RESPONSE_KEYS = {'map_title', 'nodes', 'edges'}
+EXPECTED_RESPONSE_KEYS = {'map_title', 'nodes', 'edges', 'generation'}
 MAX_EVIDENCE_WORDS = 25
 VAGUE_EDGE_LABELS = {
     'associated with',
@@ -156,12 +156,18 @@ def _summarize_payload(
     map_title = payload.get('map_title')
     nodes = payload.get('nodes')
     edges = payload.get('edges')
+    generation = payload.get('generation')
     if not isinstance(map_title, str) or not map_title.strip():
         raise SmokeValidationError('map_title must be a non-empty string')
     if not isinstance(nodes, list) or not nodes:
         raise SmokeValidationError('nodes must be a non-empty list')
     if not isinstance(edges, list):
         raise SmokeValidationError('edges must be a list')
+    if not isinstance(generation, dict):
+        raise SmokeValidationError('generation must be an object')
+    generation_mode = generation.get('mode')
+    if generation_mode not in {'provider', 'deterministic_fallback'}:
+        raise SmokeValidationError('generation mode must be provider or deterministic_fallback')
 
     node_evidence_count = sum(1 for node in nodes if _has_evidence(node))
     edge_evidence_count = sum(1 for edge in edges if _has_evidence(edge))
@@ -193,6 +199,9 @@ def _summarize_payload(
         'title_only_evidence_count': title_only_evidence_count,
         'overlong_evidence_count': overlong_evidence_count,
         'vague_edge_label_count': vague_edge_label_count,
+        'generation_mode': generation_mode,
+        'generation_model': generation.get('model'),
+        'fallback_reason': generation.get('fallback_reason'),
     }
 
 

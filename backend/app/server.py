@@ -47,6 +47,25 @@ _REPEAT_SENSITIVE_EDGE_LABELS = {
     'illustrates',
     'supports',
 }
+_SPARSE_MAP_TITLE_HINTS = {
+    'example',
+    'examples',
+    'fact',
+    'facts',
+    'observation',
+    'observations',
+    'trivia',
+}
+_RELATIONSHIP_EVIDENCE_CUES = {
+    'is part of': {'part of', 'component of', 'within', 'belongs to'},
+    'depends on': {'depends on', 'dependent on', 'requires', 'relies on'},
+    'contrasts with': {'contrasts', 'different', 'differs', 'distinct', 'unlike', 'whereas'},
+    'causes': {'causes', 'caused by', 'leads to', 'results in', 'produces'},
+    'leads to': {'leads to', 'results in', 'causes', 'produces'},
+    'requires': {'requires', 'needed', 'depends on', 'must'},
+    'reduces': {'reduces', 'decreases', 'lowers', 'limits'},
+    'improves': {'improves', 'increases', 'enhances', 'strengthens'},
+}
 _LLM_SYSTEM_PROMPT = (
     'You are an extraction engine for Paladia, an educational note-to-map app. '
     'Create an evidence-grounded concept map using only the provided note. '
@@ -268,6 +287,7 @@ def create_app() -> Flask:
                     'map_title': generated_map['map_title'],
                     'nodes': generated_map['nodes'],
                     'edges': generated_map['edges'],
+                    'generation': _generation_provenance_payload(generation_trace),
                 }
             ),
             200,
@@ -436,6 +456,7 @@ def create_app() -> Flask:
             'source_warning': source_material['source_warning'],
             'source_summary': generated_quiz['source_summary'],
             'questions': generated_quiz['questions'],
+            'generation': _generation_provenance_payload(generation_trace),
         }
         _log_generation_event(
             logger=logger,
@@ -607,6 +628,7 @@ def create_app() -> Flask:
             'source_summary': generated_deck['source_summary'],
             'canva_outline': generated_deck['canva_outline'],
             'slides': generated_deck['slides'],
+            'generation': _generation_provenance_payload(generation_trace),
         }
         _log_generation_event(
             logger=logger,
@@ -648,6 +670,14 @@ def _generate_map_with_trace(
         model=attempt.model,
         fallback_reason=attempt.failure_reason or 'provider_unavailable',
     )
+
+
+def _generation_provenance_payload(trace: _GenerationTrace) -> dict[str, Any]:
+    return {
+        'mode': trace.generation_mode,
+        'model': trace.model if trace.generation_mode == 'provider' else None,
+        'fallback_reason': trace.fallback_reason,
+    }
 
 
 def _build_quiz_source_material(
@@ -1280,21 +1310,34 @@ def _attempt_map_generation_with_llm(*, title: str, content: str) -> _ProviderAt
             title=title,
             content=content,
         )
-        generated_payload = _extract_provider_map_payload(payload)
-        if _payload_has_unsafe_edges(generated_payload):
-            return _ProviderAttempt(
-                payload=None,
-                model=model,
-                failure_reason='unsafe_provider_edges',
-            )
-        return _ProviderAttempt(
-            payload=_normalize_generated_map_payload(
-                generated_payload,
-                fallback_title=title,
-                require_evidence=True,
-                source_text=content,
-            ),
+        normalized_payload, quality_failure = _normalize_and_check_provider_map(
+            payload,
+            title=title,
+            content=content,
+        )
+        if quality_failure is None:
+            return _ProviderAttempt(payload=normalized_payload, model=model)
+
+        repaired_payload = _call_openai_compatible_provider(
+            api_key=api_key,
             model=model,
+            base_url=base_url,
+            title=title,
+            content=content,
+            previous_payload=normalized_payload,
+            quality_feedback=_map_quality_feedback(quality_failure),
+        )
+        normalized_repair, repair_failure = _normalize_and_check_provider_map(
+            repaired_payload,
+            title=title,
+            content=content,
+        )
+        if repair_failure is None:
+            return _ProviderAttempt(payload=normalized_repair, model=model)
+        return _ProviderAttempt(
+            payload=None,
+            model=model,
+            failure_reason=repair_failure,
         )
     except Exception as exception:
         if not _is_expected_provider_exception(exception):
@@ -1313,10 +1356,17 @@ def _call_openai_compatible_provider(
     base_url: str,
     title: str,
     content: str,
+    previous_payload: dict[str, Any] | None = None,
+    quality_feedback: str | None = None,
 ) -> dict[str, Any]:
     request_payload = {
         'model': model,
-        'messages': _build_llm_map_messages(title=title, content=content),
+        'messages': _build_llm_map_messages(
+            title=title,
+            content=content,
+            previous_payload=previous_payload,
+            quality_feedback=quality_feedback,
+        ),
         'response_format': {'type': 'json_object'},
     }
     data = json.dumps(request_payload).encode('utf-8')
@@ -1329,8 +1379,14 @@ def _call_openai_compatible_provider(
         return json.loads(response.read().decode('utf-8'))
 
 
-def _build_llm_map_messages(*, title: str, content: str) -> list[dict[str, str]]:
-    return [
+def _build_llm_map_messages(
+    *,
+    title: str,
+    content: str,
+    previous_payload: dict[str, Any] | None = None,
+    quality_feedback: str | None = None,
+) -> list[dict[str, str]]:
+    messages = [
         {
             'role': 'system',
             'content': _LLM_SYSTEM_PROMPT,
@@ -1340,6 +1396,24 @@ def _build_llm_map_messages(*, title: str, content: str) -> list[dict[str, str]]
             'content': f'Title: {title}\n\nNote:\n{content}',
         },
     ]
+    if previous_payload is not None and quality_feedback is not None:
+        messages.extend(
+            [
+                {
+                    'role': 'assistant',
+                    'content': json.dumps(previous_payload, ensure_ascii=False),
+                },
+                {
+                    'role': 'user',
+                    'content': (
+                        'Revise the JSON map once. Preserve source-grounded nodes and evidence, '
+                        f'but correct this quality issue: {quality_feedback} '
+                        'Return the complete corrected JSON object only.'
+                    ),
+                },
+            ]
+        )
+    return messages
 
 
 def _extract_provider_map_payload(response_payload: dict[str, Any]) -> dict[str, Any]:
@@ -1353,6 +1427,98 @@ def _extract_provider_map_payload(response_payload: dict[str, Any]) -> dict[str,
     if {'map_title', 'nodes', 'edges'}.intersection(response_payload.keys()):
         return response_payload
     raise ValueError('provider response did not include a map payload')
+
+
+def _normalize_and_check_provider_map(
+    response_payload: dict[str, Any],
+    *,
+    title: str,
+    content: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    generated_payload = _extract_provider_map_payload(response_payload)
+    if _payload_has_unsafe_edges(generated_payload):
+        return None, 'unsafe_provider_edges'
+    normalized = _normalize_generated_map_payload(
+        generated_payload,
+        fallback_title=title,
+        require_evidence=True,
+        source_text=content,
+    )
+    return normalized, _map_quality_failure_reason(
+        normalized,
+        title=title,
+        content=content,
+    )
+
+
+def _map_quality_failure_reason(
+    payload: dict[str, Any],
+    *,
+    title: str,
+    content: str,
+) -> str | None:
+    nodes = payload.get('nodes')
+    edges = payload.get('edges')
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return 'provider_invalid_payload'
+
+    for edge in edges:
+        if not isinstance(edge, dict):
+            return 'provider_invalid_payload'
+        label = _string_or_none(edge.get('label'))
+        evidence = _string_or_none(edge.get('evidence'))
+        if label is None or evidence is None:
+            return 'provider_invalid_payload'
+        if not _relationship_label_supported_by_evidence(label, evidence):
+            return 'provider_unsupported_relationship'
+
+    if len(nodes) < 4 or _source_allows_sparse_map(title=title, content=content):
+        return None
+
+    minimum_edges = max(2, len(nodes) // 2)
+    connected_node_ids = {
+        node_id
+        for edge in edges
+        if isinstance(edge, dict)
+        for node_id in (edge.get('source_id'), edge.get('target_id'))
+        if isinstance(node_id, str) and node_id
+    }
+    minimum_connected_nodes = min(len(nodes), max(3, (len(nodes) + 1) // 2))
+    if len(edges) < minimum_edges or len(connected_node_ids) < minimum_connected_nodes:
+        return 'provider_sparse_map'
+    return None
+
+
+def _source_allows_sparse_map(*, title: str, content: str) -> bool:
+    title_words = set(_normalize_evidence_text(title).split())
+    if title_words.intersection(_SPARSE_MAP_TITLE_HINTS):
+        return True
+    category_lines = re.findall(r'(?m)^\s*[\w][\w /&-]{1,24}:\s+\S', content)
+    return len(category_lines) >= 3
+
+
+def _relationship_label_supported_by_evidence(label: str, evidence: str) -> bool:
+    normalized_label = _normalize_comparison_text(label)
+    cues = _RELATIONSHIP_EVIDENCE_CUES.get(normalized_label)
+    if cues is None:
+        return True
+    normalized_evidence = _normalize_evidence_text(evidence)
+    return any(_normalize_evidence_text(cue) in normalized_evidence for cue in cues)
+
+
+def _map_quality_feedback(failure_reason: str) -> str:
+    if failure_reason == 'provider_sparse_map':
+        return (
+            'This is a structured topic, but too few concepts are meaningfully connected. '
+            'Add only relationships that the note explicitly supports, and connect at least '
+            'half of the concepts without inventing links.'
+        )
+    if failure_reason == 'provider_unsupported_relationship':
+        return (
+            'At least one relationship label claims more than its quoted evidence supports. '
+            'Replace it with a precise relationship supported by the quotation, or remove that edge.'
+        )
+    return 'The map did not pass Paladia quality validation. Correct its structure and evidence.'
 
 
 def _normalize_generated_slides_payload(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/features/generation/presentation/generation_provenance_sheet.dart';
 import 'package:nexus/features/slides/data/slide_deck_model.dart';
 import 'package:nexus/features/slides/data/slide_deck_pptx_export_service.dart';
 import 'package:nexus/features/slides/data/slide_deck_repository.dart';
@@ -67,6 +68,15 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showGenerationDetails() {
+    showGenerationProvenanceSheet(
+      context: context,
+      provenance: _deck.provenance,
+      outputLabel: 'slide deck',
+      createdAt: _deck.createdAt,
+    );
   }
 
   Future<void> _goToPage(int index) async {
@@ -408,6 +418,7 @@ class _SlideDeckScreenState extends State<SlideDeckScreen> {
                       onExportPptx: activeSlides.isEmpty
                           ? null
                           : () => _exportPptx(activeSlides),
+                      onShowGenerationDetails: _showGenerationDetails,
                     ),
                     Expanded(
                       child: _buildBody(
@@ -618,6 +629,7 @@ class _SlideDeckTopBar extends StatelessWidget {
     required this.onRestore,
     required this.onCanvaHandoff,
     required this.onExportPptx,
+    required this.onShowGenerationDetails,
   });
 
   final String title;
@@ -633,6 +645,7 @@ class _SlideDeckTopBar extends StatelessWidget {
   final VoidCallback? onRestore;
   final VoidCallback? onCanvaHandoff;
   final VoidCallback? onExportPptx;
+  final VoidCallback onShowGenerationDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -700,6 +713,7 @@ class _SlideDeckTopBar extends StatelessWidget {
             onRestore: onRestore,
             onCanvaHandoff: onCanvaHandoff,
             onExportPptx: onExportPptx,
+            onShowGenerationDetails: onShowGenerationDetails,
             compact: isCompact,
           ),
         ],
@@ -715,6 +729,7 @@ class _DeckActionMenu extends StatelessWidget {
     required this.onRestore,
     required this.onCanvaHandoff,
     required this.onExportPptx,
+    required this.onShowGenerationDetails,
     required this.compact,
   });
 
@@ -723,6 +738,7 @@ class _DeckActionMenu extends StatelessWidget {
   final VoidCallback? onRestore;
   final VoidCallback? onCanvaHandoff;
   final VoidCallback? onExportPptx;
+  final VoidCallback onShowGenerationDetails;
   final bool compact;
 
   @override
@@ -751,6 +767,8 @@ class _DeckActionMenu extends StatelessWidget {
             onCanvaHandoff?.call();
           case _SlideMenuAction.exportPptx:
             onExportPptx?.call();
+          case _SlideMenuAction.generationDetails:
+            onShowGenerationDetails();
         }
       },
       itemBuilder: (context) => [
@@ -784,6 +802,15 @@ class _DeckActionMenu extends StatelessWidget {
             label: 'Export PPTX',
             accent: const Color(0xFFD24726),
             enabled: onExportPptx != null,
+          ),
+        ),
+        PopupMenuItem(
+          value: _SlideMenuAction.generationDetails,
+          child: _MenuLabel(
+            icon: Icons.info_outline_rounded,
+            label: 'Generation details',
+            accent: tokens.textSecondary,
+            enabled: true,
           ),
         ),
         const PopupMenuDivider(height: 10),
@@ -875,7 +902,14 @@ class _EvidenceToggleButton extends StatelessWidget {
   }
 }
 
-enum _SlideMenuAction { canva, exportPptx, regenerate, delete, restore }
+enum _SlideMenuAction {
+  canva,
+  exportPptx,
+  generationDetails,
+  regenerate,
+  delete,
+  restore,
+}
 
 class _MenuLabel extends StatelessWidget {
   const _MenuLabel({

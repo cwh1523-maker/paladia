@@ -1,3 +1,5 @@
+import 'package:nexus/features/generation/data/generation_provenance.dart';
+
 class GeneratedQuizOptionInput {
   const GeneratedQuizOptionInput({
     required this.clientOptionId,
@@ -39,6 +41,7 @@ class GeneratedQuizInput {
     required this.sourceSummary,
     required this.sourceWarning,
     required this.questions,
+    this.provenance = GenerationProvenance.unknown,
   });
 
   final String title;
@@ -46,4 +49,5 @@ class GeneratedQuizInput {
   final String? sourceSummary;
   final String? sourceWarning;
   final List<GeneratedQuizQuestionInput> questions;
+  final GenerationProvenance provenance;
 }

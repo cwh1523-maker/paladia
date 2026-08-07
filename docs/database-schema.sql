@@ -203,10 +203,16 @@ create table if not exists public.maps (
   is_title_custom boolean not null default false,
   archived_at timestamptz,
   archived_with_note_id uuid references public.notes(id) on delete set null,
+  generation_mode text,
+  generation_model text,
+  generation_fallback_reason text,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
   constraint maps_archived_with_note_requires_archive check (
     archived_with_note_id is null or archived_at is not null
+  ),
+  constraint maps_generation_mode_check check (
+    generation_mode is null or generation_mode in ('provider', 'deterministic_fallback')
   )
 );
 
@@ -313,8 +319,14 @@ create table if not exists public.quizzes (
   source_mode text not null default 'note',
   source_summary text,
   source_warning text,
+  generation_mode text,
+  generation_model text,
+  generation_fallback_reason text,
   created_at timestamptz not null default timezone('utc'::text, now()),
-  updated_at timestamptz not null default timezone('utc'::text, now())
+  updated_at timestamptz not null default timezone('utc'::text, now()),
+  constraint quizzes_generation_mode_check check (
+    generation_mode is null or generation_mode in ('provider', 'deterministic_fallback')
+  )
 );
 
 create table if not exists public.quiz_questions (
@@ -360,10 +372,16 @@ create table if not exists public.slide_decks (
   source_warning text,
   include_evidence boolean not null default true,
   canva_outline text,
+  generation_mode text,
+  generation_model text,
+  generation_fallback_reason text,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
   constraint slide_decks_style_check check (
     style in ('clean_light', 'dark_minimalist', 'neutral_simple')
+  ),
+  constraint slide_decks_generation_mode_check check (
+    generation_mode is null or generation_mode in ('provider', 'deterministic_fallback')
   )
 );
 

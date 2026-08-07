@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:nexus/core/config/ai_config.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/generation/data/generation_provenance.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/quiz/data/generated_quiz_input.dart';
 
@@ -142,6 +143,7 @@ class AiQuizRepository {
       sourceSummary: (json['source_summary'] as String?)?.trim(),
       sourceWarning: (json['source_warning'] as String?)?.trim(),
       questions: questions,
+      provenance: GenerationProvenance.fromResponse(json['generation']),
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nexus/app/app_theme.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
+import 'package:nexus/features/generation/presentation/generation_provenance_sheet.dart';
 import 'package:nexus/features/quiz/data/quiz_model.dart';
 import 'package:nexus/features/quiz/data/quiz_repository.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
@@ -101,6 +102,15 @@ class _QuizScreenState extends State<QuizScreen> {
     return total;
   }
 
+  void _showGenerationDetails() {
+    showGenerationProvenanceSheet(
+      context: context,
+      provenance: widget.quiz.provenance,
+      outputLabel: 'quiz',
+      createdAt: widget.quiz.createdAt,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.nexusTokens;
@@ -116,7 +126,10 @@ class _QuizScreenState extends State<QuizScreen> {
                 snapshot.data ?? const <QuizQuestionWithOptions>[];
             return Column(
               children: [
-                _QuizTopBar(title: widget.quiz.title),
+                _QuizTopBar(
+                  title: widget.quiz.title,
+                  onShowGenerationDetails: _showGenerationDetails,
+                ),
                 Expanded(
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 180),
@@ -491,9 +504,13 @@ class _QuizScreenState extends State<QuizScreen> {
 }
 
 class _QuizTopBar extends StatelessWidget {
-  const _QuizTopBar({required this.title});
+  const _QuizTopBar({
+    required this.title,
+    required this.onShowGenerationDetails,
+  });
 
   final String title;
+  final VoidCallback onShowGenerationDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -520,6 +537,12 @@ class _QuizTopBar extends StatelessWidget {
                 fontSize: 18,
               ),
             ),
+          ),
+          IconButton(
+            tooltip: 'Generation details',
+            onPressed: onShowGenerationDetails,
+            icon: const Icon(Icons.info_outline_rounded),
+            color: tokens.textPrimary,
           ),
         ],
       ),

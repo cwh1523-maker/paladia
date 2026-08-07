@@ -1,3 +1,5 @@
+import 'package:nexus/features/generation/data/generation_provenance.dart';
+
 class QuizModel {
   const QuizModel({
     required this.id,
@@ -9,6 +11,7 @@ class QuizModel {
     required this.sourceWarning,
     required this.createdAt,
     required this.updatedAt,
+    this.provenance = GenerationProvenance.unknown,
   });
 
   final String id;
@@ -20,6 +23,7 @@ class QuizModel {
   final String? sourceWarning;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final GenerationProvenance provenance;
 
   factory QuizModel.fromMap(Map<String, dynamic> map) {
     return QuizModel(
@@ -32,6 +36,7 @@ class QuizModel {
       sourceWarning: map['source_warning'] as String?,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
+      provenance: GenerationProvenance.fromDatabase(map),
     );
   }
 }

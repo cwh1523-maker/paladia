@@ -72,6 +72,7 @@ class SlideDeckRepository {
             'source_warning': deck.sourceWarning,
             'include_evidence': deck.includeEvidence,
             'canva_outline': deck.canvaOutline,
+            ...deck.provenance.toDatabaseColumns(),
           })
           .select()
           .single();

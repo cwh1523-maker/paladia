@@ -1,3 +1,5 @@
+import 'package:nexus/features/generation/data/generation_provenance.dart';
+
 class SlideDeckModel {
   const SlideDeckModel({
     required this.id,
@@ -12,6 +14,7 @@ class SlideDeckModel {
     required this.canvaOutline,
     required this.createdAt,
     required this.updatedAt,
+    this.provenance = GenerationProvenance.unknown,
   });
 
   final String id;
@@ -26,6 +29,7 @@ class SlideDeckModel {
   final String? canvaOutline;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final GenerationProvenance provenance;
 
   factory SlideDeckModel.fromMap(Map<String, dynamic> map) {
     return SlideDeckModel(
@@ -41,6 +45,7 @@ class SlideDeckModel {
       canvaOutline: map['canva_outline'] as String?,
       createdAt: DateTime.parse(map['created_at'] as String),
       updatedAt: DateTime.parse(map['updated_at'] as String),
+      provenance: GenerationProvenance.fromDatabase(map),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/generation/data/generation_provenance.dart';
 import 'package:nexus/features/maps/data/map_edge_model.dart';
 import 'package:nexus/features/maps/data/map_model.dart';
 import 'package:nexus/features/maps/data/map_node_model.dart';
@@ -121,6 +122,7 @@ class MapsRepository {
     required String title,
     bool isPinned = false,
     bool isTitleCustom = false,
+    GenerationProvenance provenance = GenerationProvenance.unknown,
   }) async {
     final userId = _requireUserId();
 
@@ -132,6 +134,7 @@ class MapsRepository {
           'title': title,
           'is_pinned': isPinned,
           'is_title_custom': isTitleCustom,
+          ...provenance.toDatabaseColumns(),
         })
         .select()
         .single();
@@ -144,6 +147,7 @@ class MapsRepository {
     required String title,
     required List<GeneratedMapNodeInput> nodes,
     required List<GeneratedMapEdgeInput> edges,
+    GenerationProvenance provenance = GenerationProvenance.unknown,
   }) async {
     final supersededMaps = await _fetchMapsForNote(noteId);
     final preservePinned = supersededMaps.any((map) => map.isPinned);
@@ -159,6 +163,7 @@ class MapsRepository {
           title: customTitle.title,
           isPinned: preservePinned,
           isTitleCustom: customTitle.isCustom,
+          provenance: provenance,
         ),
         persistNodesAndEdges: (createdMapId) async {
           if (nodes.isEmpty) {

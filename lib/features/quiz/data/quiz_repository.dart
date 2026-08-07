@@ -89,6 +89,7 @@ class QuizRepository {
             'source_mode': quiz.sourceMode,
             'source_summary': quiz.sourceSummary,
             'source_warning': quiz.sourceWarning,
+            ...quiz.provenance.toDatabaseColumns(),
           })
           .select()
           .single();

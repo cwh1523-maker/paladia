@@ -1684,6 +1684,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           title: generated.mapTitle,
           nodes: generated.nodes,
           edges: generated.edges,
+          provenance: generated.provenance,
         );
         final arrival = NoteEditorGeneratedArrival.map(createdMap);
         _generationController.complete(

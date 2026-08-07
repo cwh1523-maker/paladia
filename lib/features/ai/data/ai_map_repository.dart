@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:nexus/core/config/ai_config.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/generation/data/generation_provenance.dart';
 import 'package:nexus/features/maps/data/maps_repository.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 
@@ -13,11 +14,13 @@ class AiGeneratedMapResult {
     required this.mapTitle,
     required this.nodes,
     required this.edges,
+    this.provenance = GenerationProvenance.unknown,
   });
 
   final String mapTitle;
   final List<GeneratedMapNodeInput> nodes;
   final List<GeneratedMapEdgeInput> edges;
+  final GenerationProvenance provenance;
 }
 
 class AiMapRepository {
@@ -172,6 +175,7 @@ class AiMapRepository {
             : mapTitle,
         nodes: nodes,
         edges: edges,
+        provenance: GenerationProvenance.fromResponse(json['generation']),
       );
     } on SocketException {
       throw const AppException(

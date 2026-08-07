@@ -10,6 +10,11 @@ void main() {
         'source_mode': 'pdf_note',
         'source_summary': 'Generated from source material.',
         'source_warning': null,
+        'generation': {
+          'mode': 'provider',
+          'model': 'gemini-test-model',
+          'fallback_reason': null,
+        },
         'questions': [
           {
             'id': 'q1',
@@ -53,6 +58,7 @@ void main() {
       expect(quiz.questions, hasLength(2));
       expect(quiz.questions.first.options, hasLength(4));
       expect(quiz.questions.last.questionType, 'true_false');
+      expect(quiz.provenance.model, 'gemini-test-model');
     });
 
     test('rejects quiz output without usable questions', () {

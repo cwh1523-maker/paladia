@@ -1,3 +1,5 @@
+import 'package:nexus/features/generation/data/generation_provenance.dart';
+
 class MapModel {
   const MapModel({
     required this.id,
@@ -10,6 +12,7 @@ class MapModel {
     this.archivedAt,
     this.isTitleCustom = false,
     this.archivedWithNoteId,
+    this.provenance = GenerationProvenance.unknown,
   });
 
   final String id;
@@ -22,6 +25,7 @@ class MapModel {
   final DateTime? archivedAt;
   final bool isTitleCustom;
   final String? archivedWithNoteId;
+  final GenerationProvenance provenance;
 
   factory MapModel.fromMap(Map<String, dynamic> map) {
     return MapModel(
@@ -37,6 +41,7 @@ class MapModel {
           : DateTime.parse(map['archived_at'] as String),
       isTitleCustom: (map['is_title_custom'] as bool?) ?? false,
       archivedWithNoteId: map['archived_with_note_id'] as String?,
+      provenance: GenerationProvenance.fromDatabase(map),
     );
   }
 }

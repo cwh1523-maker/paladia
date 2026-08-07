@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 import 'package:nexus/core/config/ai_config.dart';
 import 'package:nexus/core/errors/app_exception.dart';
 import 'package:nexus/core/supabase/supabase_client_provider.dart';
+import 'package:nexus/features/generation/data/generation_provenance.dart';
 import 'package:nexus/features/notes/data/note_model.dart';
 import 'package:nexus/features/slides/data/generated_slide_deck_input.dart';
 
@@ -112,6 +113,7 @@ class AiSlidesRepository {
       sourceWarning: (json['source_warning'] as String?)?.trim(),
       canvaOutline: (json['canva_outline'] as String?)?.trim(),
       slides: slides,
+      provenance: GenerationProvenance.fromResponse(json['generation']),
     );
   }
 

@@ -46,7 +46,9 @@ Request body:
 }
 ```
 
-Map generation first tries optional provider-backed structured output when LLM config is present, then falls back to deterministic extraction from note text whenever the provider is disabled, missing config, unavailable, or returns unusable output. Provider output must include useful evidence and meaningful edge labels before it is trusted. The Flutter contract stays the same: `map_title`, `nodes`, and `edges`.
+Map generation first tries optional provider-backed structured output when LLM config is present, then falls back to deterministic extraction from note text whenever the provider is disabled, missing config, unavailable, or returns unusable output. Provider maps must pass structural, evidence, and relationship-label quality checks before they are trusted. A failed first response receives one constrained repair attempt; a second failure uses deterministic fallback.
+
+Every generation response includes a provider-neutral `generation` object alongside the output payload. It records `mode` (`provider` or `deterministic_fallback`), the model identifier only for verified provider output, and a safe `fallback_reason` when fallback was used. It never includes API keys, prompts, or source text.
 
 Quiz and revision slide generation follow the same backend boundary:
 
@@ -84,7 +86,7 @@ $env:LLM_BASE_URL="https://generativelanguage.googleapis.com/v1beta/openai/chat/
 
 Expected behavior is the same as any other provider:
 
-- the endpoint response must remain limited to `map_title`, `nodes`, and `edges`
+- the endpoint response must contain `map_title`, `nodes`, `edges`, and the provider-neutral `generation` object
 - generated maps must still persist from Flutter through `MapsRepository`
 - node and edge evidence must display safely when present and fall back safely when missing
 - vague edge labels or title-only evidence should be rejected and allowed to fall back deterministically
@@ -136,7 +138,7 @@ LLM_MODEL=<current-gemini-model>
 LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
 ```
 
-Keep `LLM_PROVIDER=disabled` for the normal demo baseline until Gemini output quality is improved enough for a predictable supervisor demo.
+Keep deterministic fallback enabled as the reliability path even when a provider model is configured.
 
 Render service settings:
 
@@ -161,7 +163,7 @@ Expected hosted baseline:
 - `GET /health` returns `{"status":"ok"}`.
 - `POST /generate-map-from-note` still requires `Authorization: Bearer <supabase_access_token>`.
 - Missing or invalid auth still returns `401`.
-- Valid note generation returns only `map_title`, `nodes`, and `edges`.
+- Valid note generation returns `map_title`, `nodes`, `edges`, and provider-neutral `generation` details.
 - With `LLM_PROVIDER=disabled`, deterministic fallback remains the reliability path.
 
 Known free-tier limitation:
@@ -213,7 +215,7 @@ Then generate a map from the Flutter `Studio` tab using a saved note with enough
 
 Expected result:
 
-- The endpoint still returns only `map_title`, `nodes`, and `edges`.
+- The endpoint returns `map_title`, `nodes`, `edges`, and provider-neutral `generation` details.
 - The generated map opens normally in Flutter.
 - Node evidence and edge evidence appear in the generated-map evidence sheet when the provider supplies them.
 - Backend logs identify the output, generation path, and model, for example:
@@ -233,8 +235,8 @@ Expected result:
 
 - The request should not break the Flutter flow.
 - The backend should fall back to deterministic map generation.
-- The response shape should remain `map_title`, `nodes`, and `edges`.
-- No provider-specific fields should appear in the response.
+- The response shape should remain `map_title`, `nodes`, `edges`, and `generation`.
+- No credentials, prompts, source text, or provider response envelopes should appear in the response.
 - The matching backend log should show `generation_mode=deterministic_fallback` and a safe
   `fallback_reason` such as `provider_http_error`, `provider_timeout`, or `provider_invalid_payload`.
 
@@ -281,7 +283,8 @@ If required smoke-test variables are missing, the script exits before making any
 - Returns explicit statuses: `401` (invalid/missing token), `403` (forbidden), `404` (note not found), `500` (ownership-check failure or missing backend Supabase config).
 - Emits lightweight request logs for map, quiz, and slide generation (`request_id`, masked `user`,
   `note_id`, status, elapsed ms, output count, `generation_mode`, model, and safe fallback reason).
-- Requires useful generated evidence and meaningful edge labels before accepting provider output; weak provider output falls back to deterministic generation without changing the public response shape.
+- Requires useful generated evidence, a suitable connected structure, and evidence-supported relationship labels before accepting provider map output; weak output receives one repair attempt before deterministic fallback.
+- Returns and logs provider-neutral generation provenance so saved maps, quizzes, and slide decks can show whether the provider or built-in fallback produced them.
 
 ## Flutter config
 

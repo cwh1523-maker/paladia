@@ -1,3 +1,5 @@
+import 'package:nexus/features/generation/data/generation_provenance.dart';
+
 class GeneratedSlideEvidenceSnippetInput {
   const GeneratedSlideEvidenceSnippetInput({
     required this.text,
@@ -44,6 +46,7 @@ class GeneratedSlideDeckInput {
     required this.sourceWarning,
     required this.canvaOutline,
     required this.slides,
+    this.provenance = GenerationProvenance.unknown,
   });
 
   final String title;
@@ -54,4 +57,5 @@ class GeneratedSlideDeckInput {
   final String? sourceWarning;
   final String? canvaOutline;
   final List<GeneratedSlideInput> slides;
+  final GenerationProvenance provenance;
 }

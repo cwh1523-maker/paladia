@@ -13,6 +13,11 @@ void main() {
         'source_summary': 'Generated from ERD source material.',
         'source_warning': null,
         'canva_outline': 'Slide 1: ERD Study Focus',
+        'generation': {
+          'mode': 'deterministic_fallback',
+          'model': null,
+          'fallback_reason': 'provider_timeout',
+        },
         'slides': [
           {
             'id': 'slide_1',
@@ -61,6 +66,8 @@ void main() {
       expect(deck.slides.first.layoutType, 'title_focus');
       expect(deck.slides.first.evidenceSnippets.single.source, 'PDF source');
       expect(deck.slides.last.selfCheckQuestions, hasLength(2));
+      expect(deck.provenance.model, isNull);
+      expect(deck.provenance.fallbackReason, 'provider_timeout');
     });
 
     test('rejects output with fewer than four usable slides', () {
