@@ -5,6 +5,7 @@ import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/forgot_password_screen.dart';
 import 'package:nexus/features/auth/presentation/legal_document_screen.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
+import 'package:nexus/shared/widgets/paladia_mark.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -554,21 +555,6 @@ class _AuthBackdrop extends StatelessWidget {
       child: Stack(
         children: [
           Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: tokens.brand.withValues(alpha: 0.08),
-                  ),
-                ),
-              ),
-              child: const SizedBox(height: 112),
-            ),
-          ),
-          Positioned(
             left: 24,
             right: 24,
             bottom: 28,
@@ -609,11 +595,7 @@ class _BrandHeader extends StatelessWidget {
             shape: BoxShape.circle,
             border: Border.all(color: tokens.brand.withValues(alpha: 0.16)),
           ),
-          child: Icon(
-            Icons.account_tree_rounded,
-            size: 38,
-            color: tokens.brand,
-          ),
+          child: PaladiaMark(size: 38, color: tokens.brand),
         ),
         const SizedBox(height: 18),
         Text(

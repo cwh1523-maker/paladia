@@ -30,6 +30,7 @@ import 'package:nexus/shared/widgets/archive_undo_notice.dart';
 import 'package:nexus/shared/widgets/loading_view.dart';
 import 'package:nexus/shared/widgets/nexus_icon.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
+import 'package:nexus/shared/widgets/paladia_mark.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MainMapScreen extends StatefulWidget {
@@ -551,11 +552,7 @@ class _MainMapScreenState extends State<MainMapScreen>
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: tokens.brand.withValues(alpha: 0.22)),
           ),
-          child: Icon(
-            Icons.account_tree_rounded,
-            color: tokens.brand,
-            size: 24,
-          ),
+          child: PaladiaMark(color: tokens.brand, size: 24),
         ),
         const SizedBox(width: 14),
         Expanded(

@@ -5,7 +5,8 @@
     <application
         android:label="Paladia"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/paladia_launcher"
+        android:roundIcon="@mipmap/paladia_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"

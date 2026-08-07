@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:nexus/app/app_theme_tokens.dart';
 import 'package:nexus/features/auth/data/auth_repository.dart';
 import 'package:nexus/features/auth/presentation/auth_screen.dart';
 import 'package:nexus/features/maps/presentation/main_map_screen.dart';
 import 'package:nexus/features/profile/data/profile_model.dart';
 import 'package:nexus/shared/widgets/nexus_loader.dart';
+import 'package:nexus/shared/widgets/paladia_mark.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthGate extends StatelessWidget {
@@ -79,18 +79,7 @@ class _AuthBootstrapScreen extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      width: 74,
-                      height: 74,
-                      child: SvgPicture.asset(
-                        'assets/branding/paladia_mark.svg',
-                        colorFilter: ColorFilter.mode(
-                          tokens.textPrimary,
-                          BlendMode.srcIn,
-                        ),
-                        semanticsLabel: 'Paladia',
-                      ),
-                    ),
+                    PaladiaMark(color: tokens.textPrimary, size: 74),
                     const SizedBox(height: 18),
                     Text(
                       'PALADIA',
