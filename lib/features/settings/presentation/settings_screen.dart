@@ -218,7 +218,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onPressed: () => Navigator.of(sheetContext).pop(true),
                         style: FilledButton.styleFrom(
                           backgroundColor: tokens.danger,
-                          foregroundColor: tokens.textPrimary,
+                          foregroundColor: tokens.textInverse,
                           padding: const EdgeInsets.symmetric(vertical: 13),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),

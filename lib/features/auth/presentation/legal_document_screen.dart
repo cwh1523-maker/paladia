@@ -60,7 +60,7 @@ class LegalDocumentScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Review the key points for your Paladia account before continuing back to sign in or sign up.',
+                        'Review the key points for your Paladia workspace before continuing.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: tokens.textSecondary,
                         ),
